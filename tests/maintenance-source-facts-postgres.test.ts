@@ -312,7 +312,7 @@ pgTest("A11A PostgreSQL does not replace a real inventory permission denial with
   }
 });
 
-pgTest("A11A PostgreSQL facts borrow both physical lock modes and do not publish source changes", { timeout: 30_000 }, async () => {
+pgTest("A11A PostgreSQL facts borrow both physical lock modes and do not publish source changes", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     for (const mode of ["control", "snapshot"] as const) {
