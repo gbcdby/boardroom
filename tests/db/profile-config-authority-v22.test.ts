@@ -45,8 +45,8 @@ for (const engine of ["sqlite", "postgres"] as const) {
       assert.equal((await tableExists(db, engine, "config_authority")), false);
 
       const result = await db.migrate(migrations);
-      assert.equal(result.version, 25);
-      assert.deepEqual(result.applied.map(m => m.version), [22, 23, 24, 25]);
+      assert.equal(result.version, 26);
+      assert.deepEqual(result.applied.map(m => m.version), [22, 23, 24, 25, 26]);
       assert.deepEqual(await db.query("SELECT * FROM agents ORDER BY 1"), before.agents);
       assert.deepEqual(await db.query("SELECT * FROM messages ORDER BY 1"), before.messages);
       const after = (await db.migrationState()).applied;

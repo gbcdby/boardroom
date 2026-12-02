@@ -44,6 +44,7 @@ import { profileConfigAuthorityV22Migration } from "./migrations/profile-config-
 import { memoryObjectRefsV23Migration } from "./migrations/memory-object-refs-v23.ts";
 import { configAuthorityV24Migration } from "./migrations/config-authority-v24.ts";
 import { legacyConfigCapturesV25Migration } from "./migrations/legacy-config-captures-v25.ts";
+import { storageMaintenanceV26Migration } from "./migrations/storage-maintenance-v26.ts";
 import { DECISION_TABLES } from "../decisions/tables.ts";
 import { validateDecisionStorageGraph } from "../decisions/storage-validation.ts";
 import { WORK_EVENT_INVALIDATION_COLUMNS, validateWorkEventInvalidations } from "../tasks/work-event-storage.ts";
@@ -388,6 +389,7 @@ export const PG_BUSINESS_SCHEMA_MIGRATIONS: readonly Migration[] = [
   memoryObjectRefsV23Migration,
   configAuthorityV24Migration,
   legacyConfigCapturesV25Migration,
+  storageMaintenanceV26Migration,
 ];
 
 /** Both complete, already-existing PG catalogs remain legal sources. No mixed checksum catalog. */

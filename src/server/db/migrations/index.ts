@@ -18,6 +18,7 @@ import { profileConfigAuthorityV22Migration } from "./profile-config-authority-v
 import { memoryObjectRefsV23Migration } from "./memory-object-refs-v23.ts";
 import { configAuthorityV24Migration } from "./config-authority-v24.ts";
 import { legacyConfigCapturesV25Migration } from "./legacy-config-captures-v25.ts";
+import { storageMaintenanceV26Migration } from "./storage-maintenance-v26.ts";
 
 /**
  * 生产迁移列表。
@@ -460,4 +461,5 @@ export const migrations: readonly Migration[] = [
   memoryObjectRefsV23Migration,
   configAuthorityV24Migration,
   legacyConfigCapturesV25Migration,
+  storageMaintenanceV26Migration,
 ];

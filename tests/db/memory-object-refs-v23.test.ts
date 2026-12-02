@@ -27,7 +27,7 @@ function count(rows: readonly Record<string, unknown>[]): number {
 }
 
 for (const engine of ["sqlite", "postgres"] as const) {
-  test(`${engine} v23 惰性只加表：连续 1–25、空表、旧 markdown 权威、checksum 不变、guard 扩展与幂等`, { skip: skip(engine) }, async () => {
+  test(`${engine} v23 惰性只加表：连续 1–26、空表、旧 markdown 权威、checksum 不变、guard 扩展与幂等`, { skip: skip(engine) }, async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "memory-object-refs-v23-"));
     const schema = `mor_v23_${randomUUID().replaceAll("-", "")}`;
     const db = createDbDriver(engine === "sqlite" ? { dbDriver: "sqlite", dataDir: dir }
@@ -54,16 +54,18 @@ for (const engine of ["sqlite", "postgres"] as const) {
       const guardBefore = (await db.query("SELECT guard_manifest_digest FROM storage_maintenance WHERE singleton = ?", [1]))[0]!["guard_manifest_digest"];
 
       const result = await db.migrate(migrations);
-      assert.equal(result.version, 25);
-      assert.deepEqual(result.applied.map(m => m.version), [23, 24, 25]);
+      assert.equal(result.version, 26);
+      assert.deepEqual(result.applied.map(m => m.version), [23, 24, 25, 26]);
       const after = (await db.migrationState()).applied;
-      assert.deepEqual(after.map(m => m.version), Array.from({ length: 25 }, (_, index) => index + 1));
-      assert.equal(after.length, beforeMigrations.length + 3);
+      assert.deepEqual(after.map(m => m.version), Array.from({ length: 26 }, (_, index) => index + 1));
+      assert.equal(after.length, beforeMigrations.length + 4);
       assert.deepEqual(after.slice(0, 22), beforeMigrations, "v1–v22 的 checksum 与 applied_at 不变");
       const v23 = migrations.find(m => m.version === 23)!;
       assert.equal(after[22]!.checksum, checksumOf(migrationSql(v23, engine)));
       const v24 = migrations.find(m => m.version === 24)!;
       assert.equal(after[23]!.checksum, checksumOf(migrationSql(v24, engine)));
+      const v26 = migrations.find(m => m.version === 26)!;
+      assert.equal(after[25]!.checksum, checksumOf(migrationSql(v26, engine)));
 
       assert.equal(await tableExists(db, engine, "memory_object_refs"), true);
       assert.equal(count(await db.query("SELECT COUNT(*) AS n FROM memory_object_refs")), 0, "惰性创建后新表为空");
@@ -135,7 +137,7 @@ for (const engine of ["sqlite", "postgres"] as const) {
 
       const second = await db.migrate(migrations);
       assert.deepEqual(second.applied, []);
-      assert.equal(second.version, 25);
+      assert.equal(second.version, 26);
       assert.deepEqual((await db.migrationState()).applied, after, "重复迁移幂等");
     } finally {
       await db.close();
