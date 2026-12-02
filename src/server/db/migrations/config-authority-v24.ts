@@ -22,10 +22,12 @@ const authority = `
         OR (owner = 'profile' AND activation_id IS NOT NULL))
   );`;
 
-// 17 列，全部 TEXT NOT NULL；id 主键。复合 FK 指向 v22 的 legacy_config_captures
-// （若该表由后续 M2 迁移建立，此 FK 在那时生效；当前 main 尚无该表 DDL，
-// 因此这里只声明合同要求的唯一约束，复合 FK 交由建立 legacy_config_captures 的迁移承接，
-// 避免引用不存在的表导致本迁移失败）。
+// 17 列，全部 TEXT NOT NULL；id 主键。M2 合同还要求复合 FK
+// (capture_id, capture_source_digest, capture_artifact_digest) →
+// legacy_config_captures(id, source_digest, artifact_digest)（RESTRICT）。
+// 该表是 M2 固定表但当前 main 无任何迁移创建它，直接引用会使本迁移失败；
+// 因此本片不建该 FK，必须在开启 A/B receipt 写入的后续切片（#153 接管 A/B 提交）
+// 创建 legacy_config_captures 的同一迁移中补齐并加双引擎悬空/合法 triple 测试。
 const receipts = `
   CREATE TABLE config_activation_receipts (
     id                          TEXT PRIMARY KEY NOT NULL,
