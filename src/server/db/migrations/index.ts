@@ -16,6 +16,7 @@ import { storageMaintenanceMigration } from "./storage-maintenance.ts";
 import { mcpConnectionsMigration } from "./mcp-connections.ts";
 import { profileConfigAuthorityV22Migration } from "./profile-config-authority-v22.ts";
 import { memoryObjectRefsV23Migration } from "./memory-object-refs-v23.ts";
+import { configAuthorityV24Migration } from "./config-authority-v24.ts";
 
 /**
  * 生产迁移列表。
@@ -456,4 +457,5 @@ export const migrations: readonly Migration[] = [
   workEventDeliveryInvalidationsMigration,
   profileConfigAuthorityV22Migration,
   memoryObjectRefsV23Migration,
+  configAuthorityV24Migration,
 ];
