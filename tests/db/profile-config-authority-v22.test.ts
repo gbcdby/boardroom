@@ -45,8 +45,8 @@ for (const engine of ["sqlite", "postgres"] as const) {
       assert.equal((await tableExists(db, engine, "config_authority")), false);
 
       const result = await db.migrate(migrations);
-      assert.equal(result.version, 23);
-      assert.deepEqual(result.applied.map(m => m.version), [22, 23]);
+      assert.equal(result.version, 24);
+      assert.deepEqual(result.applied.map(m => m.version), [22, 23, 24]);
       assert.deepEqual(await db.query("SELECT * FROM agents ORDER BY 1"), before.agents);
       assert.deepEqual(await db.query("SELECT * FROM messages ORDER BY 1"), before.messages);
       const after = (await db.migrationState()).applied;
@@ -58,7 +58,7 @@ for (const engine of ["sqlite", "postgres"] as const) {
       for (const name of ["agent_profiles", "agent_profile_versions", "group_bindings",
         "group_binding_config_versions", "config_compat_revisions", "config_mutation_receipts",
         "config_mutation_audit"]) assert.equal(await tableExists(db, engine, name), true, name);
-      assert.equal(await tableExists(db, engine, "config_authority"), false, "未切换配置权威");
+      assert.equal(await tableExists(db, engine, "config_authority"), true, "v24 建成权威表但未 seed 行");
       assert.deepEqual((await db.migrate(migrations)).applied, [], "重复迁移幂等");
 
       const at = new Date().toISOString();
