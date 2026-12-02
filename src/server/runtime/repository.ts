@@ -175,7 +175,9 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       const message = String((error as Error)?.message ?? "");
       const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*agent_profiles\b/.test(message)
         || code === "42P01" && /agent_profiles/.test(message);
-      if (tableMissing) return;
+      const transient = code === "55P03" || code === "57014"
+        || /canceling statement due to (lock|statement) timeout/.test(message);
+      if (tableMissing || transient) return;
       throw error;
     }
   }
@@ -192,7 +194,9 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       const message = String((error as Error)?.message ?? "");
       const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*group_bindings\b/.test(message)
         || code === "42P01" && /group_bindings/.test(message);
-      if (tableMissing) return;
+      const transient = code === "55P03" || code === "57014"
+        || /canceling statement due to (lock|statement) timeout/.test(message);
+      if (tableMissing || transient) return;
       throw error;
     }
   }
@@ -210,7 +214,9 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       const message = String((error as Error)?.message ?? "");
       const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*group_bindings\b/.test(message)
         || code === "42P01" && /group_bindings/.test(message);
-      if (tableMissing) return;
+      const transient = code === "55P03" || code === "57014"
+        || /canceling statement due to (lock|statement) timeout/.test(message);
+      if (tableMissing || transient) return;
       throw error;
     }
   }

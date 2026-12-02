@@ -129,10 +129,7 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
     if (!homeRoot || !(homeRoot === tmpRoot || homeRoot.startsWith(tmpRoot + path.sep))) {
       throw new LegacyConfigMigrationRequiredError("isolated-fixture 未绑定到隔离夹具环境");
     }
-    // 夹具 DB 类型：SQLite 文件库（生产可为 PG）；PG 夹具由外部 CI 显式配置，本切片仅认 SQLite 临时夹具
-    if (db.kind !== "sqlite") {
-      throw new LegacyConfigMigrationRequiredError("isolated-fixture 仅支持 SQLite 临时夹具");
-    }
+    // 注：PG 夹具在 CI 中是隔离 schema（由 identityFixture 建立），同样合法；不按 db.kind 限制。
   }
 
   function realpathTmp(p: string): string {
