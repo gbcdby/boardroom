@@ -33,6 +33,10 @@ for (const engine of identityEngines) {
     const f = await identityFixture(engine);
     try {
       const zeros = "0".repeat(64);
+      // v25 后收据有复合 FK；先插入合法 capture triple
+      await f.db.exec(`INSERT INTO legacy_config_captures
+        (id, physical_source_ref, source_digest, artifact_digest, capture_json, snapshot_receipt_ref)
+        VALUES (?, ?, ?, ?, ?, ?)`, ["cap", "src", zeros, zeros, "{}", "snap"]);
       const values = ["r-1", "req-1", "plan-1", zeros, "src", "snap", "cap", zeros, zeros, zeros, zeros,
         "{}", "delta", zeros, "manifest", "{}", zeros];
       const names = EXPECTED_RECEIPT_COLUMNS.join(", ");
