@@ -224,6 +224,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
   }
 
   async function createProfileInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
     readonly agentId: string; readonly content: unknown; readonly mutationId: string;
   }): Promise<ProfileVersionView> {
     requireWriter(access);
@@ -247,7 +248,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     const ref = { agentId, profileRevision: 1, contentDigest: digest };
     await writeReceipt(tx, { mutationId, operation: "profile.create", access,
       targetScope: { kind: "agent", agentId }, commandDigest, before: null, after: { ref, digest },
-      result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
+      result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
     return (await requiredProfileVersion(tx, agentId, 1));
   }
 
@@ -258,6 +259,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
   }
 
   async function saveProfileInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
     readonly agentId: string; readonly expectedRevision: number; readonly content: unknown; readonly mutationId: string;
   }): Promise<ProfileVersionView> {
     requireWriter(access);
@@ -283,7 +285,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     const ref = { agentId, profileRevision: revision, contentDigest: digest };
     await writeReceipt(tx, { mutationId, operation: "profile.save", access,
       targetScope: { kind: "agent", agentId }, commandDigest, before: { agentId, revision: expected },
-      after: { ref, digest }, result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
+      after: { ref, digest }, result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
     return (await requiredProfileVersion(tx, agentId, revision));
   }
 
@@ -295,6 +297,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
   }
 
   async function createBindingInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
     readonly bindingId: string; readonly agentId: string; readonly projectId: string; readonly groupId: string;
     readonly memberId: string; readonly content: unknown; readonly mutationId: string;
   }): Promise<BindingVersionView> {
@@ -324,7 +327,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     await nextCompat(tx, "binding", bindingId, 1);
     const ref = { groupBindingId: bindingId, bindingConfigRevision: 1, contentDigest: digest };
     await writeReceipt(tx, { mutationId, operation: "binding.create", access, targetScope, commandDigest, before: null,
-      after: { ref, digest }, result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
+      after: { ref, digest }, result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
     return (await requiredBindingVersion(tx, bindingId, 1));
   }
 
@@ -335,6 +338,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
   }
 
   async function saveBindingInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
     readonly bindingId: string; readonly expectedRevision: number; readonly content: unknown; readonly mutationId: string;
   }): Promise<BindingVersionView> {
     requireWriter(access);
@@ -360,7 +364,7 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     const ref = { groupBindingId: bindingId, bindingConfigRevision: revision, contentDigest: digest };
     await writeReceipt(tx, { mutationId, operation: "binding.save", access, targetScope, commandDigest,
       before: { bindingId, revision: expected }, after: { ref, digest },
-      result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
+      result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
     return (await requiredBindingVersion(tx, bindingId, revision));
   }
   async function profileVersion(reader: RowReader, agentId: string, revision: number): Promise<ProfileRow | null> {

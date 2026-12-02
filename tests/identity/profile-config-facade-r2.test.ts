@@ -161,12 +161,12 @@ for (const engine of ["sqlite", "postgres"] as const) {
         assert.deepEqual(ov.tools, ["tx"]);
         assert.equal(ov.permissionMode, "manual");
         assert.equal(ov.instructions, undefined, "不写新键名到旧表");
-        // 省略 advancedStrategy → 清除
-        await facade.saveBinding(access, { bindingId: newBindingId, expectedRevision: 2,
-          content: { roleRef: null, profileOverrides: {} }, mutationId: "m-omit" });
-        const cleared = await f.db.query<{ advanced_json: string | null }>(
-          "SELECT advanced_json FROM agent_runtime_bindings WHERE id = ?", [f.legacyBinding.id]);
-        assert.equal(cleared[0]!.advanced_json, null);
+        // S2-AC13：旧来源已有高级选择后，未带重新确认的保存必须被 fail-closed 阻塞
+        await assert.rejects(
+          facade.saveBinding(access, { bindingId: newBindingId, expectedRevision: 2,
+            content: { roleRef: null, profileOverrides: {} }, mutationId: "m-omit" }),
+          err => err instanceof LegacyConfigMigrationRequiredError,
+        );
       } finally { await f.close(); }
     });
   });
@@ -194,6 +194,56 @@ for (const engine of ["sqlite", "postgres"] as const) {
         assert.equal(saved.revision, 2, "新权威 revision 独立");
         const legacy = await f.runtimes.get(f.created.runtime.id);
         assert.equal(legacy!.runtime.revision, 8, "旧行 revision 从 7 单调增到 8，不回退到 2");
+      } finally { await f.close(); }
+    });
+  });
+}
+
+for (const engine of ["sqlite", "postgres"] as const) {
+  test(`${engine} A2 干净来源省略 advancedStrategy 保持清除`, { skip: identitySkip(engine) }, async () => {
+    await withTmpDir(async dir => {
+      const f = await legacyFixture(engine, dir);
+      try {
+        const { createProfileConfigFacade } = await import("../../src/server/identity/profile-config-facade.ts");
+        const { resolveBoardroomEnvironment } = await import("../../src/server/environment.ts");
+        const environment = await resolveBoardroomEnvironment({ cwd: f.dir,
+          env: { BOARDROOM_HOME: path.join(f.dir, "home"), AGENT_STUDIO_DATA_DIR: f.dir } });
+        const facade = createProfileConfigFacade({ db: f.db, repos: f.repos, environment,
+          activationScope: { kind: "isolated-fixture", fixtureId: "a2-clean" } });
+        await facade.adoptProfile(access, { agentId: f.agentId, mutationId: "m-adopt-p" });
+        const newBindingId = `v2-clean-${f.legacyBinding.id}`;
+        await facade.adoptBinding(access, { bindingId: newBindingId, agentId: f.agentId,
+          legacyBindingId: f.legacyBinding.id, content: { roleRef: null, profileOverrides: {} }, mutationId: "m-adopt-b" });
+        await facade.saveBinding(access, { bindingId: newBindingId, expectedRevision: 1,
+          content: { roleRef: null, profileOverrides: { model: "m" } }, mutationId: "m-save" });
+        const cleared = await f.db.query<{ advanced_json: string | null }>(
+          "SELECT advanced_json FROM agent_runtime_bindings WHERE id = ?", [f.legacyBinding.id]);
+        assert.equal(cleared[0]!.advanced_json, null, "省略 advancedStrategy 保持清除");
+      } finally { await f.close(); }
+    });
+  });
+}
+
+for (const engine of ["sqlite", "postgres"] as const) {
+  test(`${engine} S2-AC13 receipt 记录来源证据`, { skip: identitySkip(engine) }, async () => {
+    await withTmpDir(async dir => {
+      const f = await legacyFixture(engine, dir);
+      try {
+        const { createProfileConfigFacade } = await import("../../src/server/identity/profile-config-facade.ts");
+        const { resolveBoardroomEnvironment } = await import("../../src/server/environment.ts");
+        const environment = await resolveBoardroomEnvironment({ cwd: f.dir,
+          env: { BOARDROOM_HOME: path.join(f.dir, "home"), AGENT_STUDIO_DATA_DIR: f.dir } });
+        const facade = createProfileConfigFacade({ db: f.db, repos: f.repos, environment,
+          activationScope: { kind: "isolated-fixture", fixtureId: "receipt-test" } });
+        await facade.adoptProfile(access, { agentId: f.agentId, mutationId: "m-evidence" });
+        const receipt = await facade.getReceipt("m-evidence");
+        assert.ok(receipt);
+        const saved = (receipt!.result as { saved: Record<string, unknown> }).saved;
+        assert.match(saved["sourceDigest"] as string, /^[0-9a-f]{64}$/, "receipt 记录来源摘要");
+        assert.ok("selectedSnapshotRef" in saved, "receipt 记录选中快照引用");
+        assert.ok("rawJsonDigest" in saved, "receipt 记录 raw bytes 摘要");
+        assert.ok("advancedValidity" in saved, "receipt 记录高级选择有效性");
+        assert.ok("legacyWorkdir" in saved, "receipt 记录冻结工作目录");
       } finally { await f.close(); }
     });
   });

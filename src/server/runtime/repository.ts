@@ -356,12 +356,14 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       return views;
     },
     async updateDefaults(id, expectedRevision, input) {
+      // F2：guard 必须在任何校验或读取之前，已接管对象稳定 409
+      await assertNotAdopted(id);
       revision(expectedRevision);
       const r = await getRuntime(id);
       if (!r) throw new NotFoundError("runtime_not_found");
-      await assertNotAdopted(id);
       const defaults = await validateRuntimeConfig(r.backend, input);
       return scoped({ projectIds: [], discover: async () => ({ memberIds: [], groupIds: [], runtimeIds: [id] }) }, async () => {
+        await assertNotAdopted(id); // TOCTOU：拿锁后业务写前二次检查
         const changed = await db.exec(`UPDATE agent_runtimes SET defaults_json = ?, revision = revision + 1, updated_at = ?
           WHERE id = ? AND revision = ?`, [JSON.stringify(defaults), at(), id, expectedRevision]);
         if (changed !== 1) throw new ConflictError("runtime_revision_conflict");
@@ -369,9 +371,10 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       });
     },
     async addBinding(runtimeId, input, expectedRuntimeRevision) {
-      const initial = await getRuntime(runtimeId); if (!initial) throw new NotFoundError("runtime_not_found");
+      // F2：guard 前置（任何校验/读取之前）
       await assertNotAdopted(runtimeId);
       await assertRuntimeHasNoAdoptedBinding(runtimeId);
+      const initial = await getRuntime(runtimeId); if (!initial) throw new NotFoundError("runtime_not_found");
       const prepared = await prepareBinding(initial.backend, input);
       const newMemberId = newId(); let memberId = newMemberId;
       return scoped({ projectIds: [prepared.projectId], discover: async tx => {
@@ -380,19 +383,23 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
         memberId = member?.id ?? newMemberId;
         return { memberIds: member ? [memberId] : [], newMemberIds: member ? [] : [memberId], groupIds: [prepared.groupId], runtimeIds: [runtimeId] };
       } }, async () => {
+        await assertNotAdopted(runtimeId); // TOCTOU：拿锁后二次检查
         const r = await getRuntime(runtimeId); if (!r) throw new NotFoundError("runtime_not_found");
         if (expectedRuntimeRevision !== undefined && r.revision !== expectedRuntimeRevision) throw new ConflictError("runtime_revision_conflict");
         return (await api.getBinding(await insertBinding(r, prepared, memberId)))!;
       });
     },
     async updateBinding(id, input) {
-      revision(input.runtimeRevision); revision(input.bindingRevision);
+      // F2：guard 前置——先按 bindingId 定位归属并 guard，再做任何输入校验
       const initial = await requiredBinding(id);
       await assertNotAdopted(initial.runtime.id);
       await assertBindingNotAdopted(id);
+      revision(input.runtimeRevision); revision(input.bindingRevision);
       const overrides = await validateRuntimeOverrides(initial.runtime.backend, input.overrides);
       const strategy = validateAdvancedStrategy(initial.runtime.backend, input.advancedStrategy);
       return withBindingScope(id, async () => {
+        await assertNotAdopted(initial.runtime.id); // TOCTOU 二次检查
+        await assertBindingNotAdopted(id);
         const r = (await getRuntime(initial.runtime.id))!;
         const current = await requiredBinding(id);
         if (r.revision !== input.runtimeRevision || current.binding.revision !== input.bindingRevision) {
