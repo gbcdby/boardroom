@@ -176,6 +176,7 @@ const ERROR_STATUS: Record<string, number> = {
   legacy_incomplete_snapshot: 409, chain_broken: 409,
   audit_snapshot_too_large: 409, audit_capture_budget_exceeded: 409,
   confirmation_changed: 409,
+  legacy_config_migration_required: 409,
 };
 
 const MAX_BODY_BYTES = 1_000_000;

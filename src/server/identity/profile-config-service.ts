@@ -218,9 +218,14 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
   }
 
   async function createProfile(access: ProfileConfigAccess, input: {
-    readonly agentId: string;
-    readonly content: unknown;
-    readonly mutationId: string;
+    readonly agentId: string; readonly content: unknown; readonly mutationId: string;
+  }): Promise<ProfileVersionView> {
+    return db.transaction(tx => createProfileInTx(tx, access, input));
+  }
+
+  async function createProfileInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
+    readonly agentId: string; readonly content: unknown; readonly mutationId: string;
   }): Promise<ProfileVersionView> {
     requireWriter(access);
     const agentId = parse(idSchema, input.agentId, "profile_agent_id_invalid");
@@ -228,32 +233,34 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     let content: ProfileContent;
     try { content = parseProfileContent(input.content); } catch { throw new InvalidArgumentError("profile_content_invalid"); }
     const commandDigest = digestJson({ operation: "profile.create", agentId, content });
-    return db.transaction(async tx => {
-      const agent = await tx.query("SELECT id FROM agents WHERE id = ?", [agentId]);
-      if (agent.length === 0) throw new NotFoundError("profile_agent_not_found");
-      const head = await tx.query("SELECT agent_id FROM agent_profiles WHERE agent_id = ?", [agentId]);
-      if (head.length > 0) throw new ConflictError("profile_already_exists");
-      const digest = digestJson(content);
-      const at = now().toISOString();
-      await tx.exec(`INSERT INTO agent_profiles (agent_id, current_revision, legacy_runtime_id,
-        compat_runtime_revision, created_at, updated_at) VALUES (?, 1, NULL, NULL, ?, ?)`, [agentId, at, at]);
-      await tx.exec(`INSERT INTO agent_profile_versions (agent_id, revision, content_json, content_digest,
-        default_role_id, default_role_revision, compat_runtime_revision, created_at)
-        VALUES (?, 1, ?, ?, NULL, NULL, NULL, ?)`, [agentId, canonicalJson(content), digest, at]);
-      await nextCompat(tx, "profile", agentId, 1);
-      const ref = { agentId, profileRevision: 1, contentDigest: digest };
-      await writeReceipt(tx, { mutationId, operation: "profile.create", access,
-        targetScope: { kind: "agent", agentId }, commandDigest, before: null, after: { ref, digest },
-        result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
-      return (await requiredProfileVersion(tx, agentId, 1));
-    });
+    const agent = await tx.query("SELECT id FROM agents WHERE id = ?", [agentId]);
+    if (agent.length === 0) throw new NotFoundError("profile_agent_not_found");
+    const head = await tx.query("SELECT agent_id FROM agent_profiles WHERE agent_id = ?", [agentId]);
+    if (head.length > 0) throw new ConflictError("profile_already_exists");
+    const digest = digestJson(content);
+    const at = now().toISOString();
+    await tx.exec(`INSERT INTO agent_profiles (agent_id, current_revision, legacy_runtime_id,
+      compat_runtime_revision, created_at, updated_at) VALUES (?, 1, NULL, NULL, ?, ?)`, [agentId, at, at]);
+    await tx.exec(`INSERT INTO agent_profile_versions (agent_id, revision, content_json, content_digest,
+      default_role_id, default_role_revision, compat_runtime_revision, created_at)
+      VALUES (?, 1, ?, ?, NULL, NULL, NULL, ?)`, [agentId, canonicalJson(content), digest, at]);
+    await nextCompat(tx, "profile", agentId, 1);
+    const ref = { agentId, profileRevision: 1, contentDigest: digest };
+    await writeReceipt(tx, { mutationId, operation: "profile.create", access,
+      targetScope: { kind: "agent", agentId }, commandDigest, before: null, after: { ref, digest },
+      result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
+    return (await requiredProfileVersion(tx, agentId, 1));
   }
 
   async function saveProfile(access: ProfileConfigAccess, input: {
-    readonly agentId: string;
-    readonly expectedRevision: number;
-    readonly content: unknown;
-    readonly mutationId: string;
+    readonly agentId: string; readonly expectedRevision: number; readonly content: unknown; readonly mutationId: string;
+  }): Promise<ProfileVersionView> {
+    return db.transaction(tx => saveProfileInTx(tx, access, input));
+  }
+
+  async function saveProfileInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
+    readonly agentId: string; readonly expectedRevision: number; readonly content: unknown; readonly mutationId: string;
   }): Promise<ProfileVersionView> {
     requireWriter(access);
     const agentId = parse(idSchema, input.agentId, "profile_agent_id_invalid");
@@ -262,36 +269,37 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     let content: ProfileContent;
     try { content = parseProfileContent(input.content); } catch { throw new InvalidArgumentError("profile_content_invalid"); }
     const commandDigest = digestJson({ operation: "profile.save", agentId, expectedRevision: expected, content });
-    return db.transaction(async tx => {
-      const at = now().toISOString();
-      const changed = await tx.exec(`UPDATE agent_profiles SET current_revision = current_revision + 1,
-        updated_at = ? WHERE agent_id = ? AND current_revision = ?`, [at, agentId, expected]);
-      if (changed === 0) {
-        const head = await tx.query("SELECT current_revision FROM agent_profiles WHERE agent_id = ?", [agentId]);
-        throw head.length === 0 ? new NotFoundError("profile_not_found") : new ConflictError("profile_revision_conflict");
-      }
-      const revision = expected + 1;
-      const digest = digestJson(content);
-      await tx.exec(`INSERT INTO agent_profile_versions (agent_id, revision, content_json, content_digest,
-        default_role_id, default_role_revision, compat_runtime_revision, created_at)
-        VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?)`, [agentId, revision, canonicalJson(content), digest, at]);
-      await nextCompat(tx, "profile", agentId, revision);
-      const ref = { agentId, profileRevision: revision, contentDigest: digest };
-      await writeReceipt(tx, { mutationId, operation: "profile.save", access,
-        targetScope: { kind: "agent", agentId }, commandDigest, before: { agentId, revision: expected },
-        after: { ref, digest }, result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
-      return (await requiredProfileVersion(tx, agentId, revision));
-    });
+    const at = now().toISOString();
+    const changed = await tx.exec(`UPDATE agent_profiles SET current_revision = current_revision + 1,
+      updated_at = ? WHERE agent_id = ? AND current_revision = ?`, [at, agentId, expected]);
+    if (changed === 0) {
+      const head = await tx.query("SELECT current_revision FROM agent_profiles WHERE agent_id = ?", [agentId]);
+      throw head.length === 0 ? new NotFoundError("profile_not_found") : new ConflictError("profile_revision_conflict");
+    }
+    const revision = expected + 1;
+    const digest = digestJson(content);
+    await tx.exec(`INSERT INTO agent_profile_versions (agent_id, revision, content_json, content_digest,
+      default_role_id, default_role_revision, compat_runtime_revision, created_at)
+      VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?)`, [agentId, revision, canonicalJson(content), digest, at]);
+    await nextCompat(tx, "profile", agentId, revision);
+    const ref = { agentId, profileRevision: revision, contentDigest: digest };
+    await writeReceipt(tx, { mutationId, operation: "profile.save", access,
+      targetScope: { kind: "agent", agentId }, commandDigest, before: { agentId, revision: expected },
+      after: { ref, digest }, result: { kind: "profile", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
+    return (await requiredProfileVersion(tx, agentId, revision));
   }
 
   async function createBinding(access: ProfileConfigAccess, input: {
-    readonly bindingId: string;
-    readonly agentId: string;
-    readonly projectId: string;
-    readonly groupId: string;
-    readonly memberId: string;
-    readonly content: unknown;
-    readonly mutationId: string;
+    readonly bindingId: string; readonly agentId: string; readonly projectId: string; readonly groupId: string;
+    readonly memberId: string; readonly content: unknown; readonly mutationId: string;
+  }): Promise<BindingVersionView> {
+    return db.transaction(tx => createBindingInTx(tx, access, input));
+  }
+
+  async function createBindingInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
+    readonly bindingId: string; readonly agentId: string; readonly projectId: string; readonly groupId: string;
+    readonly memberId: string; readonly content: unknown; readonly mutationId: string;
   }): Promise<BindingVersionView> {
     requireWriter(access);
     const bindingId = parse(idSchema, input.bindingId, "binding_id_invalid");
@@ -304,32 +312,34 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     try { content = parseBindingOrdinaryContent(input.content); } catch { throw new InvalidArgumentError("binding_content_invalid"); }
     const targetScope = { kind: "binding", groupBindingId: bindingId };
     const commandDigest = digestJson({ operation: "binding.create", bindingId, agentId, projectId, groupId, memberId, content });
-    return db.transaction(async tx => {
-      await assertBindingScope(tx, { agentId, projectId, groupId, memberId });
-      const head = await tx.query("SELECT id FROM group_bindings WHERE id = ?", [bindingId]);
-      if (head.length > 0) throw new ConflictError("binding_already_exists");
-      const at = now().toISOString(), digest = digestJson(content);
-      await tx.exec(`INSERT INTO group_bindings (id, project_id, group_id, member_id, agent_id,
-        current_revision, original_legacy_binding_id, current_attachment_id, current_attachment_state,
-        current_compat_binding_revision, retired_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, NULL, NULL, NULL, NULL, NULL, ?, ?)`,
-      [bindingId, projectId, groupId, memberId, agentId, at, at]);
-      await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
-        content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
-        VALUES (?, 1, ?, ?, NULL, NULL, NULL, NULL, ?)`, [bindingId, canonicalJson(content), digest, at]);
-      await nextCompat(tx, "binding", bindingId, 1);
-      const ref = { groupBindingId: bindingId, bindingConfigRevision: 1, contentDigest: digest };
-      await writeReceipt(tx, { mutationId, operation: "binding.create", access, targetScope, commandDigest, before: null,
-        after: { ref, digest }, result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
-      return (await requiredBindingVersion(tx, bindingId, 1));
-    });
+    await assertBindingScope(tx, { agentId, projectId, groupId, memberId });
+    const head = await tx.query("SELECT id FROM group_bindings WHERE id = ?", [bindingId]);
+    if (head.length > 0) throw new ConflictError("binding_already_exists");
+    const at = now().toISOString(), digest = digestJson(content);
+    await tx.exec(`INSERT INTO group_bindings (id, project_id, group_id, member_id, agent_id,
+      current_revision, original_legacy_binding_id, current_attachment_id, current_attachment_state,
+      current_compat_binding_revision, retired_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, NULL, NULL, NULL, NULL, NULL, ?, ?)`,
+    [bindingId, projectId, groupId, memberId, agentId, at, at]);
+    await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
+      content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
+      VALUES (?, 1, ?, ?, NULL, NULL, NULL, NULL, ?)`, [bindingId, canonicalJson(content), digest, at]);
+    await nextCompat(tx, "binding", bindingId, 1);
+    const ref = { groupBindingId: bindingId, bindingConfigRevision: 1, contentDigest: digest };
+    await writeReceipt(tx, { mutationId, operation: "binding.create", access, targetScope, commandDigest, before: null,
+      after: { ref, digest }, result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
+    return (await requiredBindingVersion(tx, bindingId, 1));
   }
 
   async function saveBinding(access: ProfileConfigAccess, input: {
-    readonly bindingId: string;
-    readonly expectedRevision: number;
-    readonly content: unknown;
-    readonly mutationId: string;
+    readonly bindingId: string; readonly expectedRevision: number; readonly content: unknown; readonly mutationId: string;
+  }): Promise<BindingVersionView> {
+    return db.transaction(tx => saveBindingInTx(tx, access, input));
+  }
+
+  async function saveBindingInTx(tx: DbTransaction, access: ProfileConfigAccess, input: {
+    readonly evidence?: Record<string, unknown>;
+    readonly bindingId: string; readonly expectedRevision: number; readonly content: unknown; readonly mutationId: string;
   }): Promise<BindingVersionView> {
     requireWriter(access);
     const bindingId = parse(idSchema, input.bindingId, "binding_id_invalid");
@@ -339,27 +349,24 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
     try { content = parseBindingOrdinaryContent(input.content); } catch { throw new InvalidArgumentError("binding_content_invalid"); }
     const targetScope = { kind: "binding", groupBindingId: bindingId };
     const commandDigest = digestJson({ operation: "binding.save", bindingId, expectedRevision: expected, content });
-    return db.transaction(async tx => {
-      const at = now().toISOString();
-      const changed = await tx.exec(`UPDATE group_bindings SET current_revision = current_revision + 1,
-        updated_at = ? WHERE id = ? AND current_revision = ?`, [at, bindingId, expected]);
-      if (changed === 0) {
-        const head = await tx.query("SELECT current_revision FROM group_bindings WHERE id = ?", [bindingId]);
-        throw head.length === 0 ? new NotFoundError("binding_not_found") : new ConflictError("binding_revision_conflict");
-      }
-      const revision = expected + 1, digest = digestJson(content);
-      await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
-        content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
-        VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)`, [bindingId, revision, canonicalJson(content), digest, at]);
-      await nextCompat(tx, "binding", bindingId, revision);
-      const ref = { groupBindingId: bindingId, bindingConfigRevision: revision, contentDigest: digest };
-      await writeReceipt(tx, { mutationId, operation: "binding.save", access, targetScope, commandDigest,
-        before: { bindingId, revision: expected }, after: { ref, digest },
-        result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [] } } });
-      return (await requiredBindingVersion(tx, bindingId, revision));
-    });
+    const at = now().toISOString();
+    const changed = await tx.exec(`UPDATE group_bindings SET current_revision = current_revision + 1,
+      updated_at = ? WHERE id = ? AND current_revision = ?`, [at, bindingId, expected]);
+    if (changed === 0) {
+      const head = await tx.query("SELECT current_revision FROM group_bindings WHERE id = ?", [bindingId]);
+      throw head.length === 0 ? new NotFoundError("binding_not_found") : new ConflictError("binding_revision_conflict");
+    }
+    const revision = expected + 1, digest = digestJson(content);
+    await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
+      content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
+      VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)`, [bindingId, revision, canonicalJson(content), digest, at]);
+    await nextCompat(tx, "binding", bindingId, revision);
+    const ref = { groupBindingId: bindingId, bindingConfigRevision: revision, contentDigest: digest };
+    await writeReceipt(tx, { mutationId, operation: "binding.save", access, targetScope, commandDigest,
+      before: { bindingId, revision: expected }, after: { ref, digest },
+      result: { kind: "binding", saved: { ref, mutationId, pendingApply: true, missing: [], ...input.evidence } } });
+    return (await requiredBindingVersion(tx, bindingId, revision));
   }
-
   async function profileVersion(reader: RowReader, agentId: string, revision: number): Promise<ProfileRow | null> {
     const rows = await reader.query<ProfileRow>(`SELECT agent_id, revision, content_json, content_digest, created_at
       FROM agent_profile_versions WHERE agent_id = ? AND revision = ?`, [agentId, revision]);
@@ -440,10 +447,8 @@ export function createProfileConfigService({ db, now = () => new Date() }: {
   }
 
   return {
-    createProfile,
-    saveProfile,
-    createBinding,
-    saveBinding,
+    createProfile, saveProfile, createBinding, saveBinding,
+    createProfileInTx, saveProfileInTx, createBindingInTx, saveBindingInTx,
     getProfile,
     getProfileVersion,
     getBinding,

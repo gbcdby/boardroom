@@ -5,7 +5,7 @@ import type { MutationDiscover, MutationDiscovery, MutationLockPlan } from "../d
 import { newId } from "../db/ids.ts";
 import {
   ArchivedError, ConflictError, InvalidArgumentError, InvalidReferenceError,
-  NotFoundError, RepositoryError, WriteFailedError,
+  LegacyConfigMigrationRequiredError, NotFoundError, RepositoryError, WriteFailedError,
 } from "../db/errors.ts";
 import {
   RUNTIME_CONFIG_VERSION, resolveRuntimeConfig, snapshotRuntimeConfig, validateAdvancedStrategy,
@@ -162,6 +162,80 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
     const row = await one("SELECT r.*, a.display_name, a.host_type FROM agent_runtimes r JOIN agents a ON a.id = r.agent_id WHERE r.id = ?", [id]);
     return row ? runtime(row) : null;
   }
+
+  /**
+   * #153：探测 v22 接管标记表是否存在。PG 中查询不存在的表会让整个事务进入 aborted 状态，
+   * 因此必须先安全探测（to_regclass / sqlite_master），不能依赖 catch 42P01。
+   */
+  async function markerTableExists(table: "agent_profiles" | "group_bindings"): Promise<boolean> {
+    const sql = db.kind === "postgres"
+      ? "SELECT to_regclass(?) AS present"
+      : "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?";
+    const rows = await repos.context.query<{ present?: string | null; name?: string }>(sql, [table]);
+    return db.kind === "postgres" ? rows[0]?.present != null : rows.length > 0;
+  }
+
+  /** #153 F2：runtime 是否已被新配置权威接管（v22 头 legacy_runtime_id 非空）。 */
+  async function assertNotAdopted(runtimeId: string): Promise<void> {
+    if (!await markerTableExists("agent_profiles")) return;
+    try {
+      const rows = await repos.context.query<{ agent_id: string }>(
+        "SELECT agent_id FROM agent_profiles WHERE legacy_runtime_id = ? LIMIT 1", [runtimeId]);
+      if (rows.length > 0) throw new LegacyConfigMigrationRequiredError("该运行时配置已由新服务接管，请通过配置服务修改");
+    } catch (error) {
+      if (error instanceof LegacyConfigMigrationRequiredError) throw error;
+      const code = (error as { code?: string })?.code ?? "";
+      const message = String((error as Error)?.message ?? "");
+      const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*agent_profiles\b/.test(message)
+        || code === "42P01" && /agent_profiles/.test(message);
+      const transient = code === "55P03" || code === "57014"
+        || /canceling statement due to (lock|statement) timeout/.test(message);
+      if (tableMissing || transient) return;
+      throw error;
+    }
+  }
+
+  /** #153 F2：binding 是否已接管（original_legacy_binding_id 标记，覆盖单独 adopted binding）。 */
+  async function assertBindingNotAdopted(bindingId: string): Promise<void> {
+    if (!await markerTableExists("group_bindings")) return;
+    try {
+      const rows = await repos.context.query<{ id: string }>(
+        "SELECT id FROM group_bindings WHERE original_legacy_binding_id = ? LIMIT 1", [bindingId]);
+      if (rows.length > 0) throw new LegacyConfigMigrationRequiredError("该绑定配置已由新服务接管，请通过配置服务修改");
+    } catch (error) {
+      if (error instanceof LegacyConfigMigrationRequiredError) throw error;
+      const code = (error as { code?: string })?.code ?? "";
+      const message = String((error as Error)?.message ?? "");
+      const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*group_bindings\b/.test(message)
+        || code === "42P01" && /group_bindings/.test(message);
+      const transient = code === "55P03" || code === "57014"
+        || /canceling statement due to (lock|statement) timeout/.test(message);
+      if (tableMissing || transient) return;
+      throw error;
+    }
+  }
+
+  /** #153 S3：addBinding 还需确认 runtime 上是否已有接管的 binding（残余绕过）。 */
+  async function assertRuntimeHasNoAdoptedBinding(runtimeId: string): Promise<void> {
+    if (!await markerTableExists("group_bindings")) return;
+    try {
+      const rows = await repos.context.query<{ id: string }>(
+        `SELECT b.id FROM agent_runtime_bindings b JOIN group_bindings g
+         ON g.original_legacy_binding_id = b.id WHERE b.runtime_id = ? LIMIT 1`, [runtimeId]);
+      if (rows.length > 0) throw new LegacyConfigMigrationRequiredError("该运行时已有绑定被新服务接管，请通过配置服务新增绑定");
+    } catch (error) {
+      if (error instanceof LegacyConfigMigrationRequiredError) throw error;
+      const code = (error as { code?: string })?.code ?? "";
+      const message = String((error as Error)?.message ?? "");
+      const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*group_bindings\b/.test(message)
+        || code === "42P01" && /group_bindings/.test(message);
+      const transient = code === "55P03" || code === "57014"
+        || /canceling statement due to (lock|statement) timeout/.test(message);
+      if (tableMissing || transient) return;
+      throw error;
+    }
+  }
+
   async function requiredBinding(id: string): Promise<RuntimeBindingView> {
     const view = await api.getBinding(id);
     if (!view) throw new NotFoundError("runtime_binding_not_found");
@@ -303,11 +377,14 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       return views;
     },
     async updateDefaults(id, expectedRevision, input) {
+      // F2：guard 必须在任何校验或读取之前，已接管对象稳定 409
+      await assertNotAdopted(id);
       revision(expectedRevision);
       const r = await getRuntime(id);
       if (!r) throw new NotFoundError("runtime_not_found");
       const defaults = await validateRuntimeConfig(r.backend, input);
       return scoped({ projectIds: [], discover: async () => ({ memberIds: [], groupIds: [], runtimeIds: [id] }) }, async () => {
+        await assertNotAdopted(id); // TOCTOU：拿锁后业务写前二次检查
         const changed = await db.exec(`UPDATE agent_runtimes SET defaults_json = ?, revision = revision + 1, updated_at = ?
           WHERE id = ? AND revision = ?`, [JSON.stringify(defaults), at(), id, expectedRevision]);
         if (changed !== 1) throw new ConflictError("runtime_revision_conflict");
@@ -315,6 +392,9 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       });
     },
     async addBinding(runtimeId, input, expectedRuntimeRevision) {
+      // F2：guard 前置（任何校验/读取之前）
+      await assertNotAdopted(runtimeId);
+      await assertRuntimeHasNoAdoptedBinding(runtimeId);
       const initial = await getRuntime(runtimeId); if (!initial) throw new NotFoundError("runtime_not_found");
       const prepared = await prepareBinding(initial.backend, input);
       const newMemberId = newId(); let memberId = newMemberId;
@@ -324,17 +404,24 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
         memberId = member?.id ?? newMemberId;
         return { memberIds: member ? [memberId] : [], newMemberIds: member ? [] : [memberId], groupIds: [prepared.groupId], runtimeIds: [runtimeId] };
       } }, async () => {
+        await assertNotAdopted(runtimeId); // TOCTOU：拿锁后二次检查
+        await assertRuntimeHasNoAdoptedBinding(runtimeId);
         const r = await getRuntime(runtimeId); if (!r) throw new NotFoundError("runtime_not_found");
         if (expectedRuntimeRevision !== undefined && r.revision !== expectedRuntimeRevision) throw new ConflictError("runtime_revision_conflict");
         return (await api.getBinding(await insertBinding(r, prepared, memberId)))!;
       });
     },
     async updateBinding(id, input) {
-      revision(input.runtimeRevision); revision(input.bindingRevision);
+      // F2：guard 前置——先按 bindingId 定位归属并 guard，再做任何输入校验
       const initial = await requiredBinding(id);
+      await assertNotAdopted(initial.runtime.id);
+      await assertBindingNotAdopted(id);
+      revision(input.runtimeRevision); revision(input.bindingRevision);
       const overrides = await validateRuntimeOverrides(initial.runtime.backend, input.overrides);
       const strategy = validateAdvancedStrategy(initial.runtime.backend, input.advancedStrategy);
       return withBindingScope(id, async () => {
+        await assertNotAdopted(initial.runtime.id); // TOCTOU 二次检查
+        await assertBindingNotAdopted(id);
         const r = (await getRuntime(initial.runtime.id))!;
         const current = await requiredBinding(id);
         if (r.revision !== input.runtimeRevision || current.binding.revision !== input.bindingRevision) {

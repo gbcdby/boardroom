@@ -10,6 +10,7 @@ const registeredRepositoryCodes: ReadonlySet<string> = new Set([
   'not_found', 'conflict', 'invalid_reference', 'invalid_argument', 'write_failed', 'mutation_scope_changed',
   'confirmation_changed', 'workspace_changed', 'member_removed', 'compensation_conflict', 'legacy_incomplete_snapshot',
   'migration_identity_ambiguous', 'chain_broken', 'audit_snapshot_too_large', 'audit_capture_budget_exceeded', 'archived',
+  'legacy_config_migration_required',
 ]);
 
 /** Identity-only lookup for finite value adapters; never reflects on an unknown throw. */
@@ -45,6 +46,8 @@ export type RepositoryErrorCode =
   | "chain_broken"
   | "audit_snapshot_too_large"
   | "audit_capture_budget_exceeded"
+  /** 目标已由新配置权威接管；旧 writer 必须整笔拒绝并稳定返回 409。 */
+  | "legacy_config_migration_required"
   /** 目标项目/群组处于归档态：写路径拒绝，恢复后放行（#48 PROJECT-03 / GROUP-04）。 */
   | "archived";
 
@@ -85,6 +88,17 @@ export class WriteFailedError extends RepositoryError {
   override readonly name = "WriteFailedError";
   constructor(message: string, cause?: unknown) {
     super("write_failed", message, cause);
+  }
+}
+
+/**
+ * 目标 runtime/binding 已由新配置权威接管，旧 writer 整笔拒绝（稳定 409）。
+ * 可恢复：读取与历史仍可达，调用方须改走新配置服务。
+ */
+export class LegacyConfigMigrationRequiredError extends RepositoryError {
+  override readonly name = "LegacyConfigMigrationRequiredError";
+  constructor(message: string, cause?: unknown) {
+    super("legacy_config_migration_required", message, cause);
   }
 }
 

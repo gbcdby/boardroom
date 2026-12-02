@@ -34,7 +34,8 @@ const reasonLabels: Record<string, string> = {
   usage_unavailable: "暂无可信用量数据", usage_missing: "未返回有效用量", schema_unverified: "当前版本的用量格式尚未验证",
   partial_usage: "仅获得部分用量信息", baseline_unknown: "首次或不连续累计快照，增量未知",
   cumulative_reset: "累计值出现重置，需等待新的计数范围", observations_incomplete: "运行记录不完整",
-  resume_failed: "会话续接失败，积压消息继续保留", unknown: "原因尚未确认",
+  resume_failed: "会话续接失败，积压消息继续保留",
+  legacy_config_migration_required: "该配置已由新配置服务接管，请从配置页修改后应用", unknown: "原因尚未确认",
 };
 export function reasonLabel(reason: string | null | undefined): string {
   return reason ? reasonLabels[reason] ?? "原因尚未确认" : "";
@@ -67,6 +68,7 @@ export function runtimeError(error: unknown): string {
       runtime_tools_invalid: "工具名称格式不正确，请使用逗号或换行分隔的有效名称。",
       runtime_initial_binding_required: "请选择一个已有项目和群组。",
       runtime_not_stopped: "请先停止运行，并等待对应进程退出后再删除配置。",
+      legacy_config_migration_required: "该配置已由新配置服务接管，请从配置页修改后应用。",
     };
     return known[error.message] ?? known[error.code] ?? error.message;
   }
