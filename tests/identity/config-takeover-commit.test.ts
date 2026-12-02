@@ -5,11 +5,14 @@ import { createRuntimeRepository } from "../../src/server/runtime/repository.ts"
 import { createCommitAService, type CommitAInput } from "../../src/server/identity/config-takeover-commit.ts";
 import { validateAuthorityRows } from "../../src/server/identity/config-authority-values.ts";
 import { createHash } from "node:crypto";
+import { LegacyConfigMigrationRequiredError } from "../../src/server/db/errors.ts";
 import { canonicalJson } from "../../src/server/storage/maintenance/canonical.ts";
 
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
 
-function makeInput(agentId: string, legacyRuntimeId: string, legacyBindingId: string): CommitAInput {
+function makeInput(agentId: string, legacyRuntimeId: string, legacyBindingId: string, binding?: {
+  bindingId: string; projectId: string; groupId: string; memberId: string;
+}): CommitAInput {
   const physicalSourceRef = { artifactId: "physical-1", digest: "1".repeat(64) };
   const snapshotReceiptRef = { artifactId: "snapshot-1", digest: "2".repeat(64) };
   const body = {
@@ -34,7 +37,10 @@ function makeInput(agentId: string, legacyRuntimeId: string, legacyBindingId: st
     receiptBody: body, payloadDigest: hash(canonicalJson(fullBody)),
     profiles: [{ agentId, legacyRuntimeId, content: { preferredHost: "claude-code", model: "m", instructions: "", defaultRoleRef: null,
       skillSelection: [], toolSelection: [], memorySelection: [], maxConcurrentInstances: 1, legacyCompatibility: { tools: null, permissionMode: "auto" } } }],
-    bindings: [],
+    bindings: binding ? [{
+      bindingId: binding.bindingId, agentId, projectId: binding.projectId, groupId: binding.groupId,
+      memberId: binding.memberId, originalLegacyBindingId: legacyBindingId, content: { roleRef: null, profileOverrides: {} },
+    }] : [],
   };
 }
 
@@ -100,4 +106,37 @@ for (const engine of identityEngines) {
       assert.equal(state.activationId, input.activationId);
     } finally { await f.close(); }
   });
+
+  test(`${engine} commit A：非空 binding 映射落库且满足 v22 CHECK`, { skip: identitySkip(engine) }, async () => {
+    const f = await identityFixture(engine);
+    try {
+      const leg = await legacyFixture(f);
+      const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId, {
+        bindingId: "v22-binding-1", projectId: leg.projectId, groupId: leg.groupId, memberId: leg.memberId,
+      });
+      const result = await createCommitAService({ db: f.db }).commit(input);
+      assert.equal(result.bindings, 1);
+      const bindings = await f.db.query<{ id: string; current_attachment_id: string | null }>("SELECT id, current_attachment_id FROM group_bindings");
+      assert.equal(bindings.length, 1);
+      const versions = await f.db.query("SELECT binding_id FROM group_binding_config_versions");
+      assert.equal(versions.length, 1);
+    } finally { await f.close(); }
+  });
+
+  test(`${engine} commit A：payload 自带 ref 被拒（防覆盖 DB 推导 ref）`, { skip: identitySkip(engine) }, async () => {
+    const f = await identityFixture(engine);
+    try {
+      const leg = await legacyFixture(f);
+      const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
+      (input.receiptBody as Record<string, unknown>)["ref"] = { activationId: "evil", digest: "0".repeat(64) };
+      await assert.rejects(
+        createCommitAService({ db: f.db }).commit(input),
+        err => err instanceof LegacyConfigMigrationRequiredError
+          && (err as LegacyConfigMigrationRequiredError).message === "config_activation_receipt_ref_override",
+      );
+      const receipts = await f.db.query("SELECT id FROM config_activation_receipts");
+      assert.equal(receipts.length, 0, "拒写后零写入");
+    } finally { await f.close(); }
+  });
+
 }

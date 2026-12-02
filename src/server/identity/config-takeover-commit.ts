@@ -90,10 +90,12 @@ export function createCommitAService(options: { db: DbDriver; now?: () => string
           [input.capture.captureId, canonicalJson(input.physicalSourceRef), input.capture.sourceDigest,
            input.capture.artifactDigest, input.capture.captureJson, canonicalJson(input.snapshotReceiptRef)]);
 
-        // 2) 激活回执行：body + DB 推导 ref（payload 自带 ref 由 encodeM2RowValue 拒绝）
+        // 2) 激活回执行：body + DB 推导 ref。payload 自带 ref 必须显式拒绝——
+        // encodeM2RowValue 只校验 ref.digest==hash(body)，不能证明 ref 来自 DB 列。
+        if (Object.hasOwn(input.receiptBody, "ref")) reject("config_activation_receipt_ref_override");
         const receiptValue = {
-          ref: { activationId: input.activationId, digest: input.payloadDigest },
           ...input.receiptBody,
+          ref: { activationId: input.activationId, digest: input.payloadDigest },
           planRef: { planId: input.planId, digest: input.planDigest },
           physicalSourceRef: input.physicalSourceRef,
           snapshotReceiptRef: input.snapshotReceiptRef,
@@ -123,13 +125,17 @@ export function createCommitAService(options: { db: DbDriver; now?: () => string
           if (head.length > 0) throw new ConflictError("binding_already_exists");
           const digest = stableDigest(b.content);
           const at = now();
+          // v22 CHECK：current_attachment_id/state/current_compat_binding_revision 必须全 NULL 或全非 NULL。
+          // 本片尚未接 attachment（属提交 B/激活），故三者全 NULL。
           await tx.exec(`INSERT INTO group_bindings (id, project_id, group_id, member_id, agent_id,
-            current_revision, original_legacy_binding_id, current_compat_binding_revision, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, 1, ?, 1, ?, ?)`,
+            current_revision, original_legacy_binding_id, current_attachment_id, current_attachment_state,
+            current_compat_binding_revision, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?, NULL, NULL, NULL, ?, ?)`,
             [b.bindingId, b.projectId, b.groupId, b.memberId, b.agentId, b.originalLegacyBindingId, at, at]);
           await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
             content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
-            VALUES (?, 1, ?, ?, NULL, NULL, NULL, 1, ?)`, [b.bindingId, canonical(b.content), digest, at]);
+            VALUES (?, 1, ?, ?, NULL, NULL, NULL, NULL, ?)`, [b.bindingId, canonical(b.content), digest, at]);
+          // compat_revision 可为 NULL（未激活 attachment 时无旧 revision 映射）
           await tx.exec(`INSERT INTO config_compat_revisions (scope, subject_id, revision, compat_revision, created_at)
             VALUES ('binding', ?, 1, 1, ?)`, [b.bindingId, at]);
         }
