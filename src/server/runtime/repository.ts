@@ -5,7 +5,7 @@ import type { MutationDiscover, MutationDiscovery, MutationLockPlan } from "../d
 import { newId } from "../db/ids.ts";
 import {
   ArchivedError, ConflictError, InvalidArgumentError, InvalidReferenceError,
-  NotFoundError, RepositoryError, WriteFailedError,
+  LegacyConfigMigrationRequiredError, NotFoundError, RepositoryError, WriteFailedError,
 } from "../db/errors.ts";
 import {
   RUNTIME_CONFIG_VERSION, resolveRuntimeConfig, snapshotRuntimeConfig, validateAdvancedStrategy,
@@ -162,6 +162,59 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
     const row = await one("SELECT r.*, a.display_name, a.host_type FROM agent_runtimes r JOIN agents a ON a.id = r.agent_id WHERE r.id = ?", [id]);
     return row ? runtime(row) : null;
   }
+
+  /** #153 F2：runtime 是否已被新配置权威接管（v22 头 legacy_runtime_id 非空）。 */
+  async function assertNotAdopted(runtimeId: string): Promise<void> {
+    try {
+      const rows = await repos.context.query<{ agent_id: string }>(
+        "SELECT agent_id FROM agent_profiles WHERE legacy_runtime_id = ? LIMIT 1", [runtimeId]);
+      if (rows.length > 0) throw new LegacyConfigMigrationRequiredError("该运行时配置已由新服务接管，请通过配置服务修改");
+    } catch (error) {
+      if (error instanceof LegacyConfigMigrationRequiredError) throw error;
+      const code = (error as { code?: string })?.code ?? "";
+      const message = String((error as Error)?.message ?? "");
+      const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*agent_profiles\b/.test(message)
+        || code === "42P01" && /agent_profiles/.test(message);
+      if (tableMissing) return;
+      throw error;
+    }
+  }
+
+  /** #153 F2：binding 是否已接管（original_legacy_binding_id 标记，覆盖单独 adopted binding）。 */
+  async function assertBindingNotAdopted(bindingId: string): Promise<void> {
+    try {
+      const rows = await repos.context.query<{ id: string }>(
+        "SELECT id FROM group_bindings WHERE original_legacy_binding_id = ? LIMIT 1", [bindingId]);
+      if (rows.length > 0) throw new LegacyConfigMigrationRequiredError("该绑定配置已由新服务接管，请通过配置服务修改");
+    } catch (error) {
+      if (error instanceof LegacyConfigMigrationRequiredError) throw error;
+      const code = (error as { code?: string })?.code ?? "";
+      const message = String((error as Error)?.message ?? "");
+      const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*group_bindings\b/.test(message)
+        || code === "42P01" && /group_bindings/.test(message);
+      if (tableMissing) return;
+      throw error;
+    }
+  }
+
+  /** #153 S3：addBinding 还需确认 runtime 上是否已有接管的 binding（残余绕过）。 */
+  async function assertRuntimeHasNoAdoptedBinding(runtimeId: string): Promise<void> {
+    try {
+      const rows = await repos.context.query<{ id: string }>(
+        `SELECT b.id FROM agent_runtime_bindings b JOIN group_bindings g
+         ON g.original_legacy_binding_id = b.id WHERE b.runtime_id = ? LIMIT 1`, [runtimeId]);
+      if (rows.length > 0) throw new LegacyConfigMigrationRequiredError("该运行时已有绑定被新服务接管，请通过配置服务新增绑定");
+    } catch (error) {
+      if (error instanceof LegacyConfigMigrationRequiredError) throw error;
+      const code = (error as { code?: string })?.code ?? "";
+      const message = String((error as Error)?.message ?? "");
+      const tableMissing = code === "SQLITE_ERROR" && /no such table:\s*group_bindings\b/.test(message)
+        || code === "42P01" && /group_bindings/.test(message);
+      if (tableMissing) return;
+      throw error;
+    }
+  }
+
   async function requiredBinding(id: string): Promise<RuntimeBindingView> {
     const view = await api.getBinding(id);
     if (!view) throw new NotFoundError("runtime_binding_not_found");
@@ -306,6 +359,7 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
       revision(expectedRevision);
       const r = await getRuntime(id);
       if (!r) throw new NotFoundError("runtime_not_found");
+      await assertNotAdopted(id);
       const defaults = await validateRuntimeConfig(r.backend, input);
       return scoped({ projectIds: [], discover: async () => ({ memberIds: [], groupIds: [], runtimeIds: [id] }) }, async () => {
         const changed = await db.exec(`UPDATE agent_runtimes SET defaults_json = ?, revision = revision + 1, updated_at = ?
@@ -316,6 +370,8 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
     },
     async addBinding(runtimeId, input, expectedRuntimeRevision) {
       const initial = await getRuntime(runtimeId); if (!initial) throw new NotFoundError("runtime_not_found");
+      await assertNotAdopted(runtimeId);
+      await assertRuntimeHasNoAdoptedBinding(runtimeId);
       const prepared = await prepareBinding(initial.backend, input);
       const newMemberId = newId(); let memberId = newMemberId;
       return scoped({ projectIds: [prepared.projectId], discover: async tx => {
@@ -332,6 +388,8 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
     async updateBinding(id, input) {
       revision(input.runtimeRevision); revision(input.bindingRevision);
       const initial = await requiredBinding(id);
+      await assertNotAdopted(initial.runtime.id);
+      await assertBindingNotAdopted(id);
       const overrides = await validateRuntimeOverrides(initial.runtime.backend, input.overrides);
       const strategy = validateAdvancedStrategy(initial.runtime.backend, input.advancedStrategy);
       return withBindingScope(id, async () => {

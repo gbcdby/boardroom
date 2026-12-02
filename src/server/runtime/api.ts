@@ -211,7 +211,7 @@ export function createRuntimeApi(options: {
     } catch (error) {
       if (error instanceof ForbiddenError) json(res, 403, { error: { code: "forbidden", message: "仅本地管理者可管理托管运行时。" } });
       else if (error instanceof RepositoryError) {
-        const status = error.code === "not_found" ? 404 : ["conflict", "archived", "mutation_scope_changed"].includes(error.code) ? 409 : error.code === "write_failed" ? 500 : 400;
+        const status = error.code === "not_found" ? 404 : ["conflict", "archived", "mutation_scope_changed", "legacy_config_migration_required"].includes(error.code) ? 409 : error.code === "write_failed" ? 500 : 400;
         const reason = /^runtime_[a-z_]{1,60}$/.test(error.message) || error.message === "member_removed" ? error.message : error.code;
         json(res, status, { error: { code: error.code, reason, message: status === 409
           ? "状态或版本已变化，请刷新；删除前须确认相关进程已停止。"
