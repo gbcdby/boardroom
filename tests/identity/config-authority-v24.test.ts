@@ -13,7 +13,7 @@ const EXPECTED_AUTHORITY_COLUMNS = ["singleton", "format_version", "owner", "act
 async function columnsOf(f: { db: { query(sql: string, params?: readonly unknown[]): Promise<Record<string, unknown>[]> } },
   engine: string, table: string): Promise<string[]> {
   const rows = engine === "postgres"
-    ? await f.db.query("SELECT column_name FROM information_schema.columns WHERE table_name = ? ORDER BY ordinal_position", [table])
+    ? await f.db.query("SELECT column_name FROM information_schema.columns WHERE table_name = ? AND table_schema = current_schema() ORDER BY ordinal_position", [table])
     : await f.db.query(`PRAGMA table_info(${table})`);
   return rows.map(r => String(engine === "postgres" ? r["column_name"] : r["name"]));
 }
