@@ -40,10 +40,20 @@ for (const engine of identityEngines) {
           receiptValues.map((v, i) => i === 6 ? "cap-missing" : i === 0 ? "r-2" : i === 1 ? "req-2" : v)),
         "悬空 capture triple 必须被 FK 拒绝",
       );
-      // 守卫仍在
+      // 守卫仍在：UPDATE 与 DELETE 均被拒
       await assert.rejects(
         f.db.exec("UPDATE config_activation_receipts SET request_id = ? WHERE id = ?", ["req-3", "r-1"]),
         "重建后 UPDATE 守卫仍生效",
+      );
+      await assert.rejects(
+        f.db.exec("DELETE FROM config_activation_receipts WHERE id = ?", ["r-1"]),
+        "重建后 DELETE 守卫仍生效",
+      );
+      // config_authority.activation_id 的 FK 在重建后仍指向收据表
+      await assert.rejects(
+        f.db.exec(`INSERT INTO config_authority (singleton, format_version, owner, activation_id, source_binding_ref)
+          VALUES (1, 1, 'profile', 'missing-receipt', 'src')`),
+        "重建后 activation_id FK 仍生效",
       );
     } finally { await f.close(); }
   });
