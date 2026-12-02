@@ -84,7 +84,7 @@ export function createRuntimeApi(options: {
   observations: RuntimeObservability;
   supervisor: RuntimeSupervisor;
   resolveActor?: (resolution: ActorResolution) => Promise<Actor | null>;
-  /** #153 写权适配器；缺省时两个 PUT 直走 repo（未接管默认路径，行为不变）。 */
+  /** #153 写权适配器；缺省时默认适配器委托 repo（未接管默认路径，行为不变）。 */
   configWriteAdapter?: ConfigWritePort;
 }): { handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> } {
   const repos = options.repos ?? createRepositories(options.db);

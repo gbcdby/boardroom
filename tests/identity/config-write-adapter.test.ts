@@ -57,7 +57,7 @@ for (const engine of identityEngines) {
     } finally { await f.close(); }
   });
 
-  test(`${engine} WA-04 已接管 binding PUT 无 facade 注入稳定 409`, { skip: identitySkip(engine) }, async () => {
+  test(`${engine} WA-04 已接管 binding PUT 稳定 409，零写入`, { skip: identitySkip(engine) }, async () => {
     const f = await identityFixture(engine);
     try {
       const repo = createRuntimeRepository(f.db, { repos: f.repos });
