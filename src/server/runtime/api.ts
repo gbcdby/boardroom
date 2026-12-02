@@ -14,6 +14,7 @@ import { createRuntimeRepository } from "./repository.ts";
 import type { RuntimeBindingView, RuntimeView } from "./types.ts";
 import type { RuntimeObservability } from "./observation-types.ts";
 import type { RuntimeSupervisor } from "./supervisor.ts";
+import { createConfigWriteAdapter, type ConfigWritePort } from "../identity/config-write-adapter.ts";
 
 const id = z.string().min(1).max(100);
 const config = z.object({
@@ -83,9 +84,14 @@ export function createRuntimeApi(options: {
   observations: RuntimeObservability;
   supervisor: RuntimeSupervisor;
   resolveActor?: (resolution: ActorResolution) => Promise<Actor | null>;
+  /** #153 写权适配器；缺省时两个 PUT 直走 repo（未接管默认路径，行为不变）。 */
+  configWriteAdapter?: ConfigWritePort;
 }): { handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> } {
   const repos = options.repos ?? createRepositories(options.db);
   const repo = createRuntimeRepository(options.db, { repos });
+  // 默认适配器只做写权判定，未接管对象委托同一 repo → 生产行为逐字不变。
+  const write: ConfigWritePort = options.configWriteAdapter
+    ?? createConfigWriteAdapter({ db: options.db, repos, repo });
 
   async function guard(req: IncomingMessage, projectId: string | null): Promise<void> {
     const actor = options.resolveActor ? await options.resolveActor({ request: req, projectId }) : ownerActor(projectId);
@@ -159,7 +165,7 @@ export function createRuntimeApi(options: {
         }
         if (parts.length === 3 && method === "PUT") {
           const input = parse(updateSchema, await body(req));
-          const view = await repo.updateDefaults(parts[2]!, input.expectedRevision, compact(input.defaults));
+          const view = await write.updateDefaults(parts[2]!, input.expectedRevision, compact(input.defaults));
           await options.observations.record({ event: "runtime.updated", runtimeId: view.runtime.id, configRevision: view.runtime.revision });
           json(res, 200, { runtime: await publicRuntime(view) }); return true;
         }
@@ -182,7 +188,7 @@ export function createRuntimeApi(options: {
         }
         if (parts.length === 3 && method === "PUT") {
           const input = parse(bindingSchema, await body(req));
-          const view = await repo.updateBinding(parts[2], { ...compact(input), overrides: compact(input.overrides) });
+          const view = await write.updateBinding(parts[2], { ...compact(input), overrides: compact(input.overrides) });
           await options.observations.record({ event: "binding.updated", bindingId: view.binding.id, runtimeId: view.runtime.id,
             projectId: view.binding.projectId, memberId: view.binding.memberId, configRevision: view.binding.revision });
           json(res, 200, { binding: await publicBinding(view) }); return true;
