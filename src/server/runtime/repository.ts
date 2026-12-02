@@ -384,6 +384,7 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
         return { memberIds: member ? [memberId] : [], newMemberIds: member ? [] : [memberId], groupIds: [prepared.groupId], runtimeIds: [runtimeId] };
       } }, async () => {
         await assertNotAdopted(runtimeId); // TOCTOU：拿锁后二次检查
+        await assertRuntimeHasNoAdoptedBinding(runtimeId);
         const r = await getRuntime(runtimeId); if (!r) throw new NotFoundError("runtime_not_found");
         if (expectedRuntimeRevision !== undefined && r.revision !== expectedRuntimeRevision) throw new ConflictError("runtime_revision_conflict");
         return (await api.getBinding(await insertBinding(r, prepared, memberId)))!;

@@ -161,12 +161,13 @@ for (const engine of ["sqlite", "postgres"] as const) {
         assert.deepEqual(ov.tools, ["tx"]);
         assert.equal(ov.permissionMode, "manual");
         assert.equal(ov.instructions, undefined, "不写新键名到旧表");
-        // S2-AC13：旧来源已有高级选择后，未带重新确认的保存必须被 fail-closed 阻塞
-        await assert.rejects(
-          facade.saveBinding(access, { bindingId: newBindingId, expectedRevision: 2,
-            content: { roleRef: null, profileOverrides: {} }, mutationId: "m-omit" }),
-          err => err instanceof LegacyConfigMigrationRequiredError,
-        );
+        // 已接管 binding 仍可普通保存：省略 advancedStrategy → 清除（不再自我投毒）
+        const cleared = await facade.saveBinding(access, { bindingId: newBindingId, expectedRevision: 2,
+          content: { roleRef: null, profileOverrides: {} }, mutationId: "m-omit" });
+        assert.equal(cleared.revision, 3);
+        const clearedRow = await f.db.query<{ advanced_json: string | null }>(
+          "SELECT advanced_json FROM agent_runtime_bindings WHERE id = ?", [f.legacyBinding.id]);
+        assert.equal(clearedRow[0]!.advanced_json, null, "省略 advancedStrategy 清除旧高级选择");
       } finally { await f.close(); }
     });
   });
@@ -244,6 +245,26 @@ for (const engine of ["sqlite", "postgres"] as const) {
         assert.ok("rawJsonDigest" in saved, "receipt 记录 raw bytes 摘要");
         assert.ok("advancedValidity" in saved, "receipt 记录高级选择有效性");
         assert.ok("legacyWorkdir" in saved, "receipt 记录冻结工作目录");
+      } finally { await f.close(); }
+    });
+  });
+}
+
+for (const engine of ["sqlite", "postgres"] as const) {
+  test(`${engine} S3 无效 fixtureId 被拒`, { skip: identitySkip(engine) }, async () => {
+    await withTmpDir(async dir => {
+      const f = await legacyFixture(engine, dir);
+      try {
+        const { createProfileConfigFacade } = await import("../../src/server/identity/profile-config-facade.ts");
+        const { resolveBoardroomEnvironment } = await import("../../src/server/environment.ts");
+        const environment = await resolveBoardroomEnvironment({ cwd: f.dir,
+          env: { BOARDROOM_HOME: path.join(f.dir, "home"), AGENT_STUDIO_DATA_DIR: f.dir } });
+        const facade = createProfileConfigFacade({ db: f.db, repos: f.repos, environment,
+          activationScope: { kind: "isolated-fixture", fixtureId: "bad id!!!" } });
+        await assert.rejects(
+          facade.saveProfile(access, { agentId: f.agentId, expectedRevision: 1, content: profileContent, mutationId: "m-1" }),
+          err => err instanceof LegacyConfigMigrationRequiredError,
+        );
       } finally { await f.close(); }
     });
   });

@@ -4,6 +4,10 @@
  * 可信事实只来自 inspector / readLegacyConfigCapture 捕获行 / DB 头 / workspace 存储 / FS 只读观察。
  * 不建 config_authority、不切生产写权、不宣称 #153 完成、不释放产物、不关票、不新增迁移。
  */
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { DbDriver, DbTransaction } from "../db/driver.ts";
 import { getMutationScopeCoordinator, type MutationLockPlan } from "../db/mutation-scope.ts";
 import { createRepositories, type RepositorySet } from "../db/repositories.ts";
@@ -112,18 +116,28 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
   const service = createProfileConfigService({ db, now });
   const mutations = getMutationScopeCoordinator(db);
 
-  /** S3：isolated-fixture 必须绑定到真实夹具身份（环境 dataDir + DB 类型），不只查字符串。 */
+  /** S3：isolated-fixture 必须绑定真实隔离环境（临时目录中的夹具 home + 夹具 DB 类型），不只查字符串。 */
   function assertActivationAllowed(): void {
     if (activationScope.kind === "trusted-maintenance") {
       throw new LegacyConfigMigrationRequiredError("受信维护激活需要本次 S4 证据，当前未释放");
     }
     const id = activationScope.fixtureId;
     if (!id || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) throw new LegacyConfigMigrationRequiredError("activation_scope_invalid");
-    // 夹具身份必须绑定当前环境的 homeRoot（生产库不会落在隔离夹具的 home 下）
+    // 隔离夹具的 homeRoot 必须落在系统临时目录（生产 homeRoot 在 ~/.boardroom，不会满足）
     const homeRoot = environment.homeRoot;
-    if (!homeRoot || !(homeRoot.includes(id) || homeRoot.includes("boardroom-identity-"))) {
+    const tmpRoot = realpathTmp(tmpdir());
+    if (!homeRoot || !(homeRoot === tmpRoot || homeRoot.startsWith(tmpRoot + path.sep))) {
       throw new LegacyConfigMigrationRequiredError("isolated-fixture 未绑定到隔离夹具环境");
     }
+    // 夹具 DB 类型：SQLite 文件库（生产可为 PG）；PG 夹具由外部 CI 显式配置，本切片仅认 SQLite 临时夹具
+    if (db.kind !== "sqlite") {
+      throw new LegacyConfigMigrationRequiredError("isolated-fixture 仅支持 SQLite 临时夹具");
+    }
+  }
+
+  function realpathTmp(p: string): string {
+    // tmpdir 本身可能是符号链接（macOS /var → /private/var）；规范化比较前缀。
+    try { return realpathSync(p); } catch { return p; }
   }
 
   /** 事务外：inspector 报告 + 完整捕获，两者 digest 必须相等。 */
@@ -144,8 +158,11 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
     }
   }
 
-  /** inspector fail-closed：身份/配置/快照选择/reasons 任一阻塞即拒绝（S2-AC13）。 */
-  function assertAdoptable(report: LegacyConfigInspection, agentId: string, binding?: LegacyBindingInspection): void {
+  /**
+   * inspector fail-closed：身份/配置/快照选择/reasons 任一阻塞即拒绝（S2-AC13）。
+   * forSave=true 时允许高级选择存在（普通保存会显式写/清除 advanced，不构成自动生效）。
+   */
+  function assertAdoptable(report: LegacyConfigInspection, agentId: string, binding?: LegacyBindingInspection, forSave = false): void {
     if (report.code !== null) {
       throw new LegacyConfigMigrationRequiredError(`legacy_source_${report.code}`);
     }
@@ -156,7 +173,10 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
       if (!sel.snapshot || sel.code !== null) {
         throw new LegacyConfigMigrationRequiredError(`snapshot_${sel.code ?? "unavailable"}`);
       }
-      const blocking = sel.reasons.filter(r => r !== "workspace_mapping_required");
+      const ignored = forSave
+        ? ["workspace_mapping_required", "migration_reconfirmation_required"]
+        : ["workspace_mapping_required"];
+      const blocking = sel.reasons.filter(r => !ignored.includes(r));
       if (blocking.length > 0) throw new LegacyConfigMigrationRequiredError(`migration_reconfirmation_required:${blocking.join(",")}`);
     } else {
       const source = report.profiles.find(p => p.agentId === agentId);
@@ -167,26 +187,33 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
   }
 
   /** S2-AC13 receipt 证据：选中快照、raw digest、versions、legacy workdir、WorkspaceRef、advanced validity。 */
-  function evidenceFor(report: LegacyConfigInspection, binding?: LegacyBindingInspection): Record<string, unknown> {
+  function evidenceFor(report: LegacyConfigInspection, agentId: string, binding?: LegacyBindingInspection,
+    workspaceRef?: { projectId: string; workspaceRevision: number }): Record<string, unknown> {
+    const sha256 = (raw: string) => createHash("sha256").update(raw).digest("hex");
+    const base = workspaceRef === undefined ? {} : { workspaceRef };
     if (binding) {
       const sel = selectLegacyConfigSnapshot(binding);
       const chosen = sel.snapshot ? binding.snapshots.requested ?? binding.snapshots.applied ?? binding.snapshots.effective : null;
       return {
-        legacyConfigDigest: sel.snapshot ? digestJson(sel.snapshot.config) : null,
+        // legacyConfigDigest 直接复用 inspector 快照合同 digest（snapshotRuntimeConfig(...).digest）
+        legacyConfigDigest: sel.snapshot?.digest ?? null,
         selectedSnapshotRef: sel.configSnapshotRef ?? null,
-        rawJsonDigest: chosen?.rawJson === null || chosen?.rawJson === undefined ? null : digestJson(chosen.rawJson),
-        rawAdvancedJsonDigest: binding.raw.advancedJson === null ? null : digestJson(binding.raw.advancedJson),
+        // raw bytes digest 直接复用 inspector 的 sha256(rawJson)，不重新编码
+        rawJsonDigest: chosen?.rawDigest ?? null,
+        rawAdvancedJsonDigest: binding.raw.advancedJson === null ? null : sha256(binding.raw.advancedJson),
         versions: sel.snapshot?.versions ?? null,
         legacyWorkdir: chosen?.workdir ?? null,
         advancedValidity: binding.advanced?.validity ?? "not_selected",
         sourceDigest: report.sourceDigest,
+        ...base,
       };
     }
-    const source = report.profiles.find(p => p.agentId);
+    const source = report.profiles.find(p => p.agentId === agentId);
     return {
       legacyConfigDigest: null, selectedSnapshotRef: null, rawJsonDigest: null, rawAdvancedJsonDigest: null,
       versions: null, legacyWorkdir: source?.source?.legacyWorkdir ?? null,
       advancedValidity: "not_selected", sourceDigest: report.sourceDigest,
+      ...base,
     };
   }
 
@@ -205,6 +232,13 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
       if (!observed.canonicalRoot || !observed.physicalResourceKey) {
         throw new LegacyConfigMigrationRequiredError("workdir 身份不可用");
       }
+      // 冻结 workdir 必须与请求指向同一物理根（真改根一律拒绝）
+      const frozenObserved = await inspectWorkspaceRoot(params.frozenWorkdir, environment);
+      if (!frozenObserved.canonicalRoot || !frozenObserved.physicalResourceKey
+        || frozenObserved.canonicalRoot !== observed.canonicalRoot
+        || frozenObserved.physicalResourceKey !== observed.physicalResourceKey) {
+        throw new LegacyConfigMigrationRequiredError("真改根不被允许");
+      }
       // 用 tx.query 在事务内读项目 WorkspaceRef head（不依赖 repos.context 的会话绑定）
       const rows = await tx.query<{ workspace_revision: number; canonical_root: string | null; physical_resource_key: string | null }>(
         `SELECT p.workspace_revision, v.canonical_root, v.physical_resource_key
@@ -222,6 +256,13 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
     } catch (error) {
       as409(error);
     }
+  }
+
+  /** DB 派生 WorkspaceRef（per-project head），用于 receipt 证据。 */
+  async function workspaceRefOf(tx: DbTransaction, projectId: string): Promise<{ projectId: string; workspaceRevision: number }> {
+    const rows = await tx.query<{ workspace_revision: number }>(
+      "SELECT workspace_revision FROM projects WHERE id = ?", [projectId]);
+    return { projectId, workspaceRevision: Number(rows[0]?.workspace_revision ?? 0) };
   }
 
   async function legacyRuntime(tx: DbTransaction, runtimeId: string) {
@@ -273,7 +314,7 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
       }
       const saved = await service.saveProfileInTx(tx, access, { agentId: input.agentId,
         expectedRevision: input.expectedRevision, content: input.content, mutationId: input.mutationId,
-        evidence: evidenceFor(outside.report) });
+        evidence: evidenceFor(outside.report, input.agentId) });
       const validated = await validateRuntimeConfig(backend, projectDefaults(saved.content as ProfileContent, frozenWorkdir, backend));
       const legacyRevision = r.revision + 1;
       const changed = await tx.exec(`UPDATE agent_runtimes SET defaults_json = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?`,
@@ -297,7 +338,8 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
       const legacyBindingId = h.original_legacy_binding_id;
       // inspector fail-closed：按 legacy binding id 取报告条目（v22 头 id 不在 inspector 报告中）
       const binding = outside.report.bindings.find(b => b.bindingId === legacyBindingId);
-      assertAdoptable(outside.report, h.agent_id, binding);
+      if (!binding) throw new LegacyConfigMigrationRequiredError("legacy_binding_not_in_inspection");
+      assertAdoptable(outside.report, h.agent_id, binding, true);
       const lbHead = await tx.query<{ runtime_id: string }>(
         "SELECT runtime_id FROM agent_runtime_bindings WHERE id = ?", [legacyBindingId]);
       if (lbHead.length === 0) throw new NotFoundError("legacy_binding_not_found");
@@ -316,7 +358,7 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
         assertPreferredHost(input.content, backend);
         const saved = await service.saveBindingInTx(tx, access, { bindingId: input.bindingId,
           expectedRevision: input.expectedRevision, content: input.content, mutationId: input.mutationId,
-          evidence: evidenceFor(outside.report, binding) });
+          evidence: evidenceFor(outside.report, h.agent_id, binding, await workspaceRefOf(tx, h.project_id)) });
         const validated = await validateRuntimeOverrides(backend, projectOverrides(saved.content as BindingOrdinaryContent));
         const frozenWorkdir = (JSON.parse(r.defaults_json) as { workdir: string }).workdir;
         await resolveFrozenWorkdir(tx, { frozenWorkdir, requestedWorkdir: input.requestedWorkdir,
@@ -354,7 +396,7 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
             permissionMode: legacy.permissionMode === "auto" || legacy.permissionMode === "manual" || legacy.permissionMode === "workspace-write" ? legacy.permissionMode : "auto" },
         };
         const created = await service.createProfileInTx(tx, access, { agentId: input.agentId, content,
-          mutationId: input.mutationId, evidence: evidenceFor(outside.report) });
+          mutationId: input.mutationId, evidence: evidenceFor(outside.report, input.agentId) });
         const changed = await tx.exec("UPDATE agent_profiles SET legacy_runtime_id = ?, compat_runtime_revision = ? WHERE agent_id = ?",
           [runtimeId, created.revision, input.agentId]);
         if (changed !== 1) throw new NotFoundError("profile_not_found");
@@ -367,6 +409,7 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
     assertActivationAllowed();
     const outside = await captureOutside();
     const binding = outside.report.bindings.find(b => b.bindingId === input.legacyBindingId);
+    if (!binding) throw new LegacyConfigMigrationRequiredError("legacy_binding_not_in_inspection");
     assertAdoptable(outside.report, input.agentId, binding);
     return inTransaction(async tx => {
       const lb = await tx.query<{ project_id: string; group_id: string; member_id: string; agent_id: string; runtime_id: string }>(
@@ -380,7 +423,8 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
         await assertCaptureInside(tx, outside.capture);
         const created = await service.createBindingInTx(tx, access, { bindingId: input.bindingId, agentId: input.agentId,
           projectId: lb[0]!.project_id, groupId: lb[0]!.group_id, memberId: lb[0]!.member_id,
-          content: input.content, mutationId: input.mutationId, evidence: evidenceFor(outside.report, binding) });
+          content: input.content, mutationId: input.mutationId,
+          evidence: evidenceFor(outside.report, input.agentId, binding, await workspaceRefOf(tx, lb[0]!.project_id)) });
         const changed = await tx.exec("UPDATE group_bindings SET original_legacy_binding_id = ? WHERE id = ?",
           [input.legacyBindingId, input.bindingId]);
         if (changed !== 1) throw new NotFoundError("binding_not_found");
