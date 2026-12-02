@@ -135,7 +135,7 @@ export function createCommitAService(options: { db: DbDriver; now?: () => string
           await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
             content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
             VALUES (?, 1, ?, ?, NULL, NULL, NULL, NULL, ?)`, [b.bindingId, canonical(b.content), digest, at]);
-          // compat_revision 可为 NULL（未激活 attachment 时无旧 revision 映射）
+          // 头/版本 compat 列为 NULL（未激活 attachment 时无旧 execution binding 映射）；compat_revisions 表仍记 1/1。
           await tx.exec(`INSERT INTO config_compat_revisions (scope, subject_id, revision, compat_revision, created_at)
             VALUES ('binding', ?, 1, 1, ?)`, [b.bindingId, at]);
         }
