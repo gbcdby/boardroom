@@ -119,7 +119,9 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
         # Existing source/dependency archive bounds are 30s/90s outside supervise.
         self.assertGreater(step_seconds, 30 + 90 + outer['timeout'] + 2 * outer['grace'] + 5)
         self.assertGreaterEqual(job_minutes * 60 - step_seconds, 600)
-        self.assertIn('timeout-minutes: 15', workflow.split('  database-partitions:', 1)[0])
+        # macOS runner job was removed; the retained smoke job before database-partitions
+        # still carries its own bounded timeout (12 minutes).
+        self.assertIn('timeout-minutes: 12', workflow.split('  database-partitions:', 1)[0])
         self.assertIn('timeout-minutes: 15', workflow.split('  managed-web-browser:', 1)[1])
 
     def test_workflow_covers_actual_double_wait_and_finally_reap_paths(self):

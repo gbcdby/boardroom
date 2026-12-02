@@ -41,7 +41,8 @@ function ancestors(jobId: string, found = new Set<string>()): Set<string> {
 
 test("Linux and Chromium retain separate required checks without waiting for each other's test suite", () => {
   assert.equal(jobs["database-tests"]?.name, "Node 24 · SQLite / PostgreSQL");
-  assert.equal(jobs["macos-tests"]?.name, "Node 24 · macOS arm64 / SQLite");
+  assert.ok(!jobs["macos-tests"], "macOS runner jobs were removed; macOS verification runs locally via ci:local");
+  assert.ok(!jobs["macos-partitions"], "macOS partitions no longer run on cloud runners");
   assert.equal(jobs["managed-web-browser"]?.name, "Chromium · 工作台与托管 Agent 页面");
   assert.ok(jobs["browser-dependencies"], "browser dependency preparation must be independently schedulable");
   assert.equal(ancestors("managed-web-browser").has("database-tests"), false);

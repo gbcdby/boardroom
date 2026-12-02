@@ -24,12 +24,28 @@ const skipLocalLimited = Boolean(option("skip-local-limited", false));
 const results = [];
 const started = Date.now();
 const stamp = () => new Date().toISOString();
-const record = (name, command, status, startedAt, skipped = false) => {
-  results.push({ name, command, status, skipped, durationMs: Date.now() - startedAt });
+const record = (name, command, status, startedAt, skipped = false, detail = null) => {
+  results.push({ name, command, status, skipped, durationMs: Date.now() - startedAt, ...(detail ? { detail } : {}) });
   const label = skipped ? "SKIP" : status === 0 ? "PASS" : "FAIL";
   console.log(`${label} ${name} (${Date.now() - startedAt}ms)`);
 };
 const skip = (name, reason) => record(name, reason, null, Date.now(), true);
+function candidateIdentity() {
+  const git = (args) => {
+    const result = spawnSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return result.status === 0 ? result.stdout.trim() : null;
+  };
+  return { commit: git(["rev-parse", "HEAD"]), tree: git(["rev-parse", "HEAD^{tree}"]) };
+}
+function hostEnvironment() {
+  if (process.platform !== "darwin") return { arch: process.arch };
+  const result = spawnSync("sw_vers", [], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const macos = result.status === 0 ? Object.fromEntries(
+    result.stdout.split("\n").filter(Boolean).map(line => {
+      const [key, ...rest] = line.split(":"); return [key.trim(), rest.join(":").trim()];
+    })) : null;
+  return { arch: process.arch, macos };
+}
 function runLinuxOnly(name, command, args = []) {
   if (process.platform !== "linux") return skip(name, "Linux-only controls (O_PATH / pipe2 / pidfd / linux headers)");
   return run(name, command, args);
@@ -48,8 +64,19 @@ function runFocus(files) {
   if (!list.length) { console.error("--focus needs at least one test file"); process.exitCode = 2; return false; }
   return run("focus", process.execPath, ["--test", "--test-reporter=spec", ...list]);
 }
+const shardEnv = () => ({
+  NODE_OPTIONS: [
+    "--test-reporter=spec",
+    "--test-reporter-destination=stdout",
+    `--test-reporter=${path.join(root, "scripts/ci/test-execution-reporter.mjs")}`,
+    "--test-reporter-destination=stdout",
+    `--import=${path.join(root, "scripts/ci/test-process-observer.mjs")}`,
+  ].join(" "),
+});
 function runShard(shard) {
-  return run(`shard ${shard}`, "npm", ["run", `test:ci:macos:${String(shard).replace("/", "of")}`]);
+  const ok = run(`shard ${shard}`, "npm", ["run", `test:ci:macos:${String(shard).replace("/", "of")}`], shardEnv());
+  results[results.length - 1].detail = { partition: shard, candidate: candidateIdentity() };
+  return ok;
 }
 
 function preflight() {
@@ -86,7 +113,7 @@ function preflight() {
       ["--test", "--test-reporter=tap", "--test-timeout=60000", "--test-concurrency=1", ...regression]);
     const sqliteSafe = "source-bound SQLite operation mutex|native lock serializes all control CAS|SQLite verification keeps its original pending|SQLite handled verification cleanup failure";
     if (skipLocalLimited) {
-      skip("maintenance-sqlite libproc-limited tests", "本机 libproc 进程审计受限；CI macos-26 分片仍执行这两项");
+      skip("maintenance-sqlite libproc-limited tests", "本机 libproc 进程审计受限；这两项仅在本机受限，需在具备完整进程审计的 macOS 宿主补跑");
       run("maintenance-sqlite local regression", process.execPath,
         ["--test", "--test-reporter=tap", "--test-timeout=60000", "--test-concurrency=1", "--test-name-pattern", sqliteSafe, "tests/maintenance-sqlite.test.ts"]);
     } else run("maintenance-sqlite full regression", process.execPath,
@@ -105,7 +132,8 @@ async function full() {
       const log = createWriteStream(path.join(outDir, `macos-${shard.replace("/", "-")}.log`));
       const at = Date.now();
       const code = await new Promise(resolve => {
-        const child = spawn("npm", ["run", `test:ci:macos:${shard.replace("/", "of")}`], { cwd: root, stdio: ["ignore", log, log] });
+        const child = spawn("npm", ["run", `test:ci:macos:${shard.replace("/", "of")}`],
+          { cwd: root, stdio: ["ignore", log, log], env: { ...process.env, ...shardEnv() } });
         child.on("close", resolve);
         child.on("error", () => resolve(1));
       });
@@ -124,7 +152,8 @@ else if (mode === "full") await full();
 const failed = results.filter(result => !result.skipped && result.status !== 0);
 writeFileSync(path.join(outDir, "summary.json"), JSON.stringify({
   started, finished: stamp(), durationMs: Date.now() - started, mode, platform: process.platform,
-  node: process.version, results, failed: failed.length,
+  node: process.version, candidate: candidateIdentity(), host: hostEnvironment(),
+  results, failed: failed.length,
   options: { jobs, skipWeb, skipNative, skipLocalLimited },
 }, null, 2));
 console.log(`\n本地 CI：${results.filter(result => result.status === 0).length}/${results.length - results.filter(result => result.skipped).length} 个可执行步骤通过，${results.filter(result => result.skipped).length} 个平台专属步骤跳过；日志 ${outDir}`);
