@@ -60,10 +60,16 @@ for (const engine of identityEngines) {
           VALUES (1, 1, 'legacy', 'r-orphan', 'src')`),
         "legacy owner 不得带 activation_id",
       );
+      // format_version=2 与 singleton=2 各自违反独立 CHECK，分开断言避免混淆
       await assert.rejects(
         f.db.exec(`INSERT INTO config_authority (singleton, format_version, owner, activation_id, source_binding_ref)
-          VALUES (1, 2, 'profile', NULL, 'src')`),
+          VALUES (1, 2, 'legacy', NULL, 'src')`),
         "format_version 必须为 1",
+      );
+      await assert.rejects(
+        f.db.exec(`INSERT INTO config_authority (singleton, format_version, owner, activation_id, source_binding_ref)
+          VALUES (2, 1, 'legacy', NULL, 'src')`),
+        "singleton 必须为 1",
       );
     } finally { await f.close(); }
   });
