@@ -163,8 +163,21 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
     return row ? runtime(row) : null;
   }
 
+  /**
+   * #153：探测 v22 接管标记表是否存在。PG 中查询不存在的表会让整个事务进入 aborted 状态，
+   * 因此必须先安全探测（to_regclass / sqlite_master），不能依赖 catch 42P01。
+   */
+  async function markerTableExists(table: "agent_profiles" | "group_bindings"): Promise<boolean> {
+    const sql = db.kind === "postgres"
+      ? "SELECT to_regclass(?) AS present"
+      : "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?";
+    const rows = await repos.context.query<{ present?: string | null; name?: string }>(sql, [table]);
+    return db.kind === "postgres" ? rows[0]?.present != null : rows.length > 0;
+  }
+
   /** #153 F2：runtime 是否已被新配置权威接管（v22 头 legacy_runtime_id 非空）。 */
   async function assertNotAdopted(runtimeId: string): Promise<void> {
+    if (!await markerTableExists("agent_profiles")) return;
     try {
       const rows = await repos.context.query<{ agent_id: string }>(
         "SELECT agent_id FROM agent_profiles WHERE legacy_runtime_id = ? LIMIT 1", [runtimeId]);
@@ -184,6 +197,7 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
 
   /** #153 F2：binding 是否已接管（original_legacy_binding_id 标记，覆盖单独 adopted binding）。 */
   async function assertBindingNotAdopted(bindingId: string): Promise<void> {
+    if (!await markerTableExists("group_bindings")) return;
     try {
       const rows = await repos.context.query<{ id: string }>(
         "SELECT id FROM group_bindings WHERE original_legacy_binding_id = ? LIMIT 1", [bindingId]);
@@ -203,6 +217,7 @@ export function createRuntimeRepository(db: DbDriver, options: { now?: () => Dat
 
   /** #153 S3：addBinding 还需确认 runtime 上是否已有接管的 binding（残余绕过）。 */
   async function assertRuntimeHasNoAdoptedBinding(runtimeId: string): Promise<void> {
+    if (!await markerTableExists("group_bindings")) return;
     try {
       const rows = await repos.context.query<{ id: string }>(
         `SELECT b.id FROM agent_runtime_bindings b JOIN group_bindings g
