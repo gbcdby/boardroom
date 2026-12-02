@@ -93,7 +93,7 @@ for (const engine of identityEngines) {
       await createCommitAService({ db: f.db }).commit(input);
       const auth = (await f.db.query<Record<string, unknown>>("SELECT * FROM config_authority"))[0]!;
       const receipt = (await f.db.query<Record<string, unknown>>("SELECT * FROM config_activation_receipts WHERE id = ?", [input.activationId]))[0]!;
-      const state = validateAuthorityRows({ phase: "afterA", authorityRows: [auth], receiptRow: {
+      const state = validateAuthorityRows({ phase: "afterA", authorityRows: [auth as unknown as import("../../src/server/identity/config-authority-values.ts").AuthorityRowInput], receiptRow: {
         id: String(receipt["id"]), payload_json: receipt["payload_json"], payload_digest: receipt["payload_digest"],
       } });
       assert.equal(state.kind, "profile");
