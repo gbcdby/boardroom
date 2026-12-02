@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { identityFixture, identityEngines, identitySkip } from "../helpers/identity-fixture.ts";
-import { ownerActor } from "../../src/server/authz/actors.ts";
 import { createRuntimeRepository } from "../../src/server/runtime/repository.ts";
 import { createConfigWriteAdapter } from "../../src/server/identity/config-write-adapter.ts";
-import { LegacyConfigMigrationRequiredError, getRepositoryErrorCode } from "../../src/server/db/errors.ts";
+import { LegacyConfigMigrationRequiredError } from "../../src/server/db/errors.ts";
 import { createProfileConfigService } from "../../src/server/identity/profile-config-service.ts";
+import { ownerActor } from "../../src/server/authz/actors.ts";
 
 const profileContent = {
   preferredHost: "claude-code", model: "before", instructions: "", defaultRoleRef: null,
@@ -24,12 +24,9 @@ for (const engine of identityEngines) {
       const created = await repo.create({ name: "适配器目标", backend: "claude-code",
         defaults: { workdir: f.dir, model: "before", tools: null, systemPrompt: "", permissionMode: "auto" },
         bindings: [{ projectId: project.id, groupId: group.id }] });
-      let calls = 0;
       const adapter = createConfigWriteAdapter({ db: f.db, repos: f.repos, repo });
       const view = await adapter.updateDefaults(created.runtime.id, created.runtime.revision,
         { workdir: f.dir, model: "after" });
-      calls++;
-      assert.equal(calls, 1);
       assert.equal(view.runtime.revision, created.runtime.revision + 1);
       assert.equal(view.runtime.defaults.model, "after");
     } finally { await f.close(); }
