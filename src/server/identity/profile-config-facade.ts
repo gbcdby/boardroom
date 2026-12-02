@@ -209,8 +209,10 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
         if (input.requestedWorkdir !== undefined) {
           throw new LegacyConfigMigrationRequiredError("profile 保存不支持 workdir 回显，请走绑定配置");
         }
+        // 旧行 revision 独立单调递增（不复用新权威 revision，避免非空老库 CAS 令牌回退）。
+        const legacyRevision = r.revision + 1;
         const changed = await tx.exec(`UPDATE agent_runtimes SET defaults_json = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?`,
-          [canonicalJson(validated), saved.revision, now().toISOString(), runtimeId, r.revision]);
+          [canonicalJson(validated), legacyRevision, now().toISOString(), runtimeId, r.revision]);
         if (changed !== 1) throw new InvalidArgumentError("legacy_revision_conflict");
         return saved;
       });
@@ -230,15 +232,20 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
       const h = head[0]!;
       if (h.original_legacy_binding_id === null) throw new InvalidArgumentError("binding_not_adopted");
       const legacyBindingId = h.original_legacy_binding_id;
+      // 从 legacy binding 行派生 runtimeId，锁计划与旧 writer 等价（含 runtimeIds）。
+      const lbHead = await db.query<{ runtime_id: string }>(
+        "SELECT runtime_id FROM agent_runtime_bindings WHERE id = ?", [legacyBindingId]);
+      if (lbHead.length === 0) throw new NotFoundError("legacy_binding_not_found");
+      const runtimeId = lbHead[0]!.runtime_id;
       const plan: MutationLockPlan = { projectIds: [h.project_id], discover: async () => ({
-        memberIds: [h.member_id], groupIds: [h.group_id], runtimeIds: [],
+        memberIds: [h.member_id], groupIds: [h.group_id], runtimeIds: [runtimeId],
       }) };
       return mutations.run(plan, async () => {
         await assertCaptureInside(tx, outside.capture);
         const lb = await tx.query<{ runtime_id: string; revision: number; overrides_json: string; advanced_json: string | null }>(
           "SELECT runtime_id, revision, overrides_json, advanced_json FROM agent_runtime_bindings WHERE id = ?", [legacyBindingId]);
         if (lb.length === 0) throw new NotFoundError("legacy_binding_not_found");
-        const r = await legacyRuntime(tx, lb[0]!.runtime_id);
+        const r = await legacyRuntime(tx, runtimeId);
         if (!r || r.agent_id !== h.agent_id) throw new InvalidArgumentError("binding_scope_mismatch");
         const backend = requireBackend(r.host_type);
         const saved = await service.saveBindingInTx(tx, access, { bindingId: input.bindingId,
@@ -248,12 +255,13 @@ export function createProfileConfigFacade(options: ProfileFacadeOptions) {
         const frozenWorkdir = (JSON.parse(r.defaults_json) as { workdir: string }).workdir;
         await resolveFrozenWorkdir(tx, { frozenWorkdir, requestedWorkdir: input.requestedWorkdir,
           projectId: h.project_id, backend, oldOverrides: JSON.parse(lb[0]!.overrides_json) as RuntimeOverrides, newOverrides: validated });
+        const legacyBindingRevision = lb[0]!.revision + 1;
         const changed = await tx.exec("UPDATE agent_runtime_bindings SET overrides_json = ?, revision = ? WHERE id = ? AND revision = ?",
-          [canonicalJson(validated), saved.revision, legacyBindingId, lb[0]!.revision]);
+          [canonicalJson(validated), legacyBindingRevision, legacyBindingId, lb[0]!.revision]);
         if (changed !== 1) throw new InvalidArgumentError("legacy_revision_conflict");
         const strategy = validateAdvancedStrategy(backend, input.advancedStrategy ?? null) as RuntimeAdvancedStrategy | null;
         const advanced = strategy === null ? null : canonicalJson({
-          strategy, runtimeRevision: r.revision, bindingRevision: saved.revision,
+          strategy, runtimeRevision: r.revision, bindingRevision: legacyBindingRevision,
         });
         await tx.exec("UPDATE agent_runtime_bindings SET advanced_json = ?, updated_at = ? WHERE id = ?",
           [advanced, now().toISOString(), legacyBindingId]);

@@ -171,3 +171,30 @@ for (const engine of ["sqlite", "postgres"] as const) {
     });
   });
 }
+
+for (const engine of ["sqlite", "postgres"] as const) {
+  test(`${engine} F4 非空老库高 revision 保存不回退旧行 revision`, { skip: identitySkip(engine) }, async () => {
+    await withTmpDir(async dir => {
+      const f = await legacyFixture(engine, dir);
+      try {
+        // 模拟非空老库：旧 runtime revision 已推进到 7
+        await f.db.exec("UPDATE agent_runtimes SET revision = 7 WHERE id = ?", [f.created.runtime.id]);
+        const service = createProfileConfigService({ db: f.db });
+        await service.createProfile(access, { agentId: f.agentId, content: profileContent, mutationId: "m-adopt" });
+        await f.db.exec("UPDATE agent_profiles SET legacy_runtime_id = ?, compat_runtime_revision = 1 WHERE agent_id = ?",
+          [f.created.runtime.id, f.agentId]);
+        const { createProfileConfigFacade } = await import("../../src/server/identity/profile-config-facade.ts");
+        const { resolveBoardroomEnvironment } = await import("../../src/server/environment.ts");
+        const environment = await resolveBoardroomEnvironment({ cwd: f.dir,
+          env: { BOARDROOM_HOME: path.join(f.dir, "home"), AGENT_STUDIO_DATA_DIR: f.dir } });
+        const facade = createProfileConfigFacade({ db: f.db, repos: f.repos, environment,
+          activationScope: { kind: "isolated-fixture", fixtureId: "revision-test" } });
+        const saved = await facade.saveProfile(access, { agentId: f.agentId, expectedRevision: 1,
+          content: { ...profileContent, model: "model-b" }, mutationId: "m-save" });
+        assert.equal(saved.revision, 2, "新权威 revision 独立");
+        const legacy = await f.runtimes.get(f.created.runtime.id);
+        assert.equal(legacy!.runtime.revision, 8, "旧行 revision 从 7 单调增到 8，不回退到 2");
+      } finally { await f.close(); }
+    });
+  });
+}
