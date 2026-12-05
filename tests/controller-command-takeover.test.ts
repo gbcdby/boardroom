@@ -28,3 +28,18 @@ test("TAKEOVER-CMD-02: 缺字段、额外字段、错误阶段与错误摘要一
   const { requestId: _requestId, ...missing } = base.request;
   rejects({ ...base, request: missing });
 });
+
+test("TAKEOVER-CMD-03: 提交 A 完成态 result 经严格投影", async () => {
+  const { parseWorkerControllerFrame } = await import("../src/server/storage/maintenance/controller-command.ts");
+  const hash = "a".repeat(64);
+  const request = { selection: { originalCwd: "/tmp", expectedSourceId: "source", controlRoot: "/tmp/control",
+    targetRoot: "/tmp/target", knownLegacyCwds: [] },
+    command: { operation: "commit-profile-takeover", request: base.request } };
+  const frame = { version: 1, sequence: 1, type: "result", result: { status: "s2_profile_committed",
+    phase: "s2_profile_committed", ref: { migrationId: "migration", source: base.request.expectedSource,
+      planDigest: hash, fenceEpoch: 2, journal: { ref: `journals/migration/2-${hash}.json`, sha256: hash, bytes: "123" },
+      journalSequence: 2, ownerGeneration: 1 } } };
+  assert.deepEqual(parseWorkerControllerFrame(frame, request as never), frame);
+  assert.throws(() => parseWorkerControllerFrame({ ...frame, result: { ...frame.result, phase: "snapshot_ready" } }, request as never),
+    error => error instanceof MaintenanceFailure && error.code === "request_conflict");
+});
