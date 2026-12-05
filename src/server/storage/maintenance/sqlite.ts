@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import type { DbTransaction, DbRow } from "../../db/driver.ts";
 import { createHash } from "node:crypto";
 import { constants, closeSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, open, stat, type FileHandle } from "node:fs/promises";
@@ -545,6 +546,21 @@ class SqliteMaintenanceAdapter implements MaintenanceAdapter {
         anchor: async change => {
           assertControlSqlAnchorAllowed(lock); await assertHeld(); assertControlSqlAnchorAllowed(lock);
           factsInvalidated = true; this.anchor(db, change, mutex);
+        },
+        withTrustedTransaction: async callback => {
+          await assertHeld();
+          if (kind !== "control") throw new MaintenanceFailure("maintenance_lost");
+          const tx: DbTransaction = {
+            async query<T extends DbRow>(sql: string, params: readonly unknown[] = []) {
+              return db.prepare(sql).all(...params) as T[];
+            },
+            async exec(sql: string, params: readonly unknown[] = []) {
+              return params.length ? db.prepare(sql).run(...params).changes : (db.exec(sql), 0);
+            },
+          };
+          const value = await callback(tx);
+          await assertHeld();
+          return value;
         },
         backup: destination => {
           const task = (async () => {

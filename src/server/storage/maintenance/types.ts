@@ -1,4 +1,5 @@
 import type { StorageMaintenanceState } from "../admission.ts";
+import type { DbTransaction } from "../../db/driver.ts";
 import type { DatabaseDescriptor, ResolvedBoardroomEnvironment } from "../../environment.ts";
 
 /** #152 r3：这份合同只描述维护前缀，不包含 active v2 或业务写能力。 */
@@ -372,6 +373,8 @@ export interface SourceLock {
   /** Uses an independent snapshot reader; the lock remains held throughout the callback. */
   backup(destination: string): Promise<{ readonly manifests: DatabaseManifests; readonly toolchain: Json }>;
   assertHeld(): Promise<void>;
+  /** Internal adapter boundary only: the same held physical transaction, never exposed to HTTP/MCP. */
+  withTrustedTransaction<T>(callback: (tx: DbTransaction) => Promise<T>): Promise<T>;
 }
 export interface OperationMutex {
   readonly identity: Json;

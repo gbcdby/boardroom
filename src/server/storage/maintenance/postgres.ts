@@ -4,6 +4,8 @@ import { constants, fstatSync, type BigIntStats } from "node:fs";
 import { lstat, open, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Client } from "pg";
+import type { DbTransaction, DbRow } from "../../db/driver.ts";
+import { renderPlaceholders } from "../../db/dialect.ts";
 import { parseStorageMaintenanceState, readPostgresMaintenanceState, type StorageMaintenanceState } from "../admission.ts";
 import { canonicalJson, digestJson, sha256 } from "./canonical.ts";
 import { MaintenanceFailure } from "./error.ts";
@@ -884,6 +886,21 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
           return task;
         },
         assertHeld,
+        withTrustedTransaction: async callback => {
+          await assertHeld();
+          if (kind !== "control") throw new MaintenanceFailure("maintenance_lost");
+          const tx: DbTransaction = {
+            async query<T extends DbRow>(sql: string, params: readonly unknown[] = []) {
+              return (await locked.client.query(renderPlaceholders(sql), [...params])).rows as T[];
+            },
+            async exec(sql: string, params: readonly unknown[] = []) {
+              return (await locked.client.query(renderPlaceholders(sql), [...params])).rowCount ?? 0;
+            },
+          };
+          const value = await callback(tx);
+          await assertHeld();
+          return value;
+        },
       };
       trackedLock = lock;
       // Capture the concrete owned streams. Local close prevents new commands, but server lock release

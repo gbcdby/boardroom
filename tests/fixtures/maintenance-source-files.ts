@@ -305,7 +305,8 @@ export async function sourceFilesFixture(options: { sessions?: "present" | "abse
   const lock: SourceLock = { assertHeld, observe: async () => structuredClone(observation), observeSourceClients: async () => structuredClone(raw()),
     withSourceClientFacts: async () => { throw new Error("S must not manufacture outer C facts"); },
     readSourceClientAudit: async () => { throw new Error("not an audit fixture"); },
-    anchor: async () => { throw new Error("S must not anchor"); }, backup: async () => { throw new Error("S must not back up a DB"); } };
+    anchor: async () => { throw new Error("S must not anchor"); }, backup: async () => { throw new Error("S must not back up a DB"); },
+    withTrustedTransaction: async () => { throw new Error("not a trusted control fixture lock"); } };
   const mutex: OperationMutex = { identity: mutexIdentity, assertHeld, release: async () => { held = false; } };
   const state: State = { directory, handles: new Set(), roots: new WeakSet(), events: [], identities: new Map(), attributes: new Map(), flags: new Map(),
     hook: () => {}, windows: 0, maxHandles: 0, health: "0\n", mountDelta: 0n, prepare: false };
