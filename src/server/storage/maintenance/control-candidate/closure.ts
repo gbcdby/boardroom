@@ -1,3 +1,5 @@
+import { maintenanceColumnNames } from "../maintenance-columns.ts";
+import { sourceClientColumns, sourceClientColumnsV2 } from "../source-clients-read.ts";
 import { canonicalJson, digestJson } from "../canonical.ts";
 import { buildDatabaseManifests } from "../manifests.ts";
 import { parseBundle, parseManifests, parsePublication, parseReceipt, parseVerification } from "../parse.ts";
@@ -28,14 +30,17 @@ function numberCell(value: unknown): string {
     || typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
   return String(value);
 }
-const columns = ["singleton", "database_instance_id", "control_root_json", "mutex_identity_json", "fence_epoch", "owner_generation", "admission",
-  "active_migration_id", "plan_digest", "journal_record_ref", "journal_digest", "journal_sequence", "protocol_version", "guard_manifest_digest"].sort();
+const baseColumns = ["singleton", "database_instance_id", "control_root_json", "mutex_identity_json", "fence_epoch", "owner_generation", "admission",
+  "active_migration_id", "plan_digest", "journal_record_ref", "journal_digest", "journal_sequence", "protocol_version", "guard_manifest_digest"];
+const clientKeysV1 = sourceClientColumns.map(item => item.name).sort();
+const clientKeysV2 = sourceClientColumnsV2.map(item => item.name).sort();
 export function invariantFromManifests(manifests: DatabaseManifests, captured: CandidateNode, controlRoot: unknown, mutexIdentity: unknown, syntaxFrame?: P0FArtifactSyntaxFrame): MaintenanceInvariant {
   if (syntaxFrame !== undefined) assertP0FSyntaxScope(syntaxFrame, 'manifests', manifests);
   requireCandidate(manifests.controlRows.storage_maintenance.length === 1 && captured.record.frozen !== null);
   const row = manifests.controlRows.storage_maintenance[0]!;
+  const columns = maintenanceColumnNames(row);
   reserveP0FNativeKeyListSort(row);
-  requireCandidate(equal(Object.keys(row).sort(), columns) && row.database_instance_id === captured.record.source.databaseInstanceId
+  requireCandidate(equal(Object.keys(row).sort(), [...columns].sort()) && row.database_instance_id === captured.record.source.databaseInstanceId
     && row.admission === "sealed" && numberCell(row.fence_epoch) === String(captured.record.fenceEpoch)
     && numberCell(row.owner_generation) === String(captured.record.ownerGeneration) && row.active_migration_id === captured.record.migrationId
     && row.plan_digest === captured.record.plan.sha256 && row.guard_manifest_digest === captured.record.frozen.guardManifestDigest
@@ -53,18 +58,18 @@ export function invariantFromManifests(manifests: DatabaseManifests, captured: C
 export function sourceRowsMatch(manifests: DatabaseManifests, expected: CaptureExpectation): boolean {
   const actual = manifests.controlRows.storage_source_clients;
   requireCandidate(actual.length === expected.rows.length);
-  const keys = ["client_id", "database_instance_id", "entrypoint", "build_id", "host_identity_json", "process_identity_json", "db_sessions_json",
-    "registered_at", "last_observed_at", "drain_state", "drain_receipt_digest", "ended_at", "protocol_version", "registered_epoch", "observed_epoch", "drain_epoch"].sort();
-  requireCandidate(actual.every(row => equal(Object.keys(row).sort(), keys) && typeof row.client_id === "string")
+  const keysOf = (row: object) => Object.keys(row).sort();
+  const clientKeys = (row: object) => equal(keysOf(row), clientKeysV1) ? clientKeysV1 : equal(keysOf(row), clientKeysV2) ? clientKeysV2 : null;
+  requireCandidate(actual.every(row => clientKeys(row) !== null && typeof row.client_id === "string")
     && new Set(actual.map(row => row.client_id)).size === actual.length);
   let decodedAll = supportedEncoding(expected.encoding);
   for (const raw of expected.rows) {
     const decoded = decodeRow(raw, expected.encoding);
     if (decoded === null) { decodedAll = false; continue; }
     const row = actual.find(item => item.client_id === decoded.client_id); requireCandidate(row);
-    for (const key of keys as (keyof SourceClientRawRow)[]) {
-      const cell = raw[key];
-      requireCandidate(cell[0] === "integer" ? numberCell(row[key]) === cell[1] : row[key] === decoded[key]);
+    for (const key of clientKeys(decoded) ?? []) {
+      const cell = raw[key as keyof SourceClientRawRow];
+      requireCandidate(cell[0] === "integer" ? numberCell(row[key]) === cell[1] : row[key] === decoded[key as keyof SourceClientRawRow]);
     }
   }
   return decodedAll;

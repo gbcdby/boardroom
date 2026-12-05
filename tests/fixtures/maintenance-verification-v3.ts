@@ -48,7 +48,7 @@ export async function nativeControllerWitness() {
  * native runtime authority. Fs incarnation fields retain #152's explicit fixture
  * status and do not qualify a provider. Every DB/path/process is owned and cleaned. */
 export async function verificationV3Fixture(kind: "sqlite" | "postgres" = "sqlite",
-  options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be" } = {}) {
+  options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; controlFormat?: "v1" | "v2" } = {}) {
   const f = await enterFixture(kind, options);
   let adapter: MaintenanceAdapter | undefined, mutex: OperationMutex | undefined, admin: Client | undefined;
   let targetName: string | undefined, targetUrl: string | undefined;
@@ -67,6 +67,11 @@ export async function verificationV3Fixture(kind: "sqlite" | "postgres" = "sqlit
     // Empty historical roster is a normal fixture starting state. No sealed source
     // or archive is rewritten; later controller rows are introduced by exact CAS.
     await f.exec("DELETE FROM storage_source_clients; DELETE FROM agent_runtime_bindings");
+    if (options.controlFormat === "v2") {
+      if (kind !== "sqlite") throw new Error("controlFormat v2 fixture supports sqlite only");
+      await f.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
+        + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
+    }
     const entered = await enterMaintenance(f.options, f.request); assert.equal(entered.status, "paused");
     if (kind === "postgres") {
       assert(process.env.AGENT_STUDIO_PG_TEST_URL && f.descriptor.kind === "postgres");

@@ -192,7 +192,7 @@ export function reserveP0FNativeClientEquality(left:Readonly<Record<string,Json>
     const prototype=Object.getPrototypeOf(row);
     if(prototype!==Object.prototype&&prototype!==null)return 3;
     let keys=0;for(const key in row)if(Object.hasOwn(row,key)){f.charge(1);keys++;}
-    return 3+1+keys+(keys===16?16:0);
+    return 3+1+keys+(keys===16||keys===17?keys:0);
   };
   const tuples=count(left)+count(right);f.charge(tuples,0,tuples);
 }

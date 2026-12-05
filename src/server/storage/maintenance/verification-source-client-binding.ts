@@ -4,9 +4,10 @@ import { applyControlNode, type ControlReplayState, type replayVerificationContr
 import { invariantFromManifests } from "./control-candidate/closure.ts";
 import { MaintenanceFailure } from "./error.ts";
 import type { JournalNode, VerifiedJournalChain } from "./journal.ts";
+import { maintenanceColumnNames, maintenanceColumnsFor } from "./maintenance-columns.ts";
 import { digestRowMultiset } from "./manifests.ts";
 import { encodePostgresCell } from "./postgres-manifests.ts";
-import { sourceClientColumns } from "./source-clients-read.ts";
+import { sourceClientColumnsFor, sourceClientFormatForColumns } from "./source-clients-read.ts";
 import { buildSourceClientsRoster } from "./source-clients.ts";
 import { sameSourceClientRow } from "./source-client-equality.ts";
 import type { ArtifactStore } from "./objects.ts";
@@ -32,8 +33,11 @@ function sourceTable(manifests: DatabaseManifests): Table {
   return tables[0]!;
 }
 function tableProfile(table: Table, kind: SourceObservation["source"]["kind"]): void {
-  requireBinding(Array.isArray(table.columns) && table.columns.length === sourceClientColumns.length);
-  for (const [index, expected] of sourceClientColumns.entries()) {
+  requireBinding(Array.isArray(table.columns));
+  const format = sourceClientFormatForColumns(table.columns as unknown as readonly { readonly name: string }[]);
+  requireBinding(format !== null);
+  const expectedColumns = sourceClientColumnsFor(format);
+  for (const [index, expected] of expectedColumns.entries()) {
     const column = table.columns[index];
     requireBinding(column !== null && typeof column === "object" && !Array.isArray(column) && column.name === expected.name);
     requireBinding(kind === "sqlite"
@@ -49,6 +53,9 @@ function bindRows(manifests: DatabaseManifests, rows: readonly SourceClientRawRo
   columns: Json): void {
   const table = sourceTable(manifests), decoded = decode(rows, encoding), actual = manifests.controlRows.storage_source_clients;
   requireBinding(same(table.columns, columns) && actual.length === decoded.length);
+  const format = sourceClientFormatForColumns(table.columns as unknown as readonly { readonly name: string }[]);
+  requireBinding(format !== null);
+  const expectedColumns = sourceClientColumnsFor(format);
   const indexed = new Map<string, Readonly<Record<string, Json>>>();
   for (const row of actual) {
     requireBinding(sameSourceClientRow(row, row) && typeof row.client_id === "string" && !indexed.has(row.client_id));
@@ -58,8 +65,8 @@ function bindRows(manifests: DatabaseManifests, rows: readonly SourceClientRawRo
     const found = indexed.get(row.client_id!);
     requireBinding(found && sameSourceClientRow(found, row));
   }
-  const typedRows: Json[] = rows.map((raw, index) => sourceClientColumns.map(column => encoding.backend === "sqlite"
-    ? [...raw[column.name]] : encodePostgresCell(column.postgres, decoded[index]![column.name])));
+  const typedRows: Json[] = rows.map((raw, index) => expectedColumns.map(column => encoding.backend === "sqlite"
+    ? [...raw[column.name as keyof SourceClientRawRow]] : encodePostgresCell(column.postgres, decoded[index]![column.name as keyof SourceClientRawRow])));
   const expected = digestRowMultiset(typedRows);
   requireBinding(table.count === expected.count && table.digest === expected.digest);
 }
@@ -70,27 +77,22 @@ function bindCapturedMaintenance(archived: DatabaseManifests, capture: JournalNo
   const invariant = replay.captures.get(capture.reference.ref)?.invariant;
   requireBinding(invariant && archived.controlRows.storage_maintenance.length === 1);
   const row = archived.controlRows.storage_maintenance[0]!;
-  const expected = { singleton: invariant.singleton, database_instance_id: invariant.databaseInstanceId,
+  const expected: Record<string, string | null> = { singleton: invariant.singleton, database_instance_id: invariant.databaseInstanceId,
     control_root_json: invariant.controlRootJson, mutex_identity_json: invariant.mutexIdentityJson, fence_epoch: invariant.fenceEpoch,
     admission: invariant.admission, active_migration_id: invariant.activeMigrationId, plan_digest: invariant.planDigest,
     protocol_version: invariant.protocolVersion, guard_manifest_digest: invariant.guardManifestDigest,
     owner_generation: String(capture.record.ownerGeneration), journal_record_ref: capture.reference.ref,
     journal_digest: capture.reference.sha256, journal_sequence: String(capture.record.sequence) };
+  if (Object.hasOwn(row, "profile_takeover_terminal_json")) expected.profile_takeover_terminal_json = null;
   requireBinding(same(Object.keys(row).sort(), Object.keys(expected).sort()));
   const integers = new Set(["singleton", "fence_epoch", "owner_generation", "journal_sequence", "protocol_version"]);
-  for (const [column, value] of Object.entries(expected))
-    requireBinding(integers.has(column) ? exactInteger(row[column], value) : row[column] === value);
+  for (const [column, value] of Object.entries(expected)) {
+    requireBinding(value !== null || column === "profile_takeover_terminal_json");
+    requireBinding(!integers.has(column) || value !== null);
+    requireBinding(integers.has(column) && value !== null
+      ? exactInteger(row[column], value) : row[column] === value);
+  }
 }
-
-const maintenanceColumns = [
-  ["singleton", "INTEGER", "23", false], ["database_instance_id", "TEXT", "25", false],
-  ["control_root_json", "TEXT", "25", true], ["mutex_identity_json", "TEXT", "25", true],
-  ["fence_epoch", "BIGINT", "20", false], ["admission", "TEXT", "25", false],
-  ["active_migration_id", "TEXT", "25", true], ["plan_digest", "TEXT", "25", true],
-  ["owner_generation", "BIGINT", "20", false], ["journal_record_ref", "TEXT", "25", true],
-  ["journal_digest", "TEXT", "25", true], ["journal_sequence", "BIGINT", "20", false],
-  ["protocol_version", "INTEGER", "23", false], ["guard_manifest_digest", "TEXT", "25", false],
-] as const;
 
 /** The maintenance projection is checked against its own complete typed table,
  * separately for S and H. Matching decoded controls alone cannot hide a changed
@@ -99,10 +101,11 @@ function bindMaintenanceTable(manifests: DatabaseManifests, encoding: SourceClie
   const tables = manifests.tables.filter(table => table.name === "storage_maintenance");
   requireBinding(tables.length === 1 && manifests.controlRows.storage_maintenance.length === 1);
   const table = tables[0]!, row = manifests.controlRows.storage_maintenance[0]!;
-  requireBinding(same(table.columns, columns) && Array.isArray(table.columns) && table.columns.length === maintenanceColumns.length
-    && same(Object.keys(row).sort(), maintenanceColumns.map(([name]) => name).sort()));
+  const expectedColumns = maintenanceColumnsFor(row);
+  requireBinding(same(table.columns, columns) && Array.isArray(table.columns) && table.columns.length === expectedColumns.length
+    && same(Object.keys(row).sort(), [...maintenanceColumnNames(row)].sort()));
   const cells: Json[] = [];
-  for (const [index, [name, sqliteType, pgType, nullable]] of maintenanceColumns.entries()) {
+  for (const [index, [name, sqliteType, pgType, nullable]] of expectedColumns.entries()) {
     const column = table.columns[index], value = row[name];
     requireBinding(column && typeof column === "object" && !Array.isArray(column) && column.name === name);
     requireBinding(manifests.dialect === "sqlite" ? column.cid === String(index) && column.type === sqliteType

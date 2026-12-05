@@ -4,8 +4,8 @@ import { MaintenanceFailure } from "../error.ts";
 import { digestRowMultiset } from "../manifests.ts";
 import { encodePostgresCell } from "../postgres-manifests.ts";
 import { sameSourceClientRow } from "../source-client-equality.ts";
-import { sourceClientColumns } from "../source-clients-read.ts";
-import { sourceClientRawRowSchema } from "../source-clients.ts";
+import { sourceClientColumns, sourceClientColumnsFor, sourceClientFormatForColumns, type SourceClientFormat } from "../source-clients-read.ts";
+import { sourceClientRawRowAnySchema } from "../source-clients.ts";
 import { counter, hash, id, ref, source } from "../parse-primitives.ts";
 import type { DatabaseManifests, JournalRecord, Json, MigrationPlan, SourceClientRawRow, SourceClientTextCell, SourceClientsRosterV1, SourceRef } from "../types.ts";
 import type { UntrustedJournalCandidate } from "./codec.ts";
@@ -89,9 +89,9 @@ export function encodeText(value: string, encoding: Encoding): SourceClientTextC
 export function decodeRow(row: SourceClientRawRow, encoding: Encoding, frame?: P0FArtifactSyntaxFrame): Decoded | null {
   if (frame !== undefined) assertP0FRow(frame, row, encoding);
   reserveP0FNativeClone(row);
-  requireCandidate(sourceClientRawRowSchema.safeParse(row).success);
+  requireCandidate(sourceClientRawRowAnySchema.safeParse(row).success);
   if (!supportedEncoding(encoding)) return null;
-  reserveP0FNativeNodes(1 + 2 * sourceClientColumns.length);
+  reserveP0FNativeNodes(1 + 2 * 17);
   const result: Partial<Decoded> = {};
   const decode = () => {
     reserveP0FNativeKeyList(row);
@@ -125,9 +125,11 @@ export function bindSourceClientManifestRows(manifests: DatabaseManifests, rows:
   const tables = manifests.tables.filter(table => table.name === "storage_source_clients");
   requireCandidate(tables.length === 1);
   const table = tables[0]!;
-  requireCandidate(Array.isArray(table.columns) && table.columns.length === sourceClientColumns.length
-    && (nativeColumns === undefined || equal(table.columns, nativeColumns)));
-  for (const [index, expected] of sourceClientColumns.entries()) {
+  requireCandidate(Array.isArray(table.columns) && (nativeColumns === undefined || equal(table.columns, nativeColumns)));
+  const format = sourceClientFormatForColumns(table.columns as unknown as readonly { readonly name: string }[]);
+  requireCandidate(format !== null);
+  const columns = sourceClientColumnsFor(format);
+  for (const [index, expected] of columns.entries()) {
     const column = table.columns[index];
     requireCandidate(column !== null && typeof column === "object" && !Array.isArray(column) && column.name === expected.name);
     requireCandidate(encoding.backend === "sqlite"
@@ -145,11 +147,11 @@ export function bindSourceClientManifestRows(manifests: DatabaseManifests, rows:
   let typedNodes = 1;
   for (const row of rows) {
     typedNodes++;
-    for (const column of sourceClientColumns) typedNodes += encoding.backend === 'sqlite' ? 1 + row[column.name].length : 3;
+    for (const column of columns) typedNodes += encoding.backend === 'sqlite' ? 1 + row[column.name as keyof SourceClientRawRow].length : 3;
   }
   reserveP0FNativeNodes(typedNodes);
-  const typed: Json[] = rows.map((row, index) => encodeP0FNativeShell(sourceClientColumns.map(column => encodeP0FNativeShell(encoding.backend === "sqlite"
-    ? [...row[column.name]] : encodePostgresCell(column.postgres, decoded[index]![column.name])))));
+  const typed: Json[] = rows.map((row, index) => encodeP0FNativeShell(columns.map(column => encodeP0FNativeShell(encoding.backend === "sqlite"
+    ? [...row[column.name as keyof SourceClientRawRow]] : encodePostgresCell(column.postgres, decoded[index]![column.name as keyof SourceClientRawRow])))));
   const expected = digestRowMultiset(typed);
   requireCandidate(table.count === expected.count && table.digest === expected.digest);
   reserveP0FNativeNodes(4);reserveP0FNativeMetadata(1);

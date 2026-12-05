@@ -165,3 +165,26 @@ for (const kind of ["sqlite", "postgres"] as const) (kind === "sqlite" ? nativeT
       assert.deepEqual((await readdir(f.store.root, { recursive: true })).sort(), artifacts, "no restore attempt or V may be created");
     } finally { await f.close(); }
   });
+
+// #153 slice 1: the additive 17/15-column physical format must survive the full
+// native backup/verify path. Native source inventory is only available in the
+// Linux CI host; macOS retains its existing platform gate.
+const linuxTest = process.platform === "linux" ? test : test.skip;
+linuxTest("#153 SC-L08: v2 17/15-column native backup and verification succeeds", async () => {
+  const f = await verificationV3Fixture("sqlite", { controlFormat: "v2" });
+  try {
+    const refs = await f.run(lock => f.publish(lock));
+    await verifyActual(f, refs, 0);
+  } finally { await f.close(); }
+});
+
+linuxTest("#153 SC-L09: archived v1 window is rejected after the live source gains v2 columns", async () => {
+  const f = await verificationV3Fixture("sqlite");
+  try {
+    const refs = await f.run(lock => f.publish(lock));
+    await f.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
+      + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
+    await assert.rejects(f.run(lock => verifyRestoreBundle(f.store, f.adapter, lock, refs.bundle, refs.publication)),
+      error => error instanceof MaintenanceFailure && error.code === "source_changed");
+  } finally { await f.close(); }
+});
