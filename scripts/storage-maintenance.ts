@@ -7,7 +7,7 @@ import { parseControllerRequest } from "../src/server/storage/maintenance/contro
 import type { ControllerRequest } from "../src/server/storage/maintenance/controller-command.ts";
 import type { ArtifactRef, Blocker, MaintenanceAdapter, MigrationPlan, SourceRef } from "../src/server/storage/maintenance/types.ts";
 
-const usage = "用法：storage-maintenance.ts <plan|persist-plan|inspect|execute|resume|cancel|commit-profile-takeover> --expected-source-id <sourceId> --control-root <绝对路径> --target-root <绝对路径> [--data-dir <绝对路径>] [--legacy-cwd <绝对路径>]...；persist-plan 可选 --output-version <1|2>；维护命令还需 --migration-id --plan-digest --plan-bytes --expected-source-kind --expected-database-instance-id --expected-source-identity-digest；execute/resume/cancel 另需 --request-id --expected-phase <planned|quiesced|snapshot_ready|none> --expected-journal-digest <sha256|none>；commit-profile-takeover 另需 --takeover-plan-digest <sha256>。";
+const usage = "用法：storage-maintenance.ts <plan|persist-plan|inspect|execute|resume|cancel|commit-profile-takeover|finish-profile-takeover> --expected-source-id <sourceId> --control-root <绝对路径> --target-root <绝对路径> [--data-dir <绝对路径>] [--legacy-cwd <绝对路径>]...；persist-plan 可选 --output-version <1|2>；维护命令还需 --migration-id --plan-digest --plan-bytes --expected-source-kind --expected-database-instance-id --expected-source-identity-digest；execute/resume/cancel 另需 --request-id --expected-phase <planned|quiesced|snapshot_ready|none> --expected-journal-digest <sha256|none>；commit-profile-takeover 另需 --takeover-plan-digest <sha256>；finish-profile-takeover 另需 --sealed-proof-digest <sha256>。";
 class UsageError extends Error {}
 interface PlanArguments {
   readonly command: "plan" | "persist-plan";
@@ -20,6 +20,7 @@ interface PlanArguments {
 }
 interface ControllerArguments {
   readonly command: "inspect" | "execute" | "resume" | "cancel" | "commit-profile-takeover";
+  readonly command: "inspect" | "execute" | "resume" | "cancel" | "finish-profile-takeover";
   readonly request: ControllerRequest;
 }
 export interface PlanPreview {
@@ -54,6 +55,7 @@ export interface PlanPersistenceResultV2 extends Omit<PlanPersistenceResult, "fo
 function parseArguments(args: readonly string[]): PlanArguments | ControllerArguments {
   const command = args[0];
   if (command !== "plan" && command !== "persist-plan" && command !== "inspect" && command !== "execute" && command !== "resume" && command !== "cancel" && command !== "commit-profile-takeover") throw new UsageError();
+  if (command !== "plan" && command !== "persist-plan" && command !== "inspect" && command !== "execute" && command !== "resume" && command !== "cancel" && command !== "finish-profile-takeover") throw new UsageError();
   const planning = command === "plan" || command === "persist-plan";
   const values = new Map<string, string>(), knownLegacyCwds: string[] = [];
   const flags = new Set(["--expected-source-id", "--control-root", "--target-root", "--data-dir", "--legacy-cwd"]);
@@ -64,6 +66,7 @@ function parseArguments(args: readonly string[]): PlanArguments | ControllerArgu
       "--expected-database-instance-id", "--expected-source-identity-digest"]) flags.add(flag);
     if (command !== "inspect") for (const flag of ["--request-id", "--expected-phase", "--expected-journal-digest"]) flags.add(flag);
     if (command === "commit-profile-takeover") flags.add("--takeover-plan-digest");
+    if (command === "finish-profile-takeover") flags.add("--sealed-proof-digest");
   }
   for (let i = 1; i < args.length; i += 2) {
     const flag = args[i], value = args[i + 1];
@@ -93,6 +96,9 @@ function parseArguments(args: readonly string[]): PlanArguments | ControllerArgu
       : command === "commit-profile-takeover" ? { operation: command, request: { ...request,
         requestId: values.get("--request-id"), expectedPhase, expectedJournalDigest,
         takeoverPlanDigest: values.get("--takeover-plan-digest") } }
+      : command === "finish-profile-takeover" ? { operation: command, request: { ...request,
+        requestId: values.get("--request-id"), expectedPhase, expectedJournalDigest,
+        sealedProofDigest: values.get("--sealed-proof-digest") } }
       : { operation: `${command}-migration`, request: { ...request, requestId: values.get("--request-id"),
         expectedPhase: expectedPhase === "none" ? null : expectedPhase,
         expectedJournalDigest: expectedJournalDigest === "none" ? null : expectedJournalDigest } };
