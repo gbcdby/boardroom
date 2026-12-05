@@ -23,7 +23,7 @@ interface RootMarker {
 const DIGEST = /^[a-f0-9]{64}$/;
 const UUID = /^[a-zA-Z0-9_-]{1,100}$/;
 const RAW = new Set<ObjectKind>(["source-file-payload", "database-snapshot"]);
-const KINDS = new Set<ObjectKind>(["plan", "journal", "source-files", "source-file-payload", "database-snapshot", "database-manifests", "capability", "restore-bundle", "publication", "verification", "receipt", "m2-takeover-plan", "m2-activation-receipt", "v25-takeover-archive", "v25-takeover-migration"]);
+const KINDS = new Set<ObjectKind>(["plan", "journal", "source-files", "source-file-payload", "database-snapshot", "database-manifests", "capability", "restore-bundle", "publication", "verification", "receipt", "m2-takeover-plan", "m2-activation-receipt", "v25-takeover-archive", "v25-takeover-migration", "v25-takeover-target-schema"]);
 const uid = () => process.getuid?.();
 const id = (file: string, value: { dev: bigint; ino: bigint }): PathIdentity => ({ path: file, device: String(value.dev), inode: String(value.ino) });
 
