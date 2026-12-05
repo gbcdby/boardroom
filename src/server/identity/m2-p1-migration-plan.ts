@@ -51,3 +51,16 @@ export function buildP1MigrationPlan(expected: readonly P1TableView[], actual: r
     applicable: blockers.length === 0,
   });
 }
+
+import { digestJson } from "../storage/maintenance/canonical.ts";
+
+/** 稳定的裁决/审计摘要：只描述计划本身，不携带任何执行许可。 */
+export function renderP1MigrationPlan(plan: P1MigrationPlan) {
+  const body = Object.freeze({
+    contract: "m2-p1-migration-plan/r1" as const,
+    operations: plan.operations,
+    blockers: plan.blockers,
+    applicable: plan.applicable,
+  });
+  return Object.freeze({ body, digest: digestJson(body) });
+}
