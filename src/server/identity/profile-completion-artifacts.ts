@@ -47,6 +47,7 @@ export interface ProfileCompletionJournalInput extends ProfileCompletionInput {
   readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: Digest };
   readonly plan: ArtifactRef;
   readonly sealedProofArtifact: ArtifactRef;
+  readonly activationReceiptArtifact: ArtifactRef;
   readonly takeoverPlanArtifact: ArtifactRef;
 }
 
@@ -60,6 +61,7 @@ export function buildProfileCompletionJournal(input: ProfileCompletionJournalInp
     || !positive(input.ownerGeneration) || !input.sealedProof || !digest(input.sealedProof.digest)
     || !digest(input.guardDigest) || !digest(input.schemaDigest) || !input.source || !digest(input.source.identityDigest)
     || !input.plan || !digest(input.plan.sha256) || !input.sealedProofArtifact || !digest(input.sealedProofArtifact.sha256)
+    || !input.activationReceiptArtifact || !digest(input.activationReceiptArtifact.sha256)
     || !input.takeoverPlanArtifact || !digest(input.takeoverPlanArtifact.sha256)) throw new Error("invalid_profile_completion_journal");
   const body = Object.freeze({
     formatVersion: 1 as const, eventKind: "s2_profile_completed" as const, phase: "s2_profile_completed" as const,
@@ -79,7 +81,7 @@ export function buildProfileCompletionJournal(input: ProfileCompletionJournalInp
     requestId: input.requestId, requestDigest: input.requestDigest, fenceEpoch: input.epochBefore,
     ownerGeneration: input.ownerGeneration, event: "s2_profile_completed" as const,
     phase: "s2_profile_completed" as const, body,
-    bindings: Object.freeze({ activationReceipt: Object.freeze({ ...input.sealedProofArtifact }),
+    bindings: Object.freeze({ activationReceipt: Object.freeze({ ...input.activationReceiptArtifact }),
       takeoverPlan: Object.freeze({ ...input.takeoverPlanArtifact }) }),
   }) });
 }

@@ -75,7 +75,16 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
         ownerGeneration: state.ownerGeneration, sealedProof: sealedProof.sourceFilesManifest,
         guardDigest: sealedProof.guardDigest, schemaDigest: sealedProof.schemaDigest,
         source: observed.source, plan: request.plan.immutablePlan,
-        sealedProofArtifact: sealedProofRef, takeoverPlanArtifact: await store.resolveJsonRef("m2-takeover-plan", sealedProof.takeoverPlan.digest),
+        sealedProofArtifact: sealedProofRef,
+        activationReceiptArtifact: await (async () => {
+          const previousRef = await store.resolveArtifactRef(String(current.journal_record_ref), String(current.journal_digest));
+          const previous = await store.readJson(previousRef, "journal") as {
+            bindings?: { activationReceipt?: { ref: string; sha256: string; bytes: string } } };
+          const ref = previous.bindings?.activationReceipt;
+          if (!ref) throw new MaintenanceFailure("source_changed");
+          return ref;
+        })(),
+        takeoverPlanArtifact: await store.resolveJsonRef("m2-takeover-plan", sealedProof.takeoverPlan.digest),
       });
       const journalB = await store.putJson("journal", record.journal);
       await store.confirmDurable(journalB);

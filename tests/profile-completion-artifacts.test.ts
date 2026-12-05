@@ -14,7 +14,8 @@ const base = {
   previousArtifact: { ref: `journals/migration/8-${h(8)}.json`, sha256: h(8), bytes: "123" },
   ownerGeneration: 2, sealedProof: evidence("proof", 9), guardDigest: h(10), schemaDigest: h(11),
   source: { kind: "sqlite" as const, databaseInstanceId: "d".repeat(32), identityDigest: h(4) },
-  plan: artifact("plan", 12), sealedProofArtifact: artifact("proof", 9), takeoverPlanArtifact: artifact("takeover", 2),
+  plan: artifact("plan", 12), sealedProofArtifact: artifact("proof", 9), activationReceiptArtifact: artifact("receipt", 3),
+  takeoverPlanArtifact: artifact("takeover", 2),
 };
 
 test("PCA-01: 终态绑定只认递增 epoch 与真实 terminal anchor", () => {
