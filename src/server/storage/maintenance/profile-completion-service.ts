@@ -11,6 +11,17 @@ import type { MaintenanceResult, MaintenanceServiceOptions, OperationMutex, Sour
 
 function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
 
+/** 与 M2 固定域一致的 finish 请求摘要。 */
+export function finishRequestDigest(input: {
+  readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: string };
+  readonly activation: { readonly activationId: string; readonly digest: string };
+  readonly takeoverPlan: { readonly planId: string; readonly digest: string };
+  readonly migrationId: string; readonly s4PlanDigest: string;
+}): string {
+  return digestJson({ operation: "finish-profile-takeover", source: input.source, activation: input.activation,
+    takeoverPlan: input.takeoverPlan, migrationId: input.migrationId, s4PlanDigest: input.s4PlanDigest });
+}
+
 /** 提交 B：只认已提交的 A、同一 sealedProof 与 sealed+v2 前态；成功后开放写入。 */
 export async function finishProfileTakeover(options: MaintenanceServiceOptions,
   command: FinishProfileTakeoverCommand): Promise<MaintenanceResult> {
@@ -62,9 +73,9 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
         epochBefore: state.fenceEpoch, epochAfter: state.fenceEpoch + 1, terminal,
         physicalSource: { artifactId: request.expectedSource.databaseInstanceId, digest: request.expectedSource.identityDigest },
         requestId: request.requestId,
-        requestDigest: digestJson({ operation: "finish-profile-takeover", source: request.expectedSource,
-          activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
-          migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest }),
+        requestDigest: finishRequestDigest({ source: request.expectedSource, activation: sealedProof.activation,
+          takeoverPlan: sealedProof.takeoverPlan, migrationId: sealedProof.migrationId,
+          s4PlanDigest: sealedProof.s4PlanDigest }),
         predecessor: { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) }, sequence: Number(current.journal_sequence) },
         previousArtifact: await store.resolveArtifactRef(String(current.journal_record_ref), String(current.journal_digest)),
         ownerGeneration: state.ownerGeneration, sealedProof: sealedProof.sourceFilesManifest,

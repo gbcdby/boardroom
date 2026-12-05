@@ -37,3 +37,13 @@ test("FINISH-CMD-02: 提交 B 完成态 result 经严格投影", async () => {
   assert.throws(() => parseWorkerControllerFrame({ ...frame, result: { ...frame.result, phase: "snapshot_ready" } }, request as never),
     error => error instanceof MaintenanceFailure && error.code === "request_conflict");
 });
+
+test("FINISH-CMD-03: 请求摘要绑定 source/activation/takeoverPlan 全要素", async () => {
+  const { finishRequestDigest } = await import("../src/server/storage/maintenance/profile-completion-service.ts");
+  const input = { source: base.request.expectedSource, activation: { activationId: "a", digest: hash },
+    takeoverPlan: { planId: "p", digest: hash }, migrationId: "migration", s4PlanDigest: hash };
+  const value = finishRequestDigest(input);
+  assert.equal(value, finishRequestDigest({ ...input }));
+  assert.notEqual(value, finishRequestDigest({ ...input, migrationId: "other" }));
+  assert.notEqual(value, finishRequestDigest({ ...input, activation: { activationId: "b", digest: hash } }));
+});
