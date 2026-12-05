@@ -77,8 +77,6 @@ export async function runMaintenanceServiceCommand(options: MaintenanceServiceOp
   const command = parseControllerCommand(value);
   if (command.operation === "inspect-migration") return inspectMaintenance(options, command);
   if (command.operation === "commit-profile-takeover") return commitProfileTakeover(options, command);
-  // 提交 B 入口尚未接线：只严格解析，不退化成普通迁移命令。
-  if (command.operation === "finish-profile-takeover") throw new MaintenanceFailure("request_conflict", "finish-profile-takeover-unavailable");
   if (command.operation === "finish-profile-takeover") return finishProfileTakeover(options, command);
   const request = command.request, plan = await loadPersistedPlan(request.plan, request.expectedSource);
   const owner = await createControllerOwner(options, plan), { adapter, descriptor } = owner, failures: unknown[] = [];

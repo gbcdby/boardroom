@@ -19,8 +19,7 @@ interface PlanArguments {
   readonly outputVersion: 1 | 2;
 }
 interface ControllerArguments {
-  readonly command: "inspect" | "execute" | "resume" | "cancel" | "commit-profile-takeover";
-  readonly command: "inspect" | "execute" | "resume" | "cancel" | "finish-profile-takeover";
+  readonly command: "inspect" | "execute" | "resume" | "cancel" | "commit-profile-takeover" | "finish-profile-takeover";
   readonly request: ControllerRequest;
 }
 export interface PlanPreview {
@@ -54,8 +53,7 @@ export interface PlanPersistenceResultV2 extends Omit<PlanPersistenceResult, "fo
 
 function parseArguments(args: readonly string[]): PlanArguments | ControllerArguments {
   const command = args[0];
-  if (command !== "plan" && command !== "persist-plan" && command !== "inspect" && command !== "execute" && command !== "resume" && command !== "cancel" && command !== "commit-profile-takeover") throw new UsageError();
-  if (command !== "plan" && command !== "persist-plan" && command !== "inspect" && command !== "execute" && command !== "resume" && command !== "cancel" && command !== "finish-profile-takeover") throw new UsageError();
+  if (command !== "plan" && command !== "persist-plan" && command !== "inspect" && command !== "execute" && command !== "resume" && command !== "cancel" && command !== "commit-profile-takeover" && command !== "finish-profile-takeover") throw new UsageError();
   const planning = command === "plan" || command === "persist-plan";
   const values = new Map<string, string>(), knownLegacyCwds: string[] = [];
   const flags = new Set(["--expected-source-id", "--control-root", "--target-root", "--data-dir", "--legacy-cwd"]);
