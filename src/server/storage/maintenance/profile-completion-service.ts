@@ -1,0 +1,89 @@
+import { ArtifactStore } from "./objects.ts";
+import { buildProfileCompletionBinding, buildProfileCompletionJournal } from "../../identity/profile-completion-artifacts.ts";
+import { commitProfileCompletionInTx } from "./profile-completion-commit.ts";
+import { loadPersistedPlan } from "./plan.ts";
+import { createControllerOwner, awaitControllerAdmission, finishControllerCommandOwner,
+  rememberControllerStore, recordControllerFailure } from "./controller-owner.ts";
+import { MaintenanceFailure } from "./error.ts";
+import { canonicalJson } from "./canonical.ts";
+import type { FinishProfileTakeoverCommand } from "./controller-command.ts";
+import type { MaintenanceResult, MaintenanceServiceOptions, OperationMutex, SourceLock } from "./types.ts";
+
+function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
+
+/** 提交 B：只认已提交的 A、同一 sealedProof 与 sealed+v2 前态；成功后开放写入。 */
+export async function finishProfileTakeover(options: MaintenanceServiceOptions,
+  command: FinishProfileTakeoverCommand): Promise<MaintenanceResult> {
+  const request = command.request;
+  if (request.expectedPhase !== "s2_profile_committed") reject("finish-profile-takeover-phase");
+  const plan = await loadPersistedPlan(request.plan, request.expectedSource);
+  const owner = await createControllerOwner(options, plan);
+  const { adapter } = owner;
+  const failures: unknown[] = [];
+  let heldLock: SourceLock | undefined, mutex: OperationMutex | undefined;
+  try {
+    await awaitControllerAdmission(owner);
+    if (adapter.dialect !== "sqlite") reject("finish-profile-takeover-dialect");
+    const store = await ArtifactStore.open(request.plan.controlRoot, request.expectedSource);
+    rememberControllerStore(owner, store);
+    const sealedProofRef = await store.resolveJsonRef("verification", request.sealedProofDigest);
+    const sealedProof = await store.readJson(sealedProofRef, "verification") as {
+      activation: { activationId: string; digest: string };
+      takeoverPlan: { planId: string; digest: string };
+      migrationId: string; s4PlanDigest: string;
+      sourceFilesManifest: { artifactId: string; digest: string };
+      guardDigest: string; schemaDigest: string;
+    };
+    const observed = await adapter.observe();
+    if (observed.state.admission !== "sealed") reject("finish-profile-takeover-window");
+    mutex = await adapter.acquireMutex(store.identity, observed.state);
+    return await adapter.withSourceLock("control", async lock => {
+      heldLock = lock;
+      await lock.assertHeld();
+      const state = (await lock.observe()).state;
+      if (state.admission !== "sealed" || state.journalDigest !== request.expectedJournalDigest)
+        throw new MaintenanceFailure("source_changed");
+      return lock.withTrustedTransaction(async tx => {
+      const current = (await tx.query<Record<string, unknown>>("SELECT * FROM storage_maintenance"))[0]!;
+      if (Number(current.protocol_version) !== 2 || current.profile_takeover_terminal_json !== null)
+        throw new MaintenanceFailure("source_changed");
+      const terminal = { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) },
+        sequence: Number(current.journal_sequence) };
+      const binding = buildProfileCompletionBinding({
+        activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
+        migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest,
+        sourceIdentityDigest: request.expectedSource.identityDigest,
+        epochBefore: state.fenceEpoch, epochAfter: state.fenceEpoch + 1, terminal,
+      });
+      const record = buildProfileCompletionJournal({
+        activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
+        migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest,
+        sourceIdentityDigest: request.expectedSource.identityDigest,
+        epochBefore: state.fenceEpoch, epochAfter: state.fenceEpoch + 1, terminal,
+        physicalSource: { artifactId: request.expectedSource.databaseInstanceId, digest: request.expectedSource.identityDigest },
+        requestId: request.requestId, requestDigest: sealedProof.s4PlanDigest,
+        predecessor: { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) }, sequence: Number(current.journal_sequence) },
+        previousArtifact: await store.resolveArtifactRef(String(current.journal_record_ref), String(current.journal_digest)),
+        ownerGeneration: state.ownerGeneration, sealedProof: sealedProof.sourceFilesManifest,
+        guardDigest: sealedProof.guardDigest, schemaDigest: sealedProof.schemaDigest,
+        source: observed.source, plan: request.plan.immutablePlan,
+        sealedProofArtifact: sealedProofRef, takeoverPlanArtifact: await store.resolveJsonRef("m2-takeover-plan", sealedProof.takeoverPlan.digest),
+      });
+      const journalB = await store.putJson("journal", record.journal);
+      await store.confirmDurable(journalB);
+        const controlBefore = (await tx.query<Record<string, string | number | null>>("SELECT * FROM storage_maintenance"))[0]!;
+        const clientsBefore = (await lock.observeSourceClients()).rows;
+        await commitProfileCompletionInTx(tx, "sqlite", { expectedControl: controlBefore,
+          after: { fenceEpoch: state.fenceEpoch + 1, journalRecordRef: journalB.ref, journalDigest: journalB.sha256,
+            journalSequence: Number(current.journal_sequence) + 1, terminalJson: canonicalJson(binding) },
+          expectedClients: clientsBefore as unknown as readonly Record<string, unknown>[] });
+        return { status: "s2_profile_completed" as const, phase: "s2_profile_completed" as const,
+          ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
+            fenceEpoch: state.fenceEpoch + 1, journal: journalB, journalSequence: Number(current.journal_sequence) + 1,
+            ownerGeneration: state.ownerGeneration } };
+      });
+    });
+  } catch (error) { recordControllerFailure(owner, failures, error); throw error; }
+  finally { await finishControllerCommandOwner(owner, mutex, heldLock, failures, "finish-profile-takeover"); }
+}
+
