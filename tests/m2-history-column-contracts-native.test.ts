@@ -6,6 +6,7 @@ import { DATABASE_FILE_NAME } from "../src/server/db/database.ts";
 import { buildAllP1SqliteColumnContracts } from "../src/server/identity/m2-history-column-contracts.ts";
 import { M2_HISTORY_TABLES } from "../src/server/identity/m2-history-contracts.ts";
 import { compareP1Schema, findP1ExtraTables } from "../src/server/identity/m2-p1-schema-gap.ts";
+import { buildP1MigrationPlan } from "../src/server/identity/m2-p1-migration-plan.ts";
 import { identityFixture } from "./helpers/identity-fixture.ts";
 
 /** 诊断性断言：当前 v25 物理 schema 与冻结 P1 universe 的差异集合。 */
@@ -28,6 +29,10 @@ test("CHC-02: 冻结 P1 universe 与当前 v25 schema 的已知差异", async ()
     assert.deepEqual(findP1ExtraTables(expected, actual), [
       "config_compat_revisions", "config_mutation_audit", "memory_object_refs",
     ]);
+    const plan = buildP1MigrationPlan(expected, actual);
+    assert.equal(plan.applicable, false);
+    assert.ok(plan.operations.every(operation => operation.kind === "add-column"));
+    assert.ok(plan.blockers.some(blocker => blocker.kind === "extra-table"));
     const control = divergence.filter(item => item.table === "storage_source_clients")[0]!;
     assert.deepEqual(control.missing, ["writer_format_digest"]);
     assert.deepEqual(control.extra, []);
