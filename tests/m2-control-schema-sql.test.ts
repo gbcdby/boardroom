@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import { Client } from "pg";
 import path from "node:path";
 import { buildM2ControlSchemaSql, M2ControlSchemaSqlError } from "../src/server/identity/m2-control-schema-sql.ts";
+import { applyM2ControlSchemaSql } from "../src/server/identity/m2-control-schema-apply.ts";
 import type { M2ControlSchemaSqlPlan } from "../src/server/identity/m2-control-schema-sql.ts";
 import { readM2RewriteFootprint } from "../src/server/identity/m2-rewrite-footprint.ts";
 import type { M2RewriteFootprint } from "../src/server/identity/m2-rewrite-footprint.ts";
@@ -623,4 +624,20 @@ for (const engine of identityEngines) {
 
 test("CS-01 runtime exports contain only the pure builder and fixed error class", async () => {
   assert.deepEqual(Object.keys(await import("../src/server/identity/m2-control-schema-sql.ts")).sort(), ["M2ControlSchemaSqlError", "buildM2ControlSchemaSql"]);
+});
+
+test("CS-PROD-01: production DDL executor applies the frozen 15/17-column plan", async () => {
+  const f = await identityFixture("sqlite", 21); let s: Session | undefined;
+  try {
+    await seed(f, "sqlite");
+    const footprint = await read(f, "sqlite"), plan = buildM2ControlSchemaSql(footprint);
+    s = await session(f, "sqlite");
+    await s.exec("BEGIN IMMEDIATE");
+    try { await applyM2ControlSchemaSql(s, plan); await s.exec("COMMIT"); }
+    catch (error) { await s.exec("ROLLBACK"); throw error; }
+    const clients = await s.query<{ name: string }>("SELECT name FROM main.pragma_table_info('storage_source_clients')");
+    const maintenance = await s.query<{ name: string }>("SELECT name FROM main.pragma_table_info('storage_maintenance')");
+    assert(clients.some(column => column.name === "writer_format_digest"));
+    assert(maintenance.some(column => column.name === "profile_takeover_terminal_json"));
+  } finally { await s?.close(); await f.close(); }
 });

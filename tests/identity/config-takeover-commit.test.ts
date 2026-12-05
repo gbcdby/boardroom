@@ -140,3 +140,25 @@ for (const engine of identityEngines) {
   });
 
 }
+
+for (const engine of identityEngines) test(`${engine} commit A：commitInTx 复用外层事务，回滚不留半接管`, { skip: identitySkip(engine) }, async () => {
+  const f = await identityFixture(engine);
+  try {
+    const leg = await legacyFixture(f), input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
+    const service = createCommitAService({ db: f.db });
+    await assert.rejects(f.db.transaction(async tx => {
+      await service.commitInTx(tx, input);
+      throw new Error("outer-abort");
+    }), /outer-abort/);
+    assert.equal((await f.db.query("SELECT * FROM config_authority")).length, 0);
+    assert.equal((await f.db.query("SELECT * FROM legacy_config_captures")).length, 0);
+    assert.equal((await f.db.query("SELECT * FROM config_activation_receipts")).length, 0);
+
+    await f.db.transaction(async tx => {
+      const result = await service.commitInTx(tx, input);
+      assert.equal(result.activationId, "act-1");
+      assert.equal(result.profiles, 1);
+    });
+    assert.equal((await f.db.query("SELECT * FROM config_authority")).length, 1);
+  } finally { await f.close(); }
+});
