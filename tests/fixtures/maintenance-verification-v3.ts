@@ -67,12 +67,14 @@ export async function verificationV3Fixture(kind: "sqlite" | "postgres" = "sqlit
     // Empty historical roster is a normal fixture starting state. No sealed source
     // or archive is rewritten; later controller rows are introduced by exact CAS.
     await f.exec("DELETE FROM storage_source_clients; DELETE FROM agent_runtime_bindings");
+    const entered = await enterMaintenance(f.options, f.request); assert.equal(entered.status, "paused");
+    // The immutable plan is validated above; adding the additive columns afterwards
+    // keeps its digest stable while making the captured source a v2 physical format.
     if (options.controlFormat === "v2") {
       if (kind !== "sqlite") throw new Error("controlFormat v2 fixture supports sqlite only");
       await f.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
         + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
     }
-    const entered = await enterMaintenance(f.options, f.request); assert.equal(entered.status, "paused");
     if (kind === "postgres") {
       assert(process.env.AGENT_STUDIO_PG_TEST_URL && f.descriptor.kind === "postgres");
       admin = new Client({ connectionString: process.env.AGENT_STUDIO_PG_TEST_URL }); admin.on("error", () => {}); await admin.connect();
