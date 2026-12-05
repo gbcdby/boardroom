@@ -47,3 +47,14 @@ test("FINISH-CMD-03: 请求摘要绑定 source/activation/takeoverPlan 全要素
   assert.notEqual(value, finishRequestDigest({ ...input, migrationId: "other" }));
   assert.notEqual(value, finishRequestDigest({ ...input, activation: { activationId: "b", digest: hash } }));
 });
+
+test("FINISH-CMD-04: B 完成态重入只认 open+protocol2+terminal 非空", async () => {
+  const { alreadyCompletedB } = await import("../src/server/storage/maintenance/profile-completion-service.ts");
+  const complete = { admission: "open", protocol_version: 2, active_migration_id: null,
+    plan_digest: null, profile_takeover_terminal_json: "{}" };
+  assert.equal(alreadyCompletedB(complete), true);
+  assert.equal(alreadyCompletedB({ ...complete, admission: "sealed" }), false);
+  assert.equal(alreadyCompletedB({ ...complete, protocol_version: 1 }), false);
+  assert.equal(alreadyCompletedB({ ...complete, active_migration_id: "migration" }), false);
+  assert.equal(alreadyCompletedB({ ...complete, profile_takeover_terminal_json: null }), false);
+});
