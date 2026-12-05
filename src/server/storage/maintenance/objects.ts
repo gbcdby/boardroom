@@ -466,6 +466,8 @@ export class ArtifactStore {
     await this.assertRoot();
     const info = await lstat(this.pathFor(candidate), { bigint: true });
     if (!info.isFile() || info.nlink !== 1n || (info.mode & 0o777n) !== 0o600n) throw new MaintenanceFailure("snapshot_invalid");
+    const bytes = await this.readBytes({ ref, sha256: sha256Value, bytes: String(info.size) });
+    if (sha256(bytes) !== sha256Value) throw new MaintenanceFailure("snapshot_invalid");
     return { ref, sha256: sha256Value, bytes: String(info.size) };
   }
   /** Resolve a published JSON artifact by digest, deriving its exact byte count from the real file. */
