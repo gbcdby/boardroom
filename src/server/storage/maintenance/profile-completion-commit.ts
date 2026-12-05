@@ -41,8 +41,33 @@ export async function commitProfileCompletionInTx(tx: DbTransaction, dialect: Di
     } else if (actual !== expected) reject();
   }
   const clients = await tx.query<Record<string, unknown>>("SELECT * FROM storage_source_clients");
-  if (clients.length !== input.expectedClients.length
-    || clients.some(item => Object.keys(item).length !== 17)) reject();
+  if (clients.length !== input.expectedClients.length) reject();
+  const indexed = new Map<string, Record<string, unknown>>();
+  for (const item of clients) {
+    if (Object.keys(item).length !== 17 || typeof item.client_id !== "string") reject();
+    indexed.set(item.client_id, item);
+  }
+  for (const expected of input.expectedClients) {
+    const cell = (expected as Record<string, unknown>).client_id;
+    if (!Array.isArray(cell) || cell[0] !== "text" || typeof cell[1] !== "string") reject();
+    const id = Buffer.from(cell[1], "hex").toString("utf8");
+    const actual = indexed.get(id);
+    if (!actual) reject();
+    for (const name of ["client_id", "database_instance_id", "entrypoint", "build_id", "protocol_version",
+      "host_identity_json", "process_identity_json", "db_sessions_json", "registered_epoch", "observed_epoch",
+      "drain_epoch", "drain_state", "drain_receipt_digest", "registered_at", "last_observed_at", "ended_at",
+      "writer_format_digest"]) {
+      const value = (expected as Record<string, unknown>)[name];
+      if (!Array.isArray(value)) reject();
+      const raw = actual[name];
+      if (value[0] === "null") { if (raw !== null) reject(); }
+      else if (value[0] === "text") {
+        if (typeof raw !== "string" || Buffer.from(raw, "utf8").toString("hex") !== value[1]) reject();
+      } else if (value[0] === "integer") {
+        if (String(raw) !== value[1]) reject();
+      } else reject();
+    }
+  }
 
   const changed = {
     admission: "open", fence_epoch: input.after.fenceEpoch, active_migration_id: null, plan_digest: null,
