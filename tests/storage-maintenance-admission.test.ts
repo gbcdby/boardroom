@@ -8,7 +8,7 @@ import { migrations } from "../src/server/db/migrations/index.ts";
 import { runMigrations } from "../src/server/db/migrate.ts";
 import { SqliteDriver } from "../src/server/db/drivers/sqlite.ts";
 import { assertSqliteGuardCoverage } from "../src/server/storage/schema-guards.ts";
-import { readSqliteMaintenanceState } from "../src/server/storage/admission.ts";
+import { parseStorageMaintenanceState, readSqliteMaintenanceState } from "../src/server/storage/admission.ts";
 import { bindStorageDrainBoundary } from "../src/server/storage/drain-boundary.ts";
 import { copyAllTables, clearTargetTables } from "../src/server/db/migrate-data.ts";
 
@@ -174,4 +174,14 @@ test("#152 draining rejects new driver transactions, standalone exec and query-r
     await assert.rejects(restarted.connect(), /storage_maintenance/);
     await restarted.close();
   } finally {await driver.close(); await rm(dir,{recursive:true,force:true});}
+});
+
+test("#153 协议 1/2 都可被准入层解析，未知协议仍 fail-closed", () => {
+  const base = { singleton: 1, database_instance_id: "a".repeat(32), admission: "sealed", fence_epoch: 1,
+    owner_generation: 1, active_migration_id: "fixture", plan_digest: "b".repeat(64), control_root_json: "{}",
+    mutex_identity_json: "{}", journal_record_ref: "fixture", journal_digest: "c".repeat(64),
+    journal_sequence: 1, guard_manifest_digest: "d".repeat(64) };
+  assert.equal(parseStorageMaintenanceState([{ ...base, protocol_version: 1 }]).protocolVersion, 1);
+  assert.equal(parseStorageMaintenanceState([{ ...base, protocol_version: 2 }]).protocolVersion, 2);
+  assert.throws(() => parseStorageMaintenanceState([{ ...base, protocol_version: 3 }]), /普通工作未获准入/);
 });

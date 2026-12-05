@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import type { DbTransaction, DbRow } from "../../db/driver.ts";
 import { createHash } from "node:crypto";
 import { constants, closeSync, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, open, stat, type FileHandle } from "node:fs/promises";
@@ -490,7 +491,7 @@ class SqliteMaintenanceAdapter implements MaintenanceAdapter {
     const mutex = this.mutex;
     if (!mutex || this.currentLock) throw new MaintenanceFailure(this.currentLock ? "maintenance_busy" : "maintenance_lost");
     await mutex.assertHeld();
-    const db = this.openSource(false); let active = true, factsInvalidated = false, factsUsed = false, controlSqlUsed = false, failed = false;
+    const db = this.openSource(false); let active = true, factsInvalidated = false, factsUsed = false, controlSqlUsed = false, trustedWriteUsed = false, failed = false;
     let controllerUsed = false, registrationCandidate = false;
     const factory = this.auditFactories.get(mutex);
     if (!factory) { this.closeSource(db); throw new MaintenanceFailure("maintenance_lost"); }
@@ -543,8 +544,26 @@ class SqliteMaintenanceAdapter implements MaintenanceAdapter {
           return readSourceClientAudit(factsAccess, plan, factory.bind(this, mutex, lock, factsAccess.assertUnchangedLock), lock);
         },
         anchor: async change => {
+          if (trustedWriteUsed) throw new MaintenanceFailure("maintenance_lost");
           assertControlSqlAnchorAllowed(lock); await assertHeld(); assertControlSqlAnchorAllowed(lock);
           factsInvalidated = true; this.anchor(db, change, mutex);
+        },
+        withTrustedTransaction: async callback => {
+          await assertHeld();
+          if (kind !== "control" || trustedWriteUsed) throw new MaintenanceFailure("maintenance_lost");
+          trustedWriteUsed = true;
+          factsInvalidated = true; controlSqlUsed = true;
+          const tx: DbTransaction = {
+            async query<T extends DbRow>(sql: string, params: readonly unknown[] = []) {
+              return db.prepare(sql).all(...params) as T[];
+            },
+            async exec(sql: string, params: readonly unknown[] = []) {
+              return params.length ? db.prepare(sql).run(...params).changes : (db.exec(sql), 0);
+            },
+          };
+          const value = await callback(tx);
+          await assertHeld();
+          return value;
         },
         backup: destination => {
           const task = (async () => {

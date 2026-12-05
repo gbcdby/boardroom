@@ -14,7 +14,19 @@ export interface InspectMaintenanceCommand {
   readonly operation: "inspect-migration";
   readonly request: { readonly plan: PersistedPlanRef; readonly expectedSource: SourceRef };
 }
-export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand;
+/** 受信维护入口的提交 A 命令；只携带引用与期望值，不携带 SQL、正文或成功标志。 */
+export interface CommitProfileTakeoverCommand {
+  readonly operation: "commit-profile-takeover";
+  readonly request: {
+    readonly plan: PersistedPlanRef;
+    readonly expectedSource: SourceRef;
+    readonly requestId: string;
+    readonly expectedPhase: "snapshot_ready";
+    readonly expectedJournalDigest: string;
+    readonly takeoverPlanDigest: string;
+  };
+}
+export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand;
 export interface ControllerSelection {
   readonly originalCwd: string;
   readonly expectedSourceId: string;
@@ -36,7 +48,16 @@ const persistedPlan = z.object({ migrationId: id, planDigest: hash, immutablePla
 const inspectSchema = z.object({ operation: z.literal("inspect-migration"),
   request: z.object({ plan: persistedPlan, expectedSource: source }).strict() }).strict();
 
+const takeoverSchema = z.object({ operation: z.literal("commit-profile-takeover"),
+  request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id,
+    expectedPhase: z.literal("snapshot_ready"), expectedJournalDigest: hash, takeoverPlanDigest: hash }).strict() }).strict();
+
 export function parseControllerCommand(value: unknown): ControllerServiceCommand {
+  if (value !== null && typeof value === "object" && "operation" in value && value.operation === "commit-profile-takeover") {
+    const parsed = takeoverSchema.safeParse(value);
+    if (parsed.success) return parsed.data;
+    throw new MaintenanceFailure("request_conflict", "controller-command");
+  }
   if (value !== null && typeof value === "object" && "operation" in value && value.operation === "inspect-migration") {
     const parsed = inspectSchema.safeParse(value);
     if (parsed.success) return parsed.data;

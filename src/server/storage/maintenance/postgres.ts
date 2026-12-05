@@ -4,6 +4,8 @@ import { constants, fstatSync, type BigIntStats } from "node:fs";
 import { lstat, open, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Client } from "pg";
+import type { DbTransaction, DbRow } from "../../db/driver.ts";
+import { renderPlaceholders } from "../../db/dialect.ts";
 import { parseStorageMaintenanceState, readPostgresMaintenanceState, type StorageMaintenanceState } from "../admission.ts";
 import { canonicalJson, digestJson, sha256 } from "./canonical.ts";
 import { MaintenanceFailure } from "./error.ts";
@@ -703,7 +705,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
     if (!publicMutex || !factory) throw new MaintenanceFailure("maintenance_lost");
     if (lockActive) throw new MaintenanceFailure("maintenance_busy");
     lockActive = true;
-    let session: Session | undefined, active = false, transactionId = "", changed = false, backupUsed = false, factsInvalidated = false, factsUsed = false, controlSqlUsed = false, failed = false;
+    let session: Session | undefined, active = false, transactionId = "", changed = false, backupUsed = false, factsInvalidated = false, factsUsed = false, controlSqlUsed = false, trustedWriteUsed = false, failed = false;
     let trackedLock: SourceLock | undefined;
     let controllerUsed = false, registrationCandidate = false;
     let tables: readonly PostgresTable[] = [], lockedSchemaDigest: string | undefined;
@@ -786,6 +788,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
           return readSourceClientAudit(factsAccess, plan, factory.bind(adapter, heldMutex, lock, factsAccess.assertUnchangedLock), lock);
         },
         async anchor(change) {
+          if (trustedWriteUsed) throw new MaintenanceFailure("maintenance_lost");
           assertControlSqlAnchorAllowed(lock);
           await assertHeld(); factsInvalidated = true; assertAnchor(change, mutex!);
           const current = await readPostgresMaintenanceState(locked.client, { required: true });
@@ -884,6 +887,23 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
           return task;
         },
         assertHeld,
+        withTrustedTransaction: async callback => {
+          await assertHeld();
+          if (kind !== "control" || trustedWriteUsed) throw new MaintenanceFailure("maintenance_lost");
+          trustedWriteUsed = true;
+          factsInvalidated = true; controlSqlUsed = true; changed = true;
+          const tx: DbTransaction = {
+            async query<T extends DbRow>(sql: string, params: readonly unknown[] = []) {
+              return (await locked.client.query(renderPlaceholders(sql), [...params])).rows as T[];
+            },
+            async exec(sql: string, params: readonly unknown[] = []) {
+              return (await locked.client.query(renderPlaceholders(sql), [...params])).rowCount ?? 0;
+            },
+          };
+          const value = await callback(tx);
+          await assertHeld();
+          return value;
+        },
       };
       trackedLock = lock;
       // Capture the concrete owned streams. Local close prevents new commands, but server lock release
