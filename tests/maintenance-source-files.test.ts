@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { canonicalJson, sha256 } from "../src/server/storage/maintenance/canonical.ts";
 import { ArtifactStore } from "../src/server/storage/maintenance/objects.ts";
+import { protocolEnterFixture as enterFixture } from "./fixtures/maintenance-enter.ts";
 import { MaintenanceFailure } from "../src/server/storage/maintenance/error.ts";
 import type { SourceFileExtendedObservation, SourceFileNativeCall } from "../src/server/storage/maintenance/source-file-native.ts";
 import type { SourceFileRootObservation } from "../src/server/storage/maintenance/source-file-profile.ts";
@@ -808,4 +809,22 @@ linuxTest("#152 S rechecks the actual lock after private record cleanup before r
     assert.equal(result.error.code, "maintenance_lost"); assert.equal(result.error.tcutReached, true);
     assert.equal(f.state.handles.size, 0);
   } finally { t.mock.restoreAll(); syncBuiltinESMExports(); await f.close(); await copy.close(); }
+});
+
+(process.platform === "linux" ? test : test.skip)("#153 受信事务视图只能单次使用", async () => {
+  const f = await enterFixture("sqlite");
+  try {
+    const adapter = await f.createAdapter();
+    const store = await ArtifactStore.open(f.reference.controlRoot, f.plan.source);
+    const mutex = await adapter.acquireMutex(store.identity, (await adapter.observe()).state);
+    try {
+      let observed = false;
+      await adapter.withSourceLock("control", async lock => {
+        await lock.withTrustedTransaction(async () => { observed = true; });
+        await assert.rejects(lock.withTrustedTransaction(async () => {}), error =>
+          error instanceof MaintenanceFailure && error.code === "maintenance_lost");
+      });
+      assert.equal(observed, true);
+    } finally { await mutex.release(); await adapter.close(); }
+  } finally { await f.close(); }
 });

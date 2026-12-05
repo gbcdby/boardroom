@@ -23,7 +23,7 @@ interface RootMarker {
 const DIGEST = /^[a-f0-9]{64}$/;
 const UUID = /^[a-zA-Z0-9_-]{1,100}$/;
 const RAW = new Set<ObjectKind>(["source-file-payload", "database-snapshot"]);
-const KINDS = new Set<ObjectKind>(["plan", "journal", "source-files", "source-file-payload", "database-snapshot", "database-manifests", "capability", "restore-bundle", "publication", "verification", "receipt"]);
+const KINDS = new Set<ObjectKind>(["plan", "journal", "source-files", "source-file-payload", "database-snapshot", "database-manifests", "capability", "restore-bundle", "publication", "verification", "receipt", "m2-takeover-plan", "m2-activation-receipt"]);
 const uid = () => process.getuid?.();
 const id = (file: string, value: { dev: bigint; ino: bigint }): PathIdentity => ({ path: file, device: String(value.dev), inode: String(value.ino) });
 
@@ -458,6 +458,28 @@ export class ArtifactStore {
       if (sha256(bytes) !== ref.sha256) throw new MaintenanceFailure("snapshot_invalid");
       await this.assertRoot(); return bytes;
     } finally { await handle.close(); }
+  }
+  /** Resolve an already-known artifact reference by its real file size. */
+  async resolveArtifactRef(ref: string, sha256Value: string): Promise<ArtifactRef> {
+    const candidate = { ref, sha256: sha256Value, bytes: "0" };
+    this.kindFor(candidate);
+    await this.assertRoot();
+    const info = await lstat(this.pathFor(candidate), { bigint: true });
+    if (!info.isFile() || info.nlink !== 1n || (info.mode & 0o777n) !== 0o600n) throw new MaintenanceFailure("snapshot_invalid");
+    return { ref, sha256: sha256Value, bytes: String(info.size) };
+  }
+  /** Resolve a published JSON artifact by digest, deriving its exact byte count from the real file. */
+  async resolveJsonRef(kind: Exclude<ObjectKind, "source-file-payload" | "database-snapshot">, digest: string): Promise<ArtifactRef> {
+    if (!DIGEST.test(digest)) throw new MaintenanceFailure("snapshot_invalid");
+    const ref = kind === "plan" ? `plans/${digest}.json` : `snapshots/${digest}/${kind}.json`;
+    const candidate = { ref, sha256: digest, bytes: "0" };
+    if (this.kindFor(candidate) !== kind) throw new MaintenanceFailure("snapshot_invalid");
+    await this.assertRoot();
+    const info = await lstat(this.pathFor(candidate), { bigint: true });
+    if (!info.isFile() || info.nlink !== 1n || (info.mode & 0o777n) !== 0o600n) throw new MaintenanceFailure("snapshot_invalid");
+    const bytes = await this.readBytes({ ...candidate, bytes: String(info.size) });
+    if (sha256(bytes) !== digest) throw new MaintenanceFailure("snapshot_invalid");
+    return { ref, sha256: digest, bytes: String(info.size) };
   }
   async readJson(ref: ArtifactRef, expectedKind: ObjectKind): Promise<unknown> {
     if (this.kindFor(ref) !== expectedKind || RAW.has(expectedKind)) throw new MaintenanceFailure("journal_invalid");

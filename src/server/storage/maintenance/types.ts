@@ -7,7 +7,7 @@ export type Json = null | boolean | number | string | readonly Json[] | { readon
 export type Phase = "planned" | "quiesced" | "snapshot_ready";
 export type ObjectKind = "plan" | "journal" | "source-files" | "source-file-payload"
   | "database-snapshot" | "database-manifests" | "capability" | "restore-bundle"
-  | "publication" | "verification" | "receipt";
+  | "publication" | "verification" | "receipt" | "m2-takeover-plan" | "m2-activation-receipt";
 export interface ArtifactRef { readonly ref: string; readonly sha256: string; readonly bytes: string }
 export interface SourceRef {
   readonly kind: "sqlite" | "postgres";
@@ -285,6 +285,7 @@ export type MaintenanceResult = (
   | { readonly status: "blocked" | "recovery_required"; readonly lastVerifiedPhase: Phase | null; readonly blockers: readonly Blocker[] }
   | { readonly status: "paused"; readonly phase: "planned" | "quiesced"; readonly ref: MaintenanceRef }
   | { readonly status: "snapshot_ready"; readonly phase: "snapshot_ready"; readonly ref: MaintenanceRef; readonly snapshot: ArtifactRef }
+  | { readonly status: "s2_profile_committed"; readonly phase: "s2_profile_committed"; readonly ref: MaintenanceRef }
   | { readonly status: "cancel_pending"; readonly phase: Phase; readonly ref: MaintenanceRef; readonly blockers: readonly Blocker[] }
   | { readonly status: "cancelled"; readonly lastPhase: Phase; readonly terminalJournal: ArtifactRef; readonly openedFenceEpoch: number; readonly restartRequired: true }
 ) & { readonly observedAnchor?: ObservedMaintenanceAnchor };
