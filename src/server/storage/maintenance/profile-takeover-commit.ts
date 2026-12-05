@@ -3,6 +3,7 @@ import type { M2RewriteFootprint } from "../../identity/m2-rewrite-footprint.ts"
 import { commitAInTx, type CommitAInput, type CommitAResult } from "../../identity/config-takeover-commit.ts";
 import { activateProtocolInTx } from "./protocol-activate.ts";
 import { MaintenanceFailure } from "./error.ts";
+import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
 import { sourceClientColumnsV2 } from "./source-clients-read.ts";
 import { maintenanceColumnsV2 } from "./maintenance-columns.ts";
 import type { SourceClientRawRow } from "./types.ts";
@@ -41,6 +42,14 @@ export async function commitProfileTakeoverInTx(tx: DbTransaction, dialect: Dial
   if (clients.length !== input.clientsBefore.length
     || clients.some(item => Object.keys(item).length !== sourceClientColumnsV2.length
       || item.writer_format_digest !== null)) reject();
+
+  if (dialect !== "sqlite") reject();
+  const tables = (await tx.query<{ name: string }>(
+    "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
+    .map(item => item.name).filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
+  const triggers = await tx.query<{ name: string; sql: string }>(
+    "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'");
+  if (sqliteGuardManifestFromRows(tables, triggers, 2) !== input.activation.guardManifestDigest) reject();
 
   await activateProtocolInTx(tx, dialect, {
     expectedControl: input.controlBefore,

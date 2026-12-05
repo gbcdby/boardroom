@@ -705,7 +705,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
     if (!publicMutex || !factory) throw new MaintenanceFailure("maintenance_lost");
     if (lockActive) throw new MaintenanceFailure("maintenance_busy");
     lockActive = true;
-    let session: Session | undefined, active = false, transactionId = "", changed = false, backupUsed = false, factsInvalidated = false, factsUsed = false, controlSqlUsed = false, failed = false;
+    let session: Session | undefined, active = false, transactionId = "", changed = false, backupUsed = false, factsInvalidated = false, factsUsed = false, controlSqlUsed = false, trustedWriteUsed = false, failed = false;
     let trackedLock: SourceLock | undefined;
     let controllerUsed = false, registrationCandidate = false;
     let tables: readonly PostgresTable[] = [], lockedSchemaDigest: string | undefined;
@@ -788,6 +788,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
           return readSourceClientAudit(factsAccess, plan, factory.bind(adapter, heldMutex, lock, factsAccess.assertUnchangedLock), lock);
         },
         async anchor(change) {
+          if (trustedWriteUsed) throw new MaintenanceFailure("maintenance_lost");
           assertControlSqlAnchorAllowed(lock);
           await assertHeld(); factsInvalidated = true; assertAnchor(change, mutex!);
           const current = await readPostgresMaintenanceState(locked.client, { required: true });
@@ -888,7 +889,9 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
         assertHeld,
         withTrustedTransaction: async callback => {
           await assertHeld();
-          if (kind !== "control") throw new MaintenanceFailure("maintenance_lost");
+          if (kind !== "control" || trustedWriteUsed) throw new MaintenanceFailure("maintenance_lost");
+          trustedWriteUsed = true;
+          factsInvalidated = true; controlSqlUsed = true; changed = true;
           const tx: DbTransaction = {
             async query<T extends DbRow>(sql: string, params: readonly unknown[] = []) {
               return (await locked.client.query(renderPlaceholders(sql), [...params])).rows as T[];

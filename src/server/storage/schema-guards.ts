@@ -49,6 +49,18 @@ function sqliteVerify(db: Database.Database, install: boolean, protocol: 1 | 2):
 export function sqliteGuardManifest(db: Database.Database, protocol: 1 | 2): string {
   return sqliteVerify(db,false,protocol);
 }
+/** 从同一事务读到的实际表/触发器计算并验证 manifest，不读取控制行。 */
+export function sqliteGuardManifestFromRows(tables: readonly string[],
+  triggers: readonly { readonly name: string; readonly sql: string }[], protocol: 1 | 2): string {
+  const guards = new Map(triggers.map(item => [item.name, item.sql]));
+  for (const table of tables) for (const event of events) {
+    const name = triggerName(table, event);
+    if (guards.get(name) !== sqliteGuard(table, event)) throw new StorageMaintenanceError("guard_incomplete");
+    guards.delete(name);
+  }
+  if (guards.size) throw new StorageMaintenanceError("guard_incomplete");
+  return manifest("sqlite", tables, protocol);
+}
 export function assertSqliteGuardCoverage(db: Database.Database): string {
   const state=readSqliteMaintenanceState(db,true)!;
   const hash=sqliteVerify(db,false,state.protocolVersion);

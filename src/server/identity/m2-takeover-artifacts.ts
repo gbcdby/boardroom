@@ -9,7 +9,7 @@ const digest = (value: unknown): value is Digest => typeof value === "string" &&
 function fixed(role: string): ArtifactRef {
   const source = M2_CONTRACT_SOURCES.find(item => (item.roles as readonly string[]).includes(role));
   if (!source) throw new Error(`missing frozen M2 contract role: ${role}`);
-  return source.artifact;
+  return Object.freeze({ ...source.artifact });
 }
 
 export interface M2UpgradeEvidence {

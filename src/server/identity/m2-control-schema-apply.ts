@@ -1,5 +1,6 @@
 import type { DbTransaction } from "../db/driver.ts";
 import { M2ControlSchemaSqlError, type M2ControlSchemaSqlPlan } from "./m2-control-schema-sql.ts";
+import { canonicalJson, sha256 } from "../storage/maintenance/canonical.ts";
 
 function fail(code: "invalid_footprint" | "unsupported_control_catalog"): never {
   throw new M2ControlSchemaSqlError(code);
@@ -19,6 +20,8 @@ async function zeroRows(tx: DbTransaction, checks: M2ControlSchemaSqlPlan["prech
  */
 export async function applyM2ControlSchemaSql(tx: DbTransaction, plan: M2ControlSchemaSqlPlan): Promise<void> {
   if (plan.kind !== "m2-control-schema-sql" || (plan.dialect !== "sqlite" && plan.dialect !== "postgres")) fail("invalid_footprint");
+  const { digest, ...body } = plan;
+  if (digest !== sha256(`boardroom:m2-control-schema-sql:internal\0${canonicalJson(body)}`)) fail("invalid_footprint");
   if (plan.dialect === "postgres") {
     const current = await tx.query<{ name: string }>("SELECT current_schema() AS name");
     if (current.length !== 1 || current[0]!.name !== plan.namespace.name) fail("unsupported_control_catalog");

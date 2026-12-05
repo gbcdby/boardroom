@@ -2,6 +2,7 @@ import type { DbTransaction } from "../../db/driver.ts";
 import { MaintenanceFailure } from "./error.ts";
 import { sourceClientColumns } from "./source-clients-read.ts";
 import type { SourceClientRawRow } from "./types.ts";
+import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-writer-contract.ts";
 
 type Cell = SourceClientRawRow[keyof SourceClientRawRow];
 type Dialect = "sqlite" | "postgres";
@@ -27,7 +28,7 @@ function hex(value: unknown): value is string { return typeof value === "string"
 
 /** 只对已经在同一事务完成 DDL 的库执行协议激活；每一步都是整行 CAS。 */
 export async function activateProtocolInTx(tx: DbTransaction, dialect: Dialect, input: ProtocolActivationInput): Promise<void> {
-  if (!/^[a-f0-9]{64}$/.test(input.coordinator.writerFormatDigest)) reject();
+  if (input.coordinator.writerFormatDigest !== M2_PROFILE_WRITER_CONTRACT.profileFormatPair.writerFormatDigest) reject();
   const coordinatorId = input.coordinator.clientIdHex.toLowerCase();
   const coordinators = input.expectedClients.filter(row => row.client_id[0] === "text" && row.client_id[1].toLowerCase() === coordinatorId);
   if (coordinators.length !== 1) reject();

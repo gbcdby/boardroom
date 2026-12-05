@@ -8,6 +8,7 @@ import { readM2RewriteFootprint } from "../src/server/identity/m2-rewrite-footpr
 import { buildM2ControlSchemaSql } from "../src/server/identity/m2-control-schema-sql.ts";
 import { applyM2ControlSchemaSql } from "../src/server/identity/m2-control-schema-apply.ts";
 import { activateProtocolInTx } from "../src/server/storage/maintenance/protocol-activate.ts";
+import { M2_PROFILE_WRITER_CONTRACT } from "../src/server/identity/internal/m2-profile-writer-contract.ts";
 import { sqliteGuardManifest } from "../src/server/storage/schema-guards.ts";
 import type { DbRow, DbTransaction } from "../src/server/db/driver.ts";
 import type { SourceClientRawRow } from "../src/server/storage/maintenance/types.ts";
@@ -17,6 +18,7 @@ const integer = (value: number) => ["integer", String(value)] as const;
 const nil = ["null"] as const;
 const clientId = "coordinator";
 const digest = "c".repeat(64);
+const writerDigest = M2_PROFILE_WRITER_CONTRACT.profileFormatPair.writerFormatDigest;
 
 test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS", async () => {
   const f = await identityFixture("sqlite", 21);
@@ -54,7 +56,7 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
       const after = { guardManifestDigest: guardAfter, journalRecordRef: `journals/m/9-${digest}.json`,
         journalDigest: digest, journalSequence: "9" };
       await activateProtocolInTx(tx, "sqlite", { expectedControl, after,
-        expectedClients: [expectedClient], coordinator: { clientIdHex: text(clientId)[1], writerFormatDigest: digest } });
+        expectedClients: [expectedClient], coordinator: { clientIdHex: text(clientId)[1], writerFormatDigest: writerDigest } });
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
 
@@ -66,7 +68,7 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
     assert.equal(control.profile_takeover_terminal_json, null);
     const client = db.prepare("SELECT protocol_version, writer_format_digest FROM storage_source_clients WHERE client_id=?").get(clientId) as Record<string, unknown>;
     assert.equal(client.protocol_version, 2);
-    assert.equal(client.writer_format_digest, digest);
+    assert.equal(client.writer_format_digest, writerDigest);
   } finally { db.close(); await f.close(); }
 });
 
