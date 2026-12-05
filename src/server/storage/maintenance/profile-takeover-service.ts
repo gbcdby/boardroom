@@ -12,7 +12,7 @@ import { createControllerOwner, awaitControllerAdmission, finishControllerComman
   recordControllerFailure } from "./controller-owner.ts";
 import { MaintenanceFailure } from "./error.ts";
 import type { CommitProfileTakeoverCommand } from "./controller-command.ts";
-import type { MaintenanceResult, MaintenanceServiceOptions, SourceLock } from "./types.ts";
+import type { MaintenanceResult, MaintenanceServiceOptions, OperationMutex, SourceLock } from "./types.ts";
 
 function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
 
@@ -37,6 +37,10 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
   const plan = await loadPersistedPlan(request.plan, request.expectedSource);
   const owner = await createControllerOwner(options, plan);
   const { adapter } = owner;
+  const failures: unknown[] = [];
+  let heldLock: SourceLock | undefined;
+  let mutex: OperationMutex | undefined;
+  try {
     await awaitControllerAdmission(owner);
     if (adapter.dialect !== "sqlite") reject("commit-profile-takeover-dialect");
     const store = await ArtifactStore.open(request.plan.controlRoot, request.expectedSource);
@@ -47,16 +51,12 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
     const observed = await adapter.observe();
     if (observed.state.admission !== "sealed") reject("commit-profile-takeover-window");
     rememberControllerStore(owner, store);
-    const mutex = await adapter.acquireMutex(store.identity, observed.state);
-    const failures: unknown[] = [];
-    let heldLock: SourceLock | undefined;
-    try {
-      return await adapter.withSourceLock("control", async lock => {
+    mutex = await adapter.acquireMutex(store.identity, observed.state);
+    return await adapter.withSourceLock("control", async lock => {
         heldLock = lock;
         await lock.assertHeld();
         const state = (await lock.observe()).state;
         if (state.admission !== "sealed") throw new MaintenanceFailure("source_changed");
-        if (state.journalDigest !== request.expectedJournalDigest) throw new MaintenanceFailure("source_changed");
         const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { ref: string; sha256: string; bytes: string }; sequence: number };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
           exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
@@ -94,7 +94,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           return { status: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
             ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
               fenceEpoch: state.fenceEpoch,
-              journal: await store.resolveJsonRef("journal", String(currentControl.journal_digest)).catch(() => ({ ref: String(currentControl.journal_record_ref), sha256: String(currentControl.journal_digest), bytes: "0" })),
+              journal: await store.resolveArtifactRef(String(currentControl.journal_record_ref), String(currentControl.journal_digest)),
               journalSequence: Number(currentControl.journal_sequence), ownerGeneration: state.ownerGeneration } };
         }
           const footprint = await readM2RewriteFootprint(tx, "sqlite");

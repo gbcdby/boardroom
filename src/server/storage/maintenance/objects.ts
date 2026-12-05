@@ -459,6 +459,15 @@ export class ArtifactStore {
       await this.assertRoot(); return bytes;
     } finally { await handle.close(); }
   }
+  /** Resolve an already-known artifact reference by its real file size. */
+  async resolveArtifactRef(ref: string, sha256Value: string): Promise<ArtifactRef> {
+    const candidate = { ref, sha256: sha256Value, bytes: "0" };
+    this.kindFor(candidate);
+    await this.assertRoot();
+    const info = await lstat(this.pathFor(candidate), { bigint: true });
+    if (!info.isFile() || info.nlink !== 1n || (info.mode & 0o777n) !== 0o600n) throw new MaintenanceFailure("snapshot_invalid");
+    return { ref, sha256: sha256Value, bytes: String(info.size) };
+  }
   /** Resolve a published JSON artifact by digest, deriving its exact byte count from the real file. */
   async resolveJsonRef(kind: Exclude<ObjectKind, "source-file-payload" | "database-snapshot">, digest: string): Promise<ArtifactRef> {
     if (!DIGEST.test(digest)) throw new MaintenanceFailure("snapshot_invalid");
