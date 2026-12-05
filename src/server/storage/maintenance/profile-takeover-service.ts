@@ -15,6 +15,16 @@ import type { MaintenanceResult, MaintenanceServiceOptions, SourceLock } from ".
 
 function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
 
+/** 只认同一 activation 且仍 sealed+v2+terminal 为空的已提交态。 */
+export function alreadyCommitted(authority: readonly { owner: string; activation_id: string }[],
+  control: Readonly<Record<string, unknown>>, activationId: string): boolean {
+  return authority.length === 1 && authority[0]!.owner === "profile"
+    && authority[0]!.activation_id === activationId
+    && Number(control.protocol_version) === 2
+    && control.admission === "sealed"
+    && control.profile_takeover_terminal_json === null;
+}
+
 /**
  * 提交 A 的受信入口：先耐久发布 J_A，再在同一 control 事务完成 DDL、协议激活与提交 A。
  * 只支持 SQLite；PostgreSQL 的完整双库证据链尚未落地，直接 fail-closed。
@@ -34,8 +44,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
     const planBody = await store.readJson({ ref: `snapshots/${digest}/m2-takeover-plan.json`, sha256: digest, bytes: "0" }, "m2-takeover-plan");
     const input = buildCommitAInputFromTakeoverPlan(planBody);
     const observed = await adapter.observe();
-    if (observed.state.admission !== "sealed" || observed.state.journalDigest !== request.expectedJournalDigest)
-      reject("commit-profile-takeover-window");
+    if (observed.state.admission !== "sealed") reject("commit-profile-takeover-window");
     rememberControllerStore(owner, store);
     const mutex = await adapter.acquireMutex(store.identity, observed.state);
     const failures: unknown[] = [];
@@ -45,8 +54,8 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         heldLock = lock;
         await lock.assertHeld();
         const state = (await lock.observe()).state;
-        if (state.journalDigest !== request.expectedJournalDigest || state.admission !== "sealed")
-          throw new MaintenanceFailure("source_changed");
+        if (state.admission !== "sealed") throw new MaintenanceFailure("source_changed");
+        if (state.journalDigest !== request.expectedJournalDigest) throw new MaintenanceFailure("source_changed");
         const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
           exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
@@ -74,6 +83,16 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
           throw new MaintenanceFailure("source_changed");
         return lock.withTrustedTransaction(async tx => {
+        const currentControl = (await tx.query<Record<string, unknown>>("SELECT * FROM storage_maintenance"))[0]!;
+        const authority = await tx.query<{ owner: string; activation_id: string }>("SELECT owner, activation_id FROM config_authority");
+        if (alreadyCommitted(authority, currentControl, input.activationId)) {
+          // COMMIT 已返回但响应丢失：只认同一 activation 与 sealed+v2，不重复整批写入。
+          return { status: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
+            ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
+              fenceEpoch: state.fenceEpoch,
+              journal: { ref: String(currentControl.journal_record_ref), sha256: String(currentControl.journal_digest), bytes: "0" },
+              journalSequence: Number(currentControl.journal_sequence), ownerGeneration: state.ownerGeneration } };
+        }
           const footprint = await readM2RewriteFootprint(tx, "sqlite");
           const ddlPlan = buildM2ControlSchemaSql(footprint);
           await applyM2ControlSchemaSql(tx, ddlPlan, footprint.digest);
