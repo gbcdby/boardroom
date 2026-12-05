@@ -18,7 +18,7 @@ export interface StorageMaintenanceState {
   readonly journalRecordRef: string | null;
   readonly journalDigest: string | null;
   readonly journalSequence: number;
-  readonly protocolVersion: 1;
+  readonly protocolVersion: 1 | 2;
   readonly guardManifestDigest: string;
 }
 export interface StorageAdmissionIdentity { readonly databaseInstanceId: string; readonly fenceEpoch: number }
@@ -52,7 +52,8 @@ function digest(value: unknown, optional = false): string | null {
 }
 export function parseStorageMaintenanceState(rows: readonly Record<string, unknown>[]): StorageMaintenanceState {
   const row = rows[0];
-  if (rows.length !== 1 || !row || Number(row.singleton) !== 1 || Number(row.protocol_version) !== 1
+  const protocolVersion = Number(row?.protocol_version);
+  if (rows.length !== 1 || !row || Number(row.singleton) !== 1 || (protocolVersion !== 1 && protocolVersion !== 2)
     || typeof row.database_instance_id !== "string" || !/^[a-f0-9]{32}$/.test(row.database_instance_id)
     || !["open","draining","sealed"].includes(String(row.admission))) throw new StorageMaintenanceError("metadata_invalid");
   const state: StorageMaintenanceState = {
@@ -62,7 +63,7 @@ export function parseStorageMaintenanceState(rows: readonly Record<string, unkno
     activeMigrationId: nullableText(row.active_migration_id), planDigest: digest(row.plan_digest,true),
     controlRootJson: nullableText(row.control_root_json), mutexIdentityJson: nullableText(row.mutex_identity_json),
     journalRecordRef: nullableText(row.journal_record_ref), journalDigest: digest(row.journal_digest,true),
-    journalSequence: counter(row.journal_sequence), protocolVersion: 1,
+    journalSequence: counter(row.journal_sequence), protocolVersion: protocolVersion as 1 | 2,
     guardManifestDigest: digest(row.guard_manifest_digest)!,
   };
   for (const encoded of [state.controlRootJson,state.mutexIdentityJson]) if (encoded !== null) {
