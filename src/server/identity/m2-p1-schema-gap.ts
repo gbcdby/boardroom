@@ -36,3 +36,9 @@ export function compareP1Schema(expected: readonly P1TableView[], actual: readon
   }
   return result;
 }
+
+/** 实际库里存在但冻结 P1 未登记的表；不得在比较中被静默忽略。 */
+export function findP1ExtraTables(expected: readonly P1TableView[], actual: readonly P1TableView[]): readonly string[] {
+  const expectedNames = new Set(expected.map(item => item.table));
+  return actual.filter(item => !expectedNames.has(item.table)).map(item => item.table).sort();
+}
