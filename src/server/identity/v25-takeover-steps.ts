@@ -5,6 +5,8 @@ import type { ArtifactRef, V25TakeoverOperation } from "./v25-takeover-migration
 export type TargetSchemaVerification = {
   readonly digest: string;
   readonly envelope: {
+    readonly formatVersion: 1;
+    readonly kind: "v25-takeover-target-schema";
     readonly payload: { readonly table: string; readonly createSqlSha256: string };
   };
 };
@@ -17,19 +19,27 @@ export type VerifiedTargetSchemaRef = {
   readonly createSqlSha256: string;
 };
 
-/** 把发布后的 artifact ref 与其验证证据绑定；ref 必须指向同一份已验证 payload。 */
+/**
+ * 把发布后的 artifact ref 与其验证证据绑定。
+ * 项目 artifact 发布惯例是 putJson(kind, payload)，故 ref.sha256 = digestJson(payload)；
+ * 同时核对 envelope digest 与验证器输出一致，避免调用方伪造 verified。
+ */
 export function verifiedTargetSchemaRef(input: {
   readonly table: string;
   readonly ref: ArtifactRef;
   readonly verified: TargetSchemaVerification;
 }): VerifiedTargetSchemaRef {
-  const payload = input.verified.envelope.payload;
+  const { envelope, digest } = input.verified;
+  const payload = envelope.payload;
+  if (envelope.kind !== "v25-takeover-target-schema" || envelope.formatVersion !== 1)
+    throw new Error("invalid_verified_schema_envelope");
   if (payload.table !== input.table) throw new Error("verified_schema_table_mismatch");
+  if (digestJson(envelope) !== digest) throw new Error("verified_schema_digest_mismatch");
   if (input.ref.sha256 !== digestJson(payload)) throw new Error("verified_schema_ref_mismatch");
-  if (!/^[a-f0-9]{64}$/.test(input.verified.digest)) throw new Error("invalid_verified_schema_digest");
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error("invalid_verified_schema_digest");
   if (!/^[a-f0-9]{64}$/.test(payload.createSqlSha256)) throw new Error("invalid_create_sql_digest");
   return Object.freeze({ table: input.table, ref: input.ref,
-    artifactDigest: input.verified.digest, createSqlSha256: payload.createSqlSha256 });
+    artifactDigest: digest, createSqlSha256: payload.createSqlSha256 });
 }
 
 export type V25TakeoverStep =
