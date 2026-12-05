@@ -24,8 +24,8 @@ BEGIN
   RETURN NULL;
 END;`;
 const pgFunction = `CREATE FUNCTION boardroom_storage_write_guard() RETURNS trigger LANGUAGE plpgsql VOLATILE AS $maintenance$${pgBody}$maintenance$`;
-function manifest(kind: "sqlite"|"postgres", tables: readonly string[]): string {
-  return createHash("sha256").update(JSON.stringify({protocol:1,kind,tables,
+function manifest(kind: "sqlite"|"postgres", tables: readonly string[], protocol: 1 | 2): string {
+  return createHash("sha256").update(JSON.stringify({protocol,kind,tables,
     definition:kind==="sqlite" ? tables.flatMap(t=>events.map(e=>sqliteGuard(t,e))) : pgBody})).digest("hex");
 }
 function sqliteTables(db: Database.Database): string[] {
@@ -33,7 +33,7 @@ function sqliteTables(db: Database.Database): string[] {
   if (rows.some(r=>/^CREATE VIRTUAL TABLE/i.test(r.sql))) throw new StorageMaintenanceError("guard_incomplete");
   return rows.map(r=>r.name).filter(t=>!excluded.has(t));
 }
-function sqliteVerify(db: Database.Database, install: boolean): string {
+function sqliteVerify(db: Database.Database, install: boolean, protocol: 1 | 2): string {
   const tables = sqliteTables(db);
   const guards = new Map((db.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'").all() as {name:string;sql:string}[]).map(r=>[r.name,r.sql]));
   for (const table of tables) for (const event of events) {
@@ -43,19 +43,20 @@ function sqliteVerify(db: Database.Database, install: boolean): string {
     guards.delete(name);
   }
   if (guards.size) throw new StorageMaintenanceError("guard_incomplete");
-  return manifest("sqlite",tables);
+  return manifest("sqlite",tables,protocol);
 }
 export function assertSqliteGuardCoverage(db: Database.Database): string {
   const state=readSqliteMaintenanceState(db,true)!;
-  const hash=sqliteVerify(db,false);
+  const hash=sqliteVerify(db,false,state.protocolVersion);
   if (hash!==state.guardManifestDigest) throw new StorageMaintenanceError("guard_incomplete");
   return hash;
 }
 /** Called only inside an admitted schema migration's real transaction, never as auto-repair. */
 export function extendSqliteStorageGuards(db: Database.Database): void {
-  if (!readSqliteMaintenanceState(db)) return;
+  const state=readSqliteMaintenanceState(db);
+  if (!state) return;
   if (!db.inTransaction) throw new StorageMaintenanceError("metadata_invalid");
-  const hash=sqliteVerify(db,true);
+  const hash=sqliteVerify(db,true,state.protocolVersion);
   db.prepare("UPDATE storage_maintenance SET guard_manifest_digest=? WHERE singleton=1").run(hash);
 }
 
@@ -64,7 +65,7 @@ async function pgTables(client: Pick<PoolClient,"query">): Promise<string[]> {
   if (rows.some(r=>r.relkind!=="r")) throw new StorageMaintenanceError("guard_incomplete");
   return rows.map(r=>String(r.name)).filter(t=>!excluded.has(t));
 }
-async function pgVerify(client: Pick<PoolClient,"query">, install:boolean): Promise<string> {
+async function pgVerify(client: Pick<PoolClient,"query">, install:boolean, protocol: 1 | 2): Promise<string> {
   const tables=await pgTables(client);
   const functions=(await client.query("SELECT p.prosrc,p.provolatile,p.prosecdef,p.prorettype::regtype::text AS result FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=current_schema() AND p.proname='boardroom_storage_write_guard'")).rows;
   if (functions.length===0 && install) await client.query(pgFunction);
@@ -83,17 +84,18 @@ async function pgVerify(client: Pick<PoolClient,"query">, install:boolean): Prom
     guards.delete(name);
   }
   if (guards.size) throw new StorageMaintenanceError("guard_incomplete");
-  return manifest("postgres",tables);
+  return manifest("postgres",tables,protocol);
 }
 export async function assertPostgresGuardCoverage(client: Pick<PoolClient,"query">): Promise<string> {
   const state=(await readPostgresMaintenanceState(client,{required:true}))!;
-  const hash=await pgVerify(client,false);
+  const hash=await pgVerify(client,false,state.protocolVersion);
   if (hash!==state.guardManifestDigest) throw new StorageMaintenanceError("guard_incomplete");
   return hash;
 }
 /** The migration runner owns BEGIN/COMMIT and has already checked existing guards. */
 export async function extendPostgresStorageGuards(client: Pick<PoolClient,"query">): Promise<void> {
-  if (!await readPostgresMaintenanceState(client)) return;
-  const hash=await pgVerify(client,true);
+  const state=await readPostgresMaintenanceState(client);
+  if (!state) return;
+  const hash=await pgVerify(client,true,state.protocolVersion);
   await client.query("UPDATE storage_maintenance SET guard_manifest_digest=$1 WHERE singleton=1",[hash]);
 }
