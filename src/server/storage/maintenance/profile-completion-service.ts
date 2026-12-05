@@ -37,8 +37,8 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
     if (adapter.dialect !== "sqlite") reject("finish-profile-takeover-dialect");
     const store = await ArtifactStore.open(request.plan.controlRoot, request.expectedSource);
     rememberControllerStore(owner, store);
-    const sealedProofRef = await store.resolveJsonRef("verification", request.sealedProofDigest);
-    const sealedProof = await store.readJson(sealedProofRef, "verification") as {
+    const sealedProofRef = await store.resolveJsonRef("m2-post-a-proof", request.sealedProofDigest);
+    const sealedProof = await store.readJson(sealedProofRef, "m2-post-a-proof") as {
       activation: { activationId: string; digest: string };
       takeoverPlan: { planId: string; digest: string };
       migrationId: string; s4PlanDigest: string;
