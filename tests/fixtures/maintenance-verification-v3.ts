@@ -49,7 +49,8 @@ export async function nativeControllerWitness() {
  * status and do not qualify a provider. Every DB/path/process is owned and cleaned. */
 export async function verificationV3Fixture(kind: "sqlite" | "postgres" = "sqlite",
   options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; controlFormat?: "v1" | "v2" } = {}) {
-  const f = await enterFixture(kind, options);
+  const { controlFormat, ...baseOptions } = options;
+  const f = await enterFixture(kind, { ...baseOptions, ...(controlFormat ? { controlFormat } : {}) });
   let adapter: MaintenanceAdapter | undefined, mutex: OperationMutex | undefined, admin: Client | undefined;
   let targetName: string | undefined, targetUrl: string | undefined;
   const witnesses: Awaited<ReturnType<typeof nativeControllerWitness>>[] = [];
@@ -68,13 +69,6 @@ export async function verificationV3Fixture(kind: "sqlite" | "postgres" = "sqlit
     // or archive is rewritten; later controller rows are introduced by exact CAS.
     await f.exec("DELETE FROM storage_source_clients; DELETE FROM agent_runtime_bindings");
     const entered = await enterMaintenance(f.options, f.request); assert.equal(entered.status, "paused");
-    // The immutable plan is validated above; adding the additive columns afterwards
-    // keeps its digest stable while making the captured source a v2 physical format.
-    if (options.controlFormat === "v2") {
-      if (kind !== "sqlite") throw new Error("controlFormat v2 fixture supports sqlite only");
-      await f.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
-        + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
-    }
     if (kind === "postgres") {
       assert(process.env.AGENT_STUDIO_PG_TEST_URL && f.descriptor.kind === "postgres");
       admin = new Client({ connectionString: process.env.AGENT_STUDIO_PG_TEST_URL }); admin.on("error", () => {}); await admin.connect();

@@ -18,7 +18,7 @@ import type { ContinueRequest, MaintenanceServiceOptions } from "../../src/serve
 /** Only bootstraps a private source and persists P; never seeds a journal, phase, or DB anchor. */
 export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
   fixtureOptions: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; directory?: string; sessions?: boolean; drainClient?: boolean;
-    configSource?: "file" | "none" } = {}) {
+    configSource?: "file" | "none"; controlFormat?: "v1" | "v2" } = {}) {
   // Use the checkout filesystem for durable positive fixtures. Some Linux runners mount /tmp
   // as tmpfs, which is intentionally outside the production filesystem support policy.
   const directory = await realpath(fixtureOptions.directory ?? await mkdtemp(path.join(path.dirname(process.cwd()), "br-enter-")));
@@ -79,6 +79,9 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
         db.pragma(`encoding='${encoding}'`);
         db.exec("CREATE TABLE enter_observation(value TEXT); INSERT INTO enter_observation VALUES('original business bytes')");
         runMigrations(db, migrations); db.pragma("journal_mode=WAL");
+        if (fixtureOptions.controlFormat === "v2")
+          db.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
+            + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
       }
       finally { db.close(); }
     } else {
