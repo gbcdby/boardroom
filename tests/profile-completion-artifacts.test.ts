@@ -23,6 +23,8 @@ test("PCA-01: 终态绑定只认递增 epoch 与真实 terminal anchor", () => {
   assert.equal(binding.epochAfter, 3);
   assert.equal(binding.terminal.sequence, 9);
   assert.throws(() => buildProfileCompletionBinding({ ...base, epochAfter: 2 }));
+  assert.throws(() => buildProfileCompletionBinding({ ...base, epochAfter: 4 }));
+  assert.equal(buildProfileCompletionBinding({ ...base, epochBefore: 0, epochAfter: 1 }).epochBefore, 0);
   assert.throws(() => buildProfileCompletionBinding({ ...base, terminal: { record: evidence("j", 1), sequence: 0 } }));
 });
 

@@ -16,6 +16,7 @@ export interface ProfileCompletionInput {
 }
 
 const digest = (value: unknown): value is Digest => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const nonnegative = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /** 终态绑定只由同一 sealed proof 的观察派生；不接受调用方自报摘要或成功标志。 */
@@ -23,7 +24,7 @@ export function buildProfileCompletionBinding(input: ProfileCompletionInput) {
   if (!input || !input.activation || !digest(input.activation.digest) || !input.activation.activationId
     || !input.takeoverPlan || !digest(input.takeoverPlan.digest) || !input.takeoverPlan.planId
     || !input.migrationId || !digest(input.s4PlanDigest) || !digest(input.sourceIdentityDigest)
-    || !positive(input.epochBefore) || !positive(input.epochAfter) || input.epochAfter <= input.epochBefore
+    || !nonnegative(input.epochBefore) || !nonnegative(input.epochAfter) || input.epochAfter !== input.epochBefore + 1
     || !input.terminal || !positive(input.terminal.sequence) || !input.terminal.record
     || !input.terminal.record.artifactId || !digest(input.terminal.record.digest)) throw new Error("invalid_profile_completion");
   return Object.freeze({
