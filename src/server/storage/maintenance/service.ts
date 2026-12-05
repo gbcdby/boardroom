@@ -3,6 +3,7 @@ import { canonicalJson } from "./canonical.ts";
 import { advanceControllerCancellation } from "./cancel.ts";
 import { parseControllerCommand } from "./controller-command.ts";
 import { commitProfileTakeover } from "./profile-takeover-service.ts";
+import { finishProfileTakeover } from "./profile-completion-service.ts";
 import type { ControllerServiceCommand } from "./controller-command.ts";
 import { awaitControllerAdmission, createControllerOwner, finishControllerCommandOwner, recordControllerFailure, rememberControllerStore } from "./controller-owner.ts";
 import { assertControllerCommandWindow, assertControllerLockCompleted, beginControllerCommand, commitControllerStep } from "./controller-write.ts";
@@ -78,6 +79,7 @@ export async function runMaintenanceServiceCommand(options: MaintenanceServiceOp
   if (command.operation === "commit-profile-takeover") return commitProfileTakeover(options, command);
   // 提交 B 入口尚未接线：只严格解析，不退化成普通迁移命令。
   if (command.operation === "finish-profile-takeover") throw new MaintenanceFailure("request_conflict", "finish-profile-takeover-unavailable");
+  if (command.operation === "finish-profile-takeover") return finishProfileTakeover(options, command);
   const request = command.request, plan = await loadPersistedPlan(request.plan, request.expectedSource);
   const owner = await createControllerOwner(options, plan), { adapter, descriptor } = owner, failures: unknown[] = [];
   let mutex: OperationMutex | undefined, sourceLock: SourceLock | undefined, scope: ControllerCommandScope | undefined;
