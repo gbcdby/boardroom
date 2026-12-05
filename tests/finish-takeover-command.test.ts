@@ -23,3 +23,17 @@ test("FINISH-CMD-01: 提交 B 命令只接受精确字段与阶段", () => {
   ]) assert.throws(() => parseControllerCommand(value), error =>
     error instanceof MaintenanceFailure && error.code === "request_conflict");
 });
+
+test("FINISH-CMD-02: 提交 B 完成态 result 经严格投影", async () => {
+  const { parseWorkerControllerFrame } = await import("../src/server/storage/maintenance/controller-command.ts");
+  const hash = "a".repeat(64);
+  const request = { selection: { originalCwd: "/tmp", expectedSourceId: "source", controlRoot: "/tmp/control",
+    targetRoot: "/tmp/target", knownLegacyCwds: [] }, command: base };
+  const frame = { version: 1, sequence: 1, type: "result", result: { status: "s2_profile_completed",
+    phase: "s2_profile_completed", ref: { migrationId: "migration", source: base.request.expectedSource,
+      planDigest: hash, fenceEpoch: 3, journal: { ref: `journals/migration/10-${hash}.json`, sha256: hash, bytes: "123" },
+      journalSequence: 10, ownerGeneration: 1 } } };
+  assert.deepEqual(parseWorkerControllerFrame(frame, request as never), frame);
+  assert.throws(() => parseWorkerControllerFrame({ ...frame, result: { ...frame.result, phase: "snapshot_ready" } }, request as never),
+    error => error instanceof MaintenanceFailure && error.code === "request_conflict");
+});
