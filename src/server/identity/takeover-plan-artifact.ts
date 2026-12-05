@@ -14,7 +14,7 @@ export const takeoverPlanSchema = z.object({
   captureRef: z.object({ captureId: z.string().min(1), sourceDigest: hash, artifactDigest: hash, captureJson: z.string() }).strict(),
   receiptBody: content, payloadDigest: hash,
   s4PlanDigest: hash, requestDigest: hash,
-  predecessor: z.object({ record: z.object({ ref: z.string().min(1), digest: hash, bytes: z.string().regex(/^(0|[1-9][0-9]*)$/) }).strict(), sequence: z.number().int().positive() }).strict(),
+  predecessor: z.object({ record: z.object({ ref: z.string().min(1), sha256: hash, bytes: z.string().regex(/^(0|[1-9][0-9]*)$/) }).strict(), sequence: z.number().int().positive() }).strict(),
   guardTransition: z.object({ protocolBefore: z.literal(1), protocolAfter: z.literal(2),
     guardBeforeDigest: hash, guardAfterDigest: hash, schemaBeforeDigest: hash, schemaAfterDigest: hash,
     writerFormat: z.literal("s2-profile-config/v1"), writerFormatDigest: hash,
