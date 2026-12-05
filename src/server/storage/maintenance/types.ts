@@ -286,6 +286,7 @@ export type MaintenanceResult = (
   | { readonly status: "paused"; readonly phase: "planned" | "quiesced"; readonly ref: MaintenanceRef }
   | { readonly status: "snapshot_ready"; readonly phase: "snapshot_ready"; readonly ref: MaintenanceRef; readonly snapshot: ArtifactRef }
   | { readonly status: "s2_profile_committed"; readonly phase: "s2_profile_committed"; readonly ref: MaintenanceRef }
+  | { readonly status: "s2_profile_completed"; readonly phase: "s2_profile_completed"; readonly ref: MaintenanceRef }
   | { readonly status: "cancel_pending"; readonly phase: Phase; readonly ref: MaintenanceRef; readonly blockers: readonly Blocker[] }
   | { readonly status: "cancelled"; readonly lastPhase: Phase; readonly terminalJournal: ArtifactRef; readonly openedFenceEpoch: number; readonly restartRequired: true }
 ) & { readonly observedAnchor?: ObservedMaintenanceAnchor };

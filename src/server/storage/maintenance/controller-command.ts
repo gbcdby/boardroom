@@ -199,6 +199,7 @@ const resultSchema = z.union([
   z.object({ status: z.literal("paused"), phase: z.enum(["planned", "quiesced"]), ref: capture, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("snapshot_ready"), phase: z.literal("snapshot_ready"), ref: capture, snapshot: safeArtifact, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("s2_profile_committed"), phase: z.literal("s2_profile_committed"), ref: capture, observedAnchor: observedAnchor.optional() }).strict(),
+  z.object({ status: z.literal("s2_profile_completed"), phase: z.literal("s2_profile_completed"), ref: capture, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("cancel_pending"), phase, ref: capture, blockers, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("cancelled"), lastPhase: phase, terminalJournal: safeArtifact,
     openedFenceEpoch: counter.positive(), restartRequired: z.literal(true), observedAnchor: observedAnchor.optional() }).strict(),
