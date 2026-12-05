@@ -14,7 +14,8 @@ export interface ProfileCommitJournalInput {
   readonly s4PlanDigest: Digest;
   readonly requestId: string;
   readonly requestDigest: Digest;
-  readonly predecessor: { record: { ref: string; sha256: Digest; bytes: string }; sequence: number };
+  readonly predecessor: { record: { artifactId: string; digest: Digest }; sequence: number };
+  readonly previousArtifact: { ref: string; sha256: Digest; bytes: string };
   readonly ownerGeneration: number;
   readonly fenceEpoch: number;
   readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: Digest };
@@ -38,7 +39,8 @@ export function buildProfileCommitJournal(input: ProfileCommitJournalInput) {
     || !input.takeoverPlan || !digest(input.takeoverPlan.digest) || !input.takeoverPlan.planId
     || !input.physicalSource || !digest(input.physicalSource.digest) || !input.physicalSource.artifactId
     || !input.migrationId || !digest(input.s4PlanDigest) || !digest(input.requestDigest)
-    || !input.predecessor || !digest(input.predecessor.record.sha256) || !input.predecessor.record.ref
+    || !input.predecessor || !digest(input.predecessor.record.digest) || !input.predecessor.record.artifactId
+    || !input.previousArtifact || !digest(input.previousArtifact.sha256) || !input.previousArtifact.ref
     || !positive(input.predecessor.sequence) || !positive(input.ownerGeneration) || !positive(input.fenceEpoch)
     || !input.source || !digest(input.source.identityDigest) || !input.plan || !digest(input.plan.sha256)
     || !input.activationReceipt || !digest(input.activationReceipt.sha256)
@@ -58,7 +60,7 @@ export function buildProfileCommitJournal(input: ProfileCommitJournalInput) {
   });
   return Object.freeze({ formatVersion: 4 as const, kind: "journal" as const,
     migrationId: input.migrationId, sequence: input.predecessor.sequence + 1,
-    previous: Object.freeze({ ...input.predecessor.record }), source: Object.freeze({ ...input.source }),
+    previous: Object.freeze({ ...input.previousArtifact }), source: Object.freeze({ ...input.source }),
     plan: Object.freeze({ ...input.plan }), requestId: input.requestId, requestDigest: input.requestDigest,
     fenceEpoch: input.fenceEpoch, ownerGeneration: input.ownerGeneration,
     event: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,

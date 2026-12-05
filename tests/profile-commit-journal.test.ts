@@ -8,7 +8,8 @@ const base = {
   activation: { activationId: "activation", digest: hash(1) },
   takeoverPlan: { planId: "plan", digest: hash(2) },
   physicalSource: evidence("physical", 3), migrationId: "migration", s4PlanDigest: hash(4),
-  requestDigest: hash(5), predecessor: { record: { ref: `journals/m/6-${hash(6)}.json`, sha256: hash(6), bytes: "123" }, sequence: 7 },
+  requestDigest: hash(5), predecessor: { record: { artifactId: "journal", digest: hash(6) }, sequence: 7 },
+  previousArtifact: { ref: `journals/m/7-${hash(6)}.json`, sha256: hash(6), bytes: "123" },
   ownerGeneration: 1, fenceEpoch: 2, requestId: "request",
   source: { kind: "sqlite" as const, databaseInstanceId: "d".repeat(32), identityDigest: hash(7) },
   plan: { ref: `plans/${hash(4)}.json`, sha256: hash(4), bytes: "123" },
@@ -29,6 +30,6 @@ test("PCJ-01: 提交 journal 只接受已登记引用与规范状态", () => {
 
 test("PCJ-02: 缺引用、坏摘要或非正数计数一律拒绝", () => {
   assert.throws(() => buildProfileCommitJournal({ ...base, activation: { activationId: "a", digest: "bad" } }));
-  assert.throws(() => buildProfileCommitJournal({ ...base, predecessor: { record: { ref: `journals/m/1-${hash(1)}.json`, sha256: hash(1), bytes: "123" }, sequence: 0 } }));
+  assert.throws(() => buildProfileCommitJournal({ ...base, predecessor: { record: { artifactId: "journal", digest: hash(1) }, sequence: 0 } }));
   assert.throws(() => buildProfileCommitJournal({ ...base, exactAllowedDelta: undefined as never }));
 });

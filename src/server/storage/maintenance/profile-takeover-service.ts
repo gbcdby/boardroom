@@ -57,7 +57,8 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         await lock.assertHeld();
         const state = (await lock.observe()).state;
         if (state.admission !== "sealed") throw new MaintenanceFailure("source_changed");
-        const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { ref: string; sha256: string; bytes: string }; sequence: number };
+        const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
+          previousArtifact: { ref: string; sha256: string; bytes: string };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
           exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
         const receiptBody = { ...input.receiptBody,
@@ -71,7 +72,8 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           takeoverPlan: { planId: input.planId, digest: request.takeoverPlanDigest },
           physicalSource: input.physicalSourceRef, migrationId: plan.migrationId,
           s4PlanDigest: planArtifact.s4PlanDigest, requestId: request.requestId, requestDigest: planArtifact.requestDigest,
-          predecessor: planArtifact.predecessor, ownerGeneration: state.ownerGeneration,
+          predecessor: planArtifact.predecessor, previousArtifact: planArtifact.previousArtifact,
+          ownerGeneration: state.ownerGeneration,
           fenceEpoch: state.fenceEpoch, guardTransition: planArtifact.guardTransition,
           source: observed.source, plan: request.plan.immutablePlan,
           activationReceipt: receiptArtifact,
@@ -93,7 +95,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
               journal: await store.resolveArtifactRef(String(currentControl.journal_record_ref), String(currentControl.journal_digest)),
               journalSequence: Number(currentControl.journal_sequence), ownerGeneration: state.ownerGeneration } };
         }
-        if (planArtifact.predecessor.record.sha256 !== request.expectedJournalDigest
+        if (planArtifact.predecessor.record.digest !== request.expectedJournalDigest
           || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
         if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
           throw new MaintenanceFailure("source_changed");
