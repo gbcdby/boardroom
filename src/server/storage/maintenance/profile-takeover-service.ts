@@ -1,0 +1,90 @@
+import { ArtifactStore } from "./objects.ts";
+import { readM2RewriteFootprint } from "../../identity/m2-rewrite-footprint.ts";
+import { buildM2ControlSchemaSql } from "../../identity/m2-control-schema-sql.ts";
+import { applyM2ControlSchemaSql } from "../../identity/m2-control-schema-apply.ts";
+import { buildCommitAInputFromTakeoverPlan } from "../../identity/takeover-plan-artifact.ts";
+import { buildProfileCommitJournal } from "../../identity/profile-commit-journal.ts";
+import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-writer-contract.ts";
+import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
+import { commitProfileTakeoverInTx } from "./profile-takeover-commit.ts";
+import { loadPersistedPlan } from "./plan.ts";
+import { createControllerOwner, awaitControllerAdmission } from "./controller-owner.ts";
+import { MaintenanceFailure } from "./error.ts";
+import type { CommitProfileTakeoverCommand } from "./controller-command.ts";
+import type { MaintenanceResult, MaintenanceServiceOptions } from "./types.ts";
+
+function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
+
+/**
+ * 提交 A 的受信入口：先耐久发布 J_A，再在同一 control 事务完成 DDL、协议激活与提交 A。
+ * 只支持 SQLite；PostgreSQL 的完整双库证据链尚未落地，直接 fail-closed。
+ */
+export async function commitProfileTakeover(options: MaintenanceServiceOptions,
+  command: CommitProfileTakeoverCommand): Promise<MaintenanceResult> {
+  const request = command.request;
+  if (request.expectedPhase !== "snapshot_ready") reject("commit-profile-takeover-phase");
+  const plan = await loadPersistedPlan(request.plan, request.expectedSource);
+  const owner = await createControllerOwner(options, plan);
+  const { adapter } = owner;
+  try {
+    await awaitControllerAdmission(owner);
+    if (adapter.dialect !== "sqlite") reject("commit-profile-takeover-dialect");
+    const store = await ArtifactStore.open(request.plan.controlRoot, request.expectedSource);
+    const digest = request.takeoverPlanDigest;
+    const planBody = await store.readJson({ ref: `snapshots/${digest}/m2-takeover-plan.json`, sha256: digest, bytes: "0" }, "m2-takeover-plan");
+    const input = buildCommitAInputFromTakeoverPlan(planBody);
+    const observed = await adapter.observe();
+    if (observed.state.admission !== "sealed" || observed.state.journalDigest !== request.expectedJournalDigest)
+      reject("commit-profile-takeover-window");
+    const mutex = await adapter.acquireMutex(store.identity, observed.state);
+    try {
+      return await adapter.withSourceLock("control", async lock => {
+        await lock.assertHeld();
+        const state = (await lock.observe()).state;
+        if (state.journalDigest !== request.expectedJournalDigest || state.admission !== "sealed")
+          throw new MaintenanceFailure("source_changed");
+        const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
+          guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
+          exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
+        const ja = await store.putJson("journal", buildProfileCommitJournal({
+          activation: { activationId: input.activationId, digest: input.payloadDigest },
+          takeoverPlan: { planId: input.planId, digest: request.takeoverPlanDigest },
+          physicalSource: input.physicalSourceRef, migrationId: plan.migrationId,
+          s4PlanDigest: planArtifact.s4PlanDigest, requestDigest: planArtifact.requestDigest,
+          predecessor: planArtifact.predecessor, ownerGeneration: String(state.ownerGeneration),
+          fenceEpoch: String(state.fenceEpoch), guardTransition: planArtifact.guardTransition,
+          exactAllowedDelta: planArtifact.exactAllowedDelta, plannedTargetManifest: planArtifact.plannedTargetManifest,
+        }));
+        await store.confirmDurable(ja);
+        if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
+          throw new MaintenanceFailure("source_changed");
+        return lock.withTrustedTransaction(async tx => {
+          const footprint = await readM2RewriteFootprint(tx, "sqlite");
+          const ddlPlan = buildM2ControlSchemaSql(footprint);
+          await applyM2ControlSchemaSql(tx, ddlPlan, footprint.digest);
+          const tables = (await tx.query<{ name: string }>(
+            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
+            .map(item => item.name).filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
+          const triggers = await tx.query<{ name: string; sql: string }>(
+            "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'");
+          const guardAfter = sqliteGuardManifestFromRows(tables, triggers, 2);
+          const controlBefore = (await tx.query<Record<string, string | number | null>>("SELECT * FROM storage_maintenance"))[0]!;
+          const clientsBefore = (await lock.observeSourceClients()).rows;
+          const coordinator = clientsBefore.find(row => row.client_id[0] === "text"
+            && row.entrypoint[0] === "text"
+            && Buffer.from(row.entrypoint[1], "hex").toString("utf8") === "maintenance-controller");
+          if (!coordinator) throw new MaintenanceFailure("source_changed");
+          await commitProfileTakeoverInTx(tx, "sqlite", { controlBefore, clientsBefore,
+            activation: { guardManifestDigest: guardAfter, journalRecordRef: ja.ref, journalDigest: ja.sha256,
+              journalSequence: String(state.journalSequence + 1),
+              coordinator: { clientIdHex: coordinator.client_id[1], writerFormatDigest: M2_PROFILE_WRITER_CONTRACT.profileFormatPair.writerFormatDigest } },
+            commitA: input }, () => new Date().toISOString());
+          return { status: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
+            ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
+              fenceEpoch: state.fenceEpoch, journal: ja, journalSequence: state.journalSequence + 1,
+              ownerGeneration: state.ownerGeneration } };
+        });
+      });
+    } finally { await mutex.release(); }
+  } finally { await adapter.close(); }
+}

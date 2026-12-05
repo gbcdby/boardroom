@@ -2,6 +2,7 @@ import path from "node:path";
 import { canonicalJson } from "./canonical.ts";
 import { advanceControllerCancellation } from "./cancel.ts";
 import { parseControllerCommand } from "./controller-command.ts";
+import { commitProfileTakeover } from "./profile-takeover-service.ts";
 import type { ControllerServiceCommand } from "./controller-command.ts";
 import { awaitControllerAdmission, createControllerOwner, finishControllerCommandOwner, recordControllerFailure, rememberControllerStore } from "./controller-owner.ts";
 import { assertControllerCommandWindow, assertControllerLockCompleted, beginControllerCommand, commitControllerStep } from "./controller-write.ts";
@@ -74,8 +75,7 @@ export async function runMaintenanceServiceCommand(options: MaintenanceServiceOp
   value: ControllerServiceCommand): Promise<MaintenanceResult> {
   const command = parseControllerCommand(value);
   if (command.operation === "inspect-migration") return inspectMaintenance(options, command);
-  // 提交 A 的完整受信入口尚未接线；绝不退化成普通迁移命令或接受部分写入。
-  if (command.operation === "commit-profile-takeover") throw new MaintenanceFailure("request_conflict", "commit-profile-takeover-unavailable");
+  if (command.operation === "commit-profile-takeover") return commitProfileTakeover(options, command);
   const request = command.request, plan = await loadPersistedPlan(request.plan, request.expectedSource);
   const owner = await createControllerOwner(options, plan), { adapter, descriptor } = owner, failures: unknown[] = [];
   let mutex: OperationMutex | undefined, sourceLock: SourceLock | undefined, scope: ControllerCommandScope | undefined;
