@@ -60,12 +60,6 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
         throw new MaintenanceFailure("source_changed");
       const terminal = { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) },
         sequence: Number(current.journal_sequence) };
-      const binding = buildProfileCompletionBinding({
-        activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
-        migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest,
-        sourceIdentityDigest: request.expectedSource.identityDigest,
-        epochBefore: state.fenceEpoch, epochAfter: state.fenceEpoch + 1, terminal,
-      });
       const record = buildProfileCompletionJournal({
         activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
         migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest,
@@ -85,6 +79,13 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
       });
       const journalB = await store.putJson("journal", record.journal);
       await store.confirmDurable(journalB);
+      const binding = buildProfileCompletionBinding({
+        activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
+        migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest,
+        sourceIdentityDigest: request.expectedSource.identityDigest,
+        epochBefore: state.fenceEpoch, epochAfter: state.fenceEpoch + 1,
+        terminal: { record: { artifactId: journalB.ref, digest: journalB.sha256 }, sequence: record.journal.sequence },
+      });
         const controlBefore = (await tx.query<Record<string, string | number | null>>("SELECT * FROM storage_maintenance"))[0]!;
         const clientsBefore = (await lock.observeSourceClients()).rows;
         await commitProfileCompletionInTx(tx, "sqlite", { expectedControl: controlBefore,
