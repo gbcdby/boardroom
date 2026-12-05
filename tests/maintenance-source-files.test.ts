@@ -815,6 +815,8 @@ linuxTest("#152 S rechecks the actual lock after private record cleanup before r
   const f = await enterFixture("sqlite");
   try {
     const adapter = await f.createAdapter();
+    const store = await ArtifactStore.open(f.reference.controlRoot, f.plan.source);
+    const mutex = await adapter.acquireMutex(store.identity, (await adapter.observe()).state);
     try {
       let observed = false;
       await adapter.withSourceLock("control", async lock => {
@@ -823,6 +825,6 @@ linuxTest("#152 S rechecks the actual lock after private record cleanup before r
           error instanceof MaintenanceFailure && error.code === "maintenance_lost");
       });
       assert.equal(observed, true);
-    } finally { await adapter.close(); }
+    } finally { await mutex.release(); await adapter.close(); }
   } finally { await f.close(); }
 });
