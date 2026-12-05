@@ -1,0 +1,40 @@
+import { z } from "zod";
+import { digestJson } from "../storage/maintenance/canonical.ts";
+import type { CommitAInput } from "./config-takeover-commit.ts";
+
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const evidenceRef = z.object({ artifactId: z.string().min(1), digest: hash }).strict();
+const content = z.record(z.string(), z.unknown());
+
+/** 受信维护入口唯一接受的提交 A 计划体；正文只能来自 ArtifactStore 中已登记的 artifact。 */
+export const takeoverPlanSchema = z.object({
+  contract: z.literal("m2-takeover-plan/r1"),
+  activationId: z.string().min(1), requestId: z.string().min(1), planId: z.string().min(1), planDigest: hash,
+  physicalSourceRef: evidenceRef, snapshotReceiptRef: evidenceRef,
+  captureRef: z.object({ captureId: z.string().min(1), sourceDigest: hash, artifactDigest: hash, captureJson: z.string() }).strict(),
+  receiptBody: content, payloadDigest: hash,
+  profiles: z.array(z.object({ agentId: z.string().min(1), legacyRuntimeId: z.string().min(1), content }).strict()),
+  bindings: z.array(z.object({ bindingId: z.string().min(1), agentId: z.string().min(1), projectId: z.string().min(1),
+    groupId: z.string().min(1), memberId: z.string().min(1), originalLegacyBindingId: z.string().min(1), content }).strict()),
+}).strict();
+
+export type TakeoverPlanArtifact = z.infer<typeof takeoverPlanSchema>;
+
+/**
+ * 把已登记的 takeover plan 投影成提交 A 输入；payloadDigest 必须等于 body 的 canonical digest，
+ * 不接受调用方自带的表决、成功标志或 ref 覆盖。
+ */
+export function buildCommitAInputFromTakeoverPlan(value: unknown): CommitAInput {
+  const parsed = takeoverPlanSchema.safeParse(value);
+  if (!parsed.success) throw new Error("invalid_takeover_plan");
+  const plan = parsed.data;
+  if (Object.hasOwn(plan.receiptBody, "ref")) throw new Error("takeover_plan_ref_override");
+  const body = { ...plan.receiptBody, planRef: { planId: plan.planId, digest: plan.planDigest } };
+  if (digestJson(body) !== plan.payloadDigest) throw new Error("takeover_plan_payload_digest_mismatch");
+  return {
+    activationId: plan.activationId, requestId: plan.requestId, planId: plan.planId, planDigest: plan.planDigest,
+    physicalSourceRef: plan.physicalSourceRef, snapshotReceiptRef: plan.snapshotReceiptRef, capture: plan.captureRef,
+    receiptBody: plan.receiptBody, payloadDigest: plan.payloadDigest,
+    profiles: plan.profiles, bindings: plan.bindings,
+  };
+}

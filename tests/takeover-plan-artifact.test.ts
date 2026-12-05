@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { canonicalJson, digestJson } from "../src/server/storage/maintenance/canonical.ts";
+import { buildCommitAInputFromTakeoverPlan } from "../src/server/identity/takeover-plan-artifact.ts";
+
+const hash = "a".repeat(64);
+const body = { requestId: "request", committedAuthority: "profile" };
+const base = {
+  contract: "m2-takeover-plan/r1", activationId: "activation", requestId: "request", planId: "plan", planDigest: hash,
+  physicalSourceRef: { artifactId: "physical", digest: hash }, snapshotReceiptRef: { artifactId: "snapshot", digest: hash },
+  captureRef: { captureId: "capture", sourceDigest: hash, artifactDigest: hash, captureJson: "{}" },
+  receiptBody: body,
+  payloadDigest: digestJson({ ...body, planRef: { planId: "plan", digest: hash } }),
+  profiles: [{ agentId: "agent", legacyRuntimeId: "runtime", content: {} }],
+  bindings: [],
+};
+
+test("TP-01: 已登记 takeover plan 可投影为提交 A 输入", () => {
+  const input = buildCommitAInputFromTakeoverPlan(base);
+  assert.equal(input.activationId, "activation");
+  assert.deepEqual(input.receiptBody, body);
+  assert.equal(canonicalJson(base), canonicalJson(base));
+});
+
+test("TP-02: 错 payload 摘要、自带 ref 与额外字段均拒绝", () => {
+  assert.throws(() => buildCommitAInputFromTakeoverPlan({ ...base, payloadDigest: "0".repeat(64) }), /digest_mismatch/);
+  assert.throws(() => buildCommitAInputFromTakeoverPlan({ ...base, receiptBody: { ...body, ref: {} } }), /ref_override/);
+  assert.throws(() => buildCommitAInputFromTakeoverPlan({ ...base, success: true }), /invalid_takeover_plan/);
+  assert.throws(() => buildCommitAInputFromTakeoverPlan({ ...base, profiles: [{ agentId: "a" }] }), /invalid_takeover_plan/);
+});
