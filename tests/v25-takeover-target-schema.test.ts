@@ -32,7 +32,9 @@ function authoritativeDdl(table: string): string {
     if (c.primaryKeyOrdinal === 0 && !c.nullable) d += " NOT NULL";
     return d;
   });
-  const pk = key.primaryKey.length ? [`PRIMARY KEY (${key.primaryKey.map(q).join(",")})`] : [];
+  const pkColumns = columns.filter(c => c.primaryKeyOrdinal > 0)
+    .slice().sort((a, b) => a.primaryKeyOrdinal - b.primaryKeyOrdinal).map(c => c.name);
+  const pk = pkColumns.length ? [`PRIMARY KEY (${pkColumns.map(q).join(",")})`] : [];
   const uqs = key.uniqueKeys.filter(u => !u.partial && !u.deferrable).map(u => `UNIQUE (${u.columns.map(q).join(",")})`);
   const fks = key.foreignKeys.map(f => `FOREIGN KEY (${f.columns.map(q).join(",")}) REFERENCES ${q(f.targetTable)} (${f.targetColumns.map(q).join(",")})`);
   return `CREATE TABLE ${q(table)} (\n  ${[...defs, ...pk, ...uqs, ...fks].join(",\n  ")}\n)`;
@@ -71,4 +73,38 @@ test("V25TS-03: 非冻结表与非 BINARY collation 拒绝", () => {
   assert.throws(() => verifySqliteTargetSchema(input("no_such_table", "CREATE TABLE no_such_table (id INTEGER)")), /no_frozen_key_contract/);
   const ddl = authoritativeDdl("agent_profiles").replace('"agent_id" TEXT COLLATE BINARY', '"agent_id" TEXT COLLATE NOCASE');
   assert.throws(() => verifySqliteTargetSchema(input("agent_profiles", ddl)), /non_binary_collation/);
+});
+
+test("V25TS-04: collation 绕过（无空格/注释/其他引号）一律拒绝", () => {
+  const ddl = authoritativeDdl("agent_profiles");
+  const variants = [
+    ddl.replace('COLLATE BINARY', 'COLLATE"NOCASE"'),
+    ddl.replace('COLLATE BINARY', 'COLLATE/*x*/NOCASE'),
+    ddl.replace('COLLATE BINARY', 'COLLATE\nRTRIM'),
+  ];
+  for (const variant of variants) {
+    assert.throws(() => verifySqliteTargetSchema(input("agent_profiles", variant)), /non_binary_collation/);
+  }
+});
+
+test("V25TS-05: PK 数据冲突/带独立索引契约的表被明确拒绝而非静默误判", () => {
+  // agent_runtime_bindings 带 partial index 契约，单表 CREATE TABLE 无法表达，必须显式拒绝。
+  const withIndex = ["agent_runtime_bindings"];
+  for (const table of withIndex) {
+    assert.throws(() => verifySqliteTargetSchema(input(table, authoritativeDdl(table))), /unsupported_index_contract/);
+  }
+  // agent_runner_states / agent_runtime_members 的 key.primaryKey 为空，但列契约声明了 PK；
+  // 二者不冲突（空即未覆盖），应按冻结列契约 PK 正常通过验证。
+  for (const table of ["agent_runner_states", "agent_runtime_members"]) {
+    const built = verifySqliteTargetSchema(input(table, authoritativeDdl(table)));
+    assert.equal(built.envelope.payload.table, table);
+  }
+});
+
+test("V25TS-06: 含独立/部分索引契约的表拒绝，UNIQUE 列序敏感", () => {
+  assert.throws(() => verifySqliteTargetSchema(input("agent_runtime_bindings", authoritativeDdl("agent_runtime_bindings"))), /unsupported_index_contract/);
+  const ddl = authoritativeDdl("agent_profile_versions");
+  const swapped = ddl.replace('UNIQUE ("agent_id","revision","content_digest")', 'UNIQUE ("content_digest","revision","agent_id")');
+  assert.notEqual(swapped, ddl);
+  assert.throws(() => verifySqliteTargetSchema(input("agent_profile_versions", swapped)), /unique_keys/);
 });

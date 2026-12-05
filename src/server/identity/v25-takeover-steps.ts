@@ -1,23 +1,55 @@
+import { digestJson } from "../storage/maintenance/canonical.ts";
 import type { ArtifactRef, V25TakeoverOperation } from "./v25-takeover-migration.ts";
+
+/** 验证器输出的 target schema artifact（verifySqliteTargetSchema 的返回值形状）。 */
+export type TargetSchemaVerification = {
+  readonly digest: string;
+  readonly envelope: {
+    readonly payload: { readonly table: string; readonly createSqlSha256: string };
+  };
+};
+
+/** 已验证 schema 的登记项：artifact store 的 ref 与验证器 digest 绑定，步骤只能引用它。 */
+export type VerifiedTargetSchemaRef = {
+  readonly table: string;
+  readonly ref: ArtifactRef;
+  readonly artifactDigest: string;
+  readonly createSqlSha256: string;
+};
+
+/** 把发布后的 artifact ref 与其验证证据绑定；ref 必须指向同一份已验证 payload。 */
+export function verifiedTargetSchemaRef(input: {
+  readonly table: string;
+  readonly ref: ArtifactRef;
+  readonly verified: TargetSchemaVerification;
+}): VerifiedTargetSchemaRef {
+  const payload = input.verified.envelope.payload;
+  if (payload.table !== input.table) throw new Error("verified_schema_table_mismatch");
+  if (input.ref.sha256 !== digestJson(payload)) throw new Error("verified_schema_ref_mismatch");
+  if (!/^[a-f0-9]{64}$/.test(input.verified.digest)) throw new Error("invalid_verified_schema_digest");
+  if (!/^[a-f0-9]{64}$/.test(payload.createSqlSha256)) throw new Error("invalid_create_sql_digest");
+  return Object.freeze({ table: input.table, ref: input.ref,
+    artifactDigest: input.verified.digest, createSqlSha256: payload.createSqlSha256 });
+}
 
 export type V25TakeoverStep =
   | { readonly kind: "archive-column"; readonly table: string; readonly name: string; readonly declaredType: string; readonly archive: ArtifactRef }
   | { readonly kind: "archive-table"; readonly table: string; readonly archive: ArtifactRef }
-  | { readonly kind: "rebuild-table"; readonly table: string; readonly targetSchema: ArtifactRef; readonly preservedColumns: readonly string[] }
+  | { readonly kind: "rebuild-table"; readonly table: string; readonly targetSchema: VerifiedTargetSchemaRef; readonly preservedColumns: readonly string[] }
   | { readonly kind: "add-column"; readonly table: string; readonly name: string; readonly declaredType: string }
-  | { readonly kind: "create-table"; readonly table: string; readonly schemaRef: ArtifactRef }
+  | { readonly kind: "create-table"; readonly table: string; readonly schemaRef: VerifiedTargetSchemaRef }
   | { readonly kind: "verify-catalog"; readonly beforeCatalogDigest: string; readonly afterCatalogDigest: string };
 
 /**
  * 纯步骤编排：归档先于任何表重建；有额外列的表必须按冻结 schema 重建，
- * 不能只靠 ALTER；缺失表用已登记的 schema artifact 创建；最后才回读 catalog。
+ * 不能只靠 ALTER；重建与建表只能引用已通过冻结契约回读验证的 target schema artifact。
  * 不生成 SQL，不执行 DDL。
  */
 export function buildV25TakeoverSteps(plan: {
   readonly operations: readonly V25TakeoverOperation[];
   readonly beforeCatalogDigest: string;
   readonly afterCatalogDigest: string;
-}, targetSchemas: ReadonlyMap<string, ArtifactRef>): readonly V25TakeoverStep[] {
+}, targetSchemas: ReadonlyMap<string, VerifiedTargetSchemaRef>): readonly V25TakeoverStep[] {
   const archives: V25TakeoverStep[] = [];
   const addColumns: Extract<V25TakeoverStep, { readonly kind: "add-column" }>[] = [];
   const createTables: V25TakeoverStep[] = [];
@@ -34,15 +66,18 @@ export function buildV25TakeoverSteps(plan: {
     } else if (operation.kind === "add-column") {
       addColumns.push({ kind: "add-column", table: operation.table, name: operation.name, declaredType: operation.declaredType });
     } else if (operation.kind === "create-table") {
-      createTables.push({ kind: "create-table", table: operation.table, schemaRef: operation.schemaRef });
+      const verified = targetSchemas.get(operation.table);
+      if (!verified) throw new Error("missing_create_target_schema");
+      if (digestJson(operation.schemaRef) !== digestJson(verified.ref)) throw new Error("unverified_create_schema_ref");
+      createTables.push({ kind: "create-table", table: operation.table, schemaRef: verified });
     }
   }
   const rebuilds: V25TakeoverStep[] = [];
   for (const [table, columns] of preserved) {
-    const targetSchema = targetSchemas.get(table);
-    if (!targetSchema) throw new Error("missing_rebuild_target_schema");
+    const verified = targetSchemas.get(table);
+    if (!verified) throw new Error("missing_rebuild_target_schema");
     rebuilt.add(table);
-    rebuilds.push({ kind: "rebuild-table", table, targetSchema, preservedColumns: columns.slice().sort() });
+    rebuilds.push({ kind: "rebuild-table", table, targetSchema: verified, preservedColumns: columns.slice().sort() });
   }
   const ordered: V25TakeoverStep[] = [
     ...archives,

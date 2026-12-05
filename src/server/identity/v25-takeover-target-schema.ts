@@ -38,6 +38,13 @@ const keyEntries = new Map<string, KeyEntry>((durableCatalog.keys as KeyEntry[])
 
 function quote(name: string): string { return `"${name.replaceAll('"', '""')}"`; }
 
+/** 去掉 SQL 注释与字符串字面量，避免 COLLATE 检测被 `COLLATE"NOCASE"` 之类绕过。 */
+function stripSqlLiterals(sql: string): string {
+  return sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""')
+    .replace(/`(?:[^`]|``)*`/g, "``").replace(/\[[^\]]*\]/g, "[]");
+}
+
 function mismatch(detail: string): never { throw new Error(`target_schema_mismatch:${detail}`); }
 
 type ObservedColumn = {
@@ -77,8 +84,9 @@ function readObserved(db: Database.Database, table: string) {
   });
 }
 
+/** 保留列序比较：UNIQUE/索引的列顺序属于冻结契约的一部分，不能归一化掉。 */
 function signature(items: readonly (readonly string[])[]): string {
-  return JSON.stringify(items.map(item => [...item].slice().sort()).sort());
+  return JSON.stringify(items.map(item => [...item]).sort());
 }
 
 /**
@@ -89,7 +97,8 @@ export function verifySqliteTargetSchema(input: V25TargetSchemaInput) {
   const parsed = targetSchemaInputSchema.safeParse(input);
   if (!parsed.success) throw new Error("invalid_v25_target_schema_input");
   const value = parsed.data;
-  if (/\bCOLLATE\s+(?!BINARY\b)/i.test(value.createSql)) mismatch("non_binary_collation");
+  const checkSql = stripSqlLiterals(value.createSql);
+  if (/\bCOLLATE\b(?![ \t\r\n]+BINARY\b)/i.test(checkSql)) mismatch("non_binary_collation");
   const sql = value.createSql.trim();
   if (!/^CREATE\s+TABLE\b/i.test(sql) || /;/.test(sql.slice(0, -1))) mismatch("not_single_create_table");
 
@@ -101,6 +110,8 @@ export function verifySqliteTargetSchema(input: V25TargetSchemaInput) {
 
     const key = keyEntries.get(value.table);
     if (!key) mismatch("no_frozen_key_contract");
+    // 部分/独立索引不在单表 CREATE TABLE 的表达范围内；存在时必须拒绝，避免静默丢失冻结约束。
+    if (key.indexes.length) mismatch("unsupported_index_contract");
     const frozen = buildP1SqliteColumnContract(value.table).value;
     const observed = readObserved(db, value.table);
 
@@ -116,12 +127,16 @@ export function verifySqliteTargetSchema(input: V25TargetSchemaInput) {
       if (observedNotNull !== !want.nullable) mismatch(`column_nullable:${want.name}`);
     }
 
+    // 列契约来自冻结 TABLE-UNIVERSE，是 PK 的权威来源；key catalog 的 primaryKey 仅作交叉核对。
+    // 三张表（agent_runtime_bindings / agent_runner_states / agent_runtime_members）key.primaryKey 为空，
+    // 不能据此否定冻结列契约的 PK；但若 key 显式声明了不同 PK，则两份冻结数据冲突，必须拒绝。
     const pkFromCatalog = frozen.columns.filter(column => column.primaryKeyOrdinal > 0)
       .slice().sort((a, b) => a.primaryKeyOrdinal - b.primaryKeyOrdinal).map(column => column.name);
     const pkObserved = observed.columns.filter(column => column.pk > 0)
       .slice().sort((a, b) => a.pk - b.pk).map(column => column.name);
-    if (JSON.stringify(pkObserved) !== JSON.stringify(pkFromCatalog)
-      || JSON.stringify(key.primaryKey) !== JSON.stringify(pkFromCatalog)) mismatch("primary_key");
+    if (JSON.stringify(pkObserved) !== JSON.stringify(pkFromCatalog)) mismatch("primary_key");
+    if (key.primaryKey.length && JSON.stringify(key.primaryKey) !== JSON.stringify(pkFromCatalog))
+      mismatch("primary_key_contract_conflict");
 
     const uniqueCatalog = key.uniqueKeys.filter(item => !item.partial && !item.deferrable).map(item => item.columns as readonly string[]);
     const uniqueObserved = observed.indexes.filter(index => index.origin === "u" && index.unique === 1 && index.partial === 0).map(index => index.columns);
