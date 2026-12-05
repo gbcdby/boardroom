@@ -48,8 +48,9 @@ export async function nativeControllerWitness() {
  * native runtime authority. Fs incarnation fields retain #152's explicit fixture
  * status and do not qualify a provider. Every DB/path/process is owned and cleaned. */
 export async function verificationV3Fixture(kind: "sqlite" | "postgres" = "sqlite",
-  options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be" } = {}) {
-  const f = await enterFixture(kind, options);
+  options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; controlFormat?: "v1" | "v2" } = {}) {
+  const { controlFormat, ...baseOptions } = options;
+  const f = await enterFixture(kind, { ...baseOptions, ...(controlFormat ? { controlFormat } : {}) });
   let adapter: MaintenanceAdapter | undefined, mutex: OperationMutex | undefined, admin: Client | undefined;
   let targetName: string | undefined, targetUrl: string | undefined;
   const witnesses: Awaited<ReturnType<typeof nativeControllerWitness>>[] = [];

@@ -155,3 +155,65 @@ test("SC-A06/A08: journal v2 requires the complete roster and fifth frozen field
   assert.throws(() => parseJournal({ ...legacy, sourceClients: null }), invalid);
   assert.throws(() => parseJournal({ ...legacy, frozen: captured.frozen }), invalid);
 });
+
+// ---- v1/v2 physical format recognition (slice 1) ----
+
+const decodeRow = (row: Record<string, readonly [string, string] | readonly ["null"]>): Record<string, string | null> =>
+  Object.fromEntries(Object.entries(row).map(([key, cell]) => [key,
+    cell[0] === "text" ? cell[1] : cell[0] === "integer" ? cell[1] : null]));
+
+test("SC-L01: catalog selects exactly one of the two client profiles", async () => {
+  const { sourceClientColumns, sourceClientColumnsV2, sourceClientFormatForColumns } =
+    await import("../src/server/storage/maintenance/source-clients-read.ts");
+  const named = (names: readonly string[]) => names.map(name => ({ name }));
+  const v1Names = sourceClientColumns.map(item => item.name);
+  assert.equal(sourceClientFormatForColumns(sourceClientColumns), "v1");
+  assert.equal(sourceClientFormatForColumns(sourceClientColumnsV2), "v2");
+  assert.equal(sourceClientFormatForColumns(named([...v1Names, "unexpected"])), null);
+  assert.equal(sourceClientFormatForColumns(named(v1Names.slice(0, -1))), null);
+  assert.equal(sourceClientFormatForColumns(named([...v1Names, "writer_format_digest", "extra"])), null);
+});
+
+test("SC-L02: stable v1 and v2 rows round-trip and self-compare", async t => {
+  const { sameSourceClientRow, sourceClientRowFormat } =
+    await import("../src/server/storage/maintenance/source-client-equality.ts");
+  const v1Typed = original().rows[0]! as unknown as Record<string, readonly [string, string] | readonly ["null"]>;
+  const v1 = decodeRow(v1Typed);
+  assert.equal(sourceClientRowFormat(v1), "v1");
+  assert.equal(sameSourceClientRow(v1, v1), true);
+  assert.equal(sourceClientsDigest(buildSourceClientsRoster(original())), fixtures.rawByteVectors[0]!.sha256);
+
+  await t.test("v2 slot with protocol 1 and null digest", () => {
+    const typed = { ...v1Typed, writer_format_digest: ["null"] as const };
+    const roster = buildSourceClientsRoster({ ...original(), rows: [typed] });
+    assert.equal(parseSourceClientsRoster(roster).rows.length, 1);
+    const decoded = decodeRow(typed);
+    assert.equal(sourceClientRowFormat(decoded), "v2");
+    assert.equal(sameSourceClientRow(decoded, decoded), true);
+    assert.equal(sameSourceClientRow(v1, decoded), false);
+    assert.equal(sameSourceClientRow(decoded, v1), false);
+  });
+
+  await t.test("v2 with protocol 2 and registered writer digest", () => {
+    const digest = "a".repeat(64);
+    const typed = { ...v1Typed, protocol_version: ["integer", "2"] as const,
+      writer_format_digest: ["text", Buffer.from(digest, "hex").toString("hex")] as const };
+    const roster = buildSourceClientsRoster({ ...original(), rows: [typed] });
+    assert.deepEqual((parseSourceClientsRoster(roster).rows[0]! as unknown as Record<string, unknown>).writer_format_digest, ["text", digest]);
+    const decoded = decodeRow(typed);
+    assert.equal(sourceClientRowFormat(decoded), "v2");
+    assert.equal(sameSourceClientRow(decoded, decoded), true);
+  });
+});
+
+test("SC-L03: mixed formats and malformed v2 digests are rejected", () => {
+  const v1Typed = original().rows[0]! as unknown as Record<string, readonly [string, string] | readonly ["null"]>;
+  const v2Typed = { ...v1Typed, writer_format_digest: ["null"] as const };
+  rejects({ ...original(), rows: [v1Typed, { ...v2Typed, client_id: v1Typed.client_id }] });
+  rejects({ ...original(), rows: [{ ...v1Typed, writer_format_digest: ["text", "abc"] }] });
+  rejects({ ...original(), rows: [{ ...v2Typed, writer_format_digest: ["integer", "1"] }] });
+  rejects({ ...original(), rows: [v2Typed, { ...v2Typed, protocol_version: ["integer", "1"] }] });
+  const digest = ["text", "a".repeat(64)] as const;
+  rejects({ ...original(), rows: [{ ...v1Typed, writer_format_digest: digest }] });
+  rejects({ ...original(), rows: [{ ...v2Typed, protocol_version: ["integer", "2"] }] });
+});

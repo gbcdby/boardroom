@@ -1,15 +1,16 @@
 import { canonicalJson } from "./canonical.ts";
 import { registeredProcess } from "./control-candidate/schema.ts";
 import { supportedEncoding } from "./control-candidate/rows.ts";
-import { sameSourceClientCell, sameSourceClientRow } from "./source-client-equality.ts";
-import { sourceClientColumns } from "./source-clients-read.ts";
+import { sameSourceClientCell, sameSourceClientRow, sourceClientRowFormat } from "./source-client-equality.ts";
+import { sourceClientColumnsFor, type SourceClientFormat } from "./source-clients-read.ts";
 import { inspectRegisteredSourceProcess } from "./source-facts.ts";
 import type { ArtifactRef, Json, SourceClientsRosterV1, SourceRef } from "./types.ts";
 
 type Row = Readonly<Record<string, Json>>;
 type ProofRow = Readonly<Record<string, Json>>;
 const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
-const columns = sourceClientColumns.map(column => column.name);
+const rowFormat = (row: Row): SourceClientFormat => sourceClientRowFormat(row) ?? "v1";
+const rowColumns = (row: Row) => sourceClientColumnsFor(rowFormat(row)).map(column => column.name);
 function timestampValue(value: Json | undefined): bigint | null {
   if (typeof value !== "string") return null;
   const parts = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z$/.exec(value);
@@ -156,8 +157,8 @@ function actorBound(row: Row, registration: SourceClientRegistrationProof): bool
   if (!sameSourceClientRow(original, original) || original.client_id !== registration.clientId
     || original.ended_at !== null || !timestamp(original.registered_at)
     || original.registered_at !== original.last_observed_at
-    || columns.some(key => key !== "last_observed_at" && key !== "ended_at"
-      && !sameSourceClientCell(key, original[key], row[key]))) return false;
+    || rowColumns(row).some(key => key !== "last_observed_at" && key !== "ended_at"
+      && !sameSourceClientCell(key, original[key], row[key], rowFormat(row)))) return false;
   if (typeof original.process_identity_json !== "string") return false;
   try {
     const process: unknown = JSON.parse(original.process_identity_json);
@@ -209,8 +210,8 @@ function validProof(options: CompatibleSourceClientWindowOptions, old: ReadonlyM
 /** An observation changes only monotonic timestamps; its effect must describe
  * that exact transition, including an ended state that can never be reopened. */
 function observedStep(before: Row, after: Row, effect: SourceClientObservationProof["effect"]): boolean {
-  if (sameSourceClientRow(before, after) || columns.some(key => key !== "last_observed_at" && key !== "ended_at"
-    && !sameSourceClientCell(key, before[key], after[key])) || !timestamp(before.last_observed_at)
+  if (sameSourceClientRow(before, after) || rowColumns(before).some(key => key !== "last_observed_at" && key !== "ended_at"
+    && !sameSourceClientCell(key, before[key], after[key], rowFormat(before))) || !timestamp(before.last_observed_at)
     || !timestamp(after.last_observed_at) || timestampValue(after.last_observed_at)! < timestampValue(before.last_observed_at)!) return false;
   if (effect === "observed") return sameSourceClientCell("ended_at", before.ended_at, after.ended_at);
   return effect === "ended-observed" && before.ended_at === null && timestamp(after.ended_at)
@@ -275,8 +276,8 @@ export async function compatibleSourceClientWindow(before: readonly Row[], curre
   for (const [id, prior] of old) {
     const live = now.get(id);
     if (!live) return false; // Never delete a captured client identity.
-    for (const key of columns) if (key !== "last_observed_at" && key !== "ended_at"
-      && !sameSourceClientCell(key, prior[key], live[key])) return false;
+    for (const key of rowColumns(prior)) if (key !== "last_observed_at" && key !== "ended_at"
+      && !sameSourceClientCell(key, prior[key], live[key], rowFormat(prior))) return false;
     if (!sameSourceClientCell("last_observed_at", prior.last_observed_at, live.last_observed_at)
       && (!timestamp(prior.last_observed_at) || !timestamp(live.last_observed_at)
         || timestampValue(live.last_observed_at)! < timestampValue(prior.last_observed_at)!)) return false;
@@ -306,7 +307,7 @@ export async function compatibleSourceClientWindow(before: readonly Row[], curre
     const ended = row.ended_at !== null;
     if (row.entrypoint !== "maintenance-controller" || row.database_instance_id !== options.databaseInstanceId
       || row.build_id !== "boardroom-maintenance-control-v1"
-      || !sameSourceClientCell("protocol_version", row.protocol_version, 1)
+      || String(row.protocol_version) !== "1" && String(row.protocol_version) !== "2"
       || !sameSourceClientCell("registered_epoch", row.registered_epoch, options.fenceEpoch)
       || !sameSourceClientCell("observed_epoch", row.observed_epoch, options.fenceEpoch)
       || row.drain_epoch !== null || row.drain_state !== "none"

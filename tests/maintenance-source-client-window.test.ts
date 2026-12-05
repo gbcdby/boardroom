@@ -420,3 +420,15 @@ postgresWindowTest("#152 V PostgreSQL: an invalidated native backup cannot be re
     ));
   } finally { await f.close(); }
 });
+
+test("SC-L04: stale v1 window never matches a v2-format live row", async () => {
+  const v1 = await row();
+  const v2 = { ...v1, writer_format_digest: null };
+  const anchors = [journalAnchor, endedAnchor];
+  const options = { mode: "strict" as const, journalAdvanced: false, fenceEpoch: 7,
+    databaseInstanceId: "marker", source, migrationId, planDigest, currentSequence: 8, anchors,
+    proof: { registrations: [], observations: [] }, inspectProcess: presentProcess };
+  assert.equal(await compatibleSourceClientWindow([v1], [v2], options), false);
+  assert.equal(await compatibleSourceClientWindow([v2], [v1], options), false);
+  assert.equal(sameSourceClientRow(v1, v2), false);
+});

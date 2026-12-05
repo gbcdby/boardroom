@@ -1,7 +1,7 @@
 import { digestJson } from "./canonical.ts";
 import { MaintenanceFailure } from "./error.ts";
 import { quotePostgresIdentifier as quote, readPostgresCatalog, type PostgresReader } from "./postgres-manifests.ts";
-import { invalidSourceClients, sourceClientColumns, sourceClientsEncoding, sourceClientsHex, sourceClientsRows } from "./source-clients-read.ts";
+import { invalidSourceClients, sourceClientColumnsFor, sourceClientFormatForColumns, sourceClientsEncoding, sourceClientsHex, sourceClientsRows } from "./source-clients-read.ts";
 import { decodedSourceRows, sourceTextHexes, unknownWriter } from "./source-facts.ts";
 import type { Json, SourceClientsObservation } from "./types.ts";
 
@@ -60,8 +60,11 @@ export async function readPostgresSourceClients(client: PostgresReader, schema: 
       AND c.conkey=ARRAY[1]::smallint[] AND c.convalidated) AS primary_id
     FROM pg_catalog.pg_attribute a LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
     WHERE a.attrelid=$1::oid AND a.attnum>0 ORDER BY a.attnum`, [table.oid])).rows;
-  if (native.length !== sourceClientColumns.length || native.some((column, index) => {
-    const expected = sourceClientColumns[index]!;
+  const format = sourceClientFormatForColumns(native);
+  if (!format) throw new MaintenanceFailure("schema_guard_incomplete", "source-clients");
+  const expectedColumns = sourceClientColumnsFor(format);
+  if (native.some((column, index) => {
+    const expected = expectedColumns[index]!;
     return column.position !== String(index + 1) || column.name !== expected.name || column.type_oid !== expected.postgres
       || column.modifier !== -1 || column.not_null !== !expected.nullable || column.generated !== "" || column.identity !== ""
       || column.dropped !== false || column.primary_id !== true
@@ -76,14 +79,14 @@ export async function readPostgresSourceClients(client: PostgresReader, schema: 
   const counts = (await client.query(`SELECT count(*)::pg_catalog.text AS count FROM ${qualified}`)).rows;
   if (counts.length !== 1) invalidSourceClients();
   const count = decimal(counts[0].count);
-  const projection = sourceClientColumns.flatMap(column => column.postgres === "25"
+  const projection = expectedColumns.flatMap(column => column.postgres === "25"
     ? [`pg_catalog.encode(pg_catalog.convert_to(${quote(column.name)},$1),'hex')`, `pg_catalog.octet_length(${quote(column.name)})::pg_catalog.text`]
     : [`${quote(column.name)}::pg_catalog.text`, "NULL::pg_catalog.text"]);
   const records = (await client.query({ text: `SELECT ${projection.join(",")} FROM ${qualified}`,
     values: [textEncoding.name], rowMode: "array" })).rows as unknown[][];
   const rows = records.map(record => {
-    if (!Array.isArray(record) || record.length !== sourceClientColumns.length * 2) invalidSourceClients();
-    return Object.fromEntries(sourceClientColumns.map((column, index) => {
+    if (!Array.isArray(record) || record.length !== expectedColumns.length * 2) invalidSourceClients();
+    return Object.fromEntries(expectedColumns.map((column, index) => {
       const value = record[index * 2], size = record[index * 2 + 1];
       if (value === null && size === null) return [column.name, ["null"]];
       if (column.postgres === "25") return [column.name, ["text", sourceClientsHex(value, decimal(size))]];
