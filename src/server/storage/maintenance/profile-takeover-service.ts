@@ -8,7 +8,8 @@ import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-w
 import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
 import { commitProfileTakeoverInTx } from "./profile-takeover-commit.ts";
 import { loadPersistedPlan } from "./plan.ts";
-import { createControllerOwner, awaitControllerAdmission, finishControllerCommandOwner, rememberControllerStore } from "./controller-owner.ts";
+import { createControllerOwner, awaitControllerAdmission, finishControllerCommandOwner, rememberControllerStore,
+  recordControllerFailure } from "./controller-owner.ts";
 import { MaintenanceFailure } from "./error.ts";
 import type { CommitProfileTakeoverCommand } from "./controller-command.ts";
 import type { MaintenanceResult, MaintenanceServiceOptions, SourceLock } from "./types.ts";
@@ -122,5 +123,6 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
               ownerGeneration: state.ownerGeneration } };
         });
       });
-    } finally { await finishControllerCommandOwner(owner, mutex, heldLock, failures, "commit-profile-takeover"); }
+    } catch (error) { recordControllerFailure(owner, failures, error); throw error; }
+    finally { await finishControllerCommandOwner(owner, mutex, heldLock, failures, "commit-profile-takeover"); }
 }
