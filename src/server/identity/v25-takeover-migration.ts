@@ -6,7 +6,7 @@ import type { P1TableView } from "./m2-p1-schema-gap.ts";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const name = z.string().min(1).max(4096);
 const artifactRef = z.object({ ref: name, sha256: hash, bytes: z.string().regex(/^(0|[1-9][0-9]*)$/) }).strict();
-type ArtifactRef = z.infer<typeof artifactRef>;
+export type ArtifactRef = z.infer<typeof artifactRef>;
 type Digest = string;
 
 export const FROZEN_P1_UNIVERSE_DIGEST = "a18825bd529e22dd5b395f0416d3a26b90d5da773ea2ad4aa22efa20d7c27323";
