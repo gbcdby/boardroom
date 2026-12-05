@@ -28,7 +28,8 @@ function stateKeys(row: object): readonly string[] {
 function completeMaintenance(value: Record<string, unknown>[]): void {
   if (value.length !== 1) throw new MaintenanceFailure("schema_guard_incomplete");
   const row = value[0]!, expected = stateKeys(row);
-  if (Object.keys(row).length !== expected.length || expected.some(key => !Object.hasOwn(row, key))
+  if (Object.keys(row).length !== expected.length
+    || expected.some(key => !Object.hasOwn(row, key === terminal ? terminal : maintenanceColumns[key as keyof ControlSqlMaintenance]!))
     || Object.hasOwn(row, terminal) && row[terminal] !== null) throw new MaintenanceFailure("schema_guard_incomplete");
 }
 function physical(key: string): string {
