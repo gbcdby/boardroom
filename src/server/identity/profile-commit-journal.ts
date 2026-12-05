@@ -12,17 +12,21 @@ export interface ProfileCommitJournalInput {
   readonly physicalSource: EvidenceRef;
   readonly migrationId: Id;
   readonly s4PlanDigest: Digest;
+  readonly requestId: string;
   readonly requestDigest: Digest;
   readonly predecessor: JournalAnchor;
-  readonly ownerGeneration: PositiveCounter;
-  readonly fenceEpoch: PositiveCounter;
+  readonly ownerGeneration: number;
+  readonly fenceEpoch: number;
+  readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: Digest };
+  readonly plan: { readonly ref: string; readonly sha256: Digest; readonly bytes: string };
+  readonly activationReceipt: { readonly ref: string; readonly sha256: Digest; readonly bytes: string };
+  readonly takeoverPlanArtifact: { readonly ref: string; readonly sha256: Digest; readonly bytes: string };
   readonly guardTransition: GuardTransition;
   readonly exactAllowedDelta: EvidenceRef;
   readonly plannedTargetManifest: EvidenceRef;
 }
 
 const digest = (value: unknown): value is Digest => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const counter = (value: unknown): value is PositiveCounter => typeof value === "string" && /^[1-9][0-9]*$/.test(value);
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /**
@@ -35,7 +39,10 @@ export function buildProfileCommitJournal(input: ProfileCommitJournalInput) {
     || !input.physicalSource || !digest(input.physicalSource.digest) || !input.physicalSource.artifactId
     || !input.migrationId || !digest(input.s4PlanDigest) || !digest(input.requestDigest)
     || !input.predecessor || !digest(input.predecessor.record.digest) || !input.predecessor.record.artifactId
-    || !positive(input.predecessor.sequence) || !counter(input.ownerGeneration) || !counter(input.fenceEpoch)
+    || !positive(input.predecessor.sequence) || !positive(input.ownerGeneration) || !positive(input.fenceEpoch)
+    || !input.source || !digest(input.source.identityDigest) || !input.plan || !digest(input.plan.sha256)
+    || !input.activationReceipt || !digest(input.activationReceipt.sha256)
+    || !input.takeoverPlanArtifact || !digest(input.takeoverPlanArtifact.sha256)
     || !input.guardTransition || !input.exactAllowedDelta || !digest(input.exactAllowedDelta.digest)
     || !input.plannedTargetManifest || !digest(input.plannedTargetManifest.digest)) throw new Error("invalid_profile_commit_journal");
   const body = Object.freeze({
@@ -50,6 +57,11 @@ export function buildProfileCommitJournal(input: ProfileCommitJournalInput) {
     after: Object.freeze({ admission: "sealed" as const, journal: "SELF" as const, terminal: null }),
   });
   return Object.freeze({ formatVersion: 4 as const, kind: "journal" as const,
-    migrationId: input.migrationId, event: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
-    body, bindings: Object.freeze({}) });
+    migrationId: input.migrationId, sequence: input.predecessor.sequence + 1,
+    previous: Object.freeze({ ...input.predecessor.record }), source: Object.freeze({ ...input.source }),
+    plan: Object.freeze({ ...input.plan }), requestId: input.requestId, requestDigest: input.requestDigest,
+    fenceEpoch: input.fenceEpoch, ownerGeneration: input.ownerGeneration,
+    event: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
+    body, bindings: Object.freeze({ activationReceipt: Object.freeze({ ...input.activationReceipt }),
+      takeoverPlan: Object.freeze({ ...input.takeoverPlanArtifact }) }) });
 }

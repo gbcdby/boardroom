@@ -46,13 +46,18 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
           exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
+        if (planArtifact.predecessor.record.digest !== request.expectedJournalDigest
+          || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
         const ja = await store.putJson("journal", buildProfileCommitJournal({
           activation: { activationId: input.activationId, digest: input.payloadDigest },
           takeoverPlan: { planId: input.planId, digest: request.takeoverPlanDigest },
           physicalSource: input.physicalSourceRef, migrationId: plan.migrationId,
-          s4PlanDigest: planArtifact.s4PlanDigest, requestDigest: planArtifact.requestDigest,
-          predecessor: planArtifact.predecessor, ownerGeneration: String(state.ownerGeneration),
-          fenceEpoch: String(state.fenceEpoch), guardTransition: planArtifact.guardTransition,
+          s4PlanDigest: planArtifact.s4PlanDigest, requestId: request.requestId, requestDigest: planArtifact.requestDigest,
+          predecessor: planArtifact.predecessor, ownerGeneration: state.ownerGeneration,
+          fenceEpoch: state.fenceEpoch, guardTransition: planArtifact.guardTransition,
+          source: observed.source, plan: request.plan.immutablePlan,
+          activationReceipt: { ref: `snapshots/${input.payloadDigest}/m2-activation-receipt.json`, sha256: input.payloadDigest, bytes: "0" },
+          takeoverPlanArtifact: { ref: `snapshots/${digest}/m2-takeover-plan.json`, sha256: digest, bytes: "0" },
           exactAllowedDelta: planArtifact.exactAllowedDelta, plannedTargetManifest: planArtifact.plannedTargetManifest,
         }));
         await store.confirmDurable(ja);

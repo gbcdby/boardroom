@@ -66,7 +66,7 @@ export async function commitProfileTakeoverInTx(tx: DbTransaction, dialect: Dial
   if (afterControl.length !== 1 || Object.keys(afterControl[0]!).length !== maintenanceColumnsV2.length
     || maintenanceColumnsV2.some(([name]) => !Object.hasOwn(afterControl[0]!, name))
     || Number(afterControl[0]!.protocol_version) !== 2
-    || afterControl[0]!.profile_takeover_terminal_json !== null
+    || afterControl[0]!.profile_takeover_terminal_json === null
     || afterControl[0]!.guard_manifest_digest !== input.activation.guardManifestDigest) reject();
   const afterClients = await tx.query<Record<string, unknown>>("SELECT * FROM storage_source_clients");
   if (afterClients.length !== input.clientsBefore.length
