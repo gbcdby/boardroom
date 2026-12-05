@@ -45,6 +45,10 @@ function sqliteVerify(db: Database.Database, install: boolean, protocol: 1 | 2):
   if (guards.size) throw new StorageMaintenanceError("guard_incomplete");
   return manifest("sqlite",tables,protocol);
 }
+/** 只计算当前实际安装的 guard manifest；不读取控制行、不比较、不修复。 */
+export function sqliteGuardManifest(db: Database.Database, protocol: 1 | 2): string {
+  return sqliteVerify(db,false,protocol);
+}
 export function assertSqliteGuardCoverage(db: Database.Database): string {
   const state=readSqliteMaintenanceState(db,true)!;
   const hash=sqliteVerify(db,false,state.protocolVersion);
@@ -85,6 +89,10 @@ async function pgVerify(client: Pick<PoolClient,"query">, install:boolean, proto
   }
   if (guards.size) throw new StorageMaintenanceError("guard_incomplete");
   return manifest("postgres",tables,protocol);
+}
+/** 只计算当前实际安装的 guard manifest；不读取控制行、不比较、不修复。 */
+export async function postgresGuardManifest(client: Pick<PoolClient,"query">, protocol: 1 | 2): Promise<string> {
+  return pgVerify(client,false,protocol);
 }
 export async function assertPostgresGuardCoverage(client: Pick<PoolClient,"query">): Promise<string> {
   const state=(await readPostgresMaintenanceState(client,{required:true}))!;
