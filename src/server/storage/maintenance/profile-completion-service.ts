@@ -11,6 +11,14 @@ import type { MaintenanceResult, MaintenanceServiceOptions, OperationMutex, Sour
 
 function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
 
+/** 只认已开放且 terminal 非空、迁移字段清空的 B 后态；用于 COMMIT 响应丢失后的重放。 */
+export function alreadyCompletedB(control: Readonly<Record<string, unknown>>): boolean {
+  return control.admission === "open" && Number(control.protocol_version) === 2
+    && control.active_migration_id === null && control.plan_digest === null
+    && typeof control.profile_takeover_terminal_json === "string"
+    && control.profile_takeover_terminal_json.length > 0;
+}
+
 /** 与 M2 固定域一致的 finish 请求摘要。 */
 export function finishRequestDigest(input: {
   readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: string };
@@ -46,16 +54,22 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
       guardDigest: string; schemaDigest: string;
     };
     const observed = await adapter.observe();
-    if (observed.state.admission !== "sealed") reject("finish-profile-takeover-window");
     mutex = await adapter.acquireMutex(store.identity, observed.state);
     return await adapter.withSourceLock("control", async lock => {
       heldLock = lock;
       await lock.assertHeld();
       const state = (await lock.observe()).state;
-      if (state.admission !== "sealed" || state.journalDigest !== request.expectedJournalDigest)
-        throw new MaintenanceFailure("source_changed");
       return lock.withTrustedTransaction(async tx => {
       const current = (await tx.query<Record<string, unknown>>("SELECT * FROM storage_maintenance"))[0]!;
+      if (alreadyCompletedB(current)) {
+        return { status: "s2_profile_completed" as const, phase: "s2_profile_completed" as const,
+          ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
+            fenceEpoch: state.fenceEpoch,
+            journal: await store.resolveArtifactRef(String(current.journal_record_ref), String(current.journal_digest)),
+            journalSequence: Number(current.journal_sequence), ownerGeneration: state.ownerGeneration } };
+      }
+      if (state.admission !== "sealed" || state.journalDigest !== request.expectedJournalDigest)
+        throw new MaintenanceFailure("source_changed");
       if (Number(current.protocol_version) !== 2 || current.profile_takeover_terminal_json !== null)
         throw new MaintenanceFailure("source_changed");
       const terminal = { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) },
@@ -72,7 +86,8 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
           s4PlanDigest: sealedProof.s4PlanDigest }),
         predecessor: { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) }, sequence: Number(current.journal_sequence) },
         previousArtifact: await store.resolveArtifactRef(String(current.journal_record_ref), String(current.journal_digest)),
-        ownerGeneration: state.ownerGeneration, sealedProof: sealedProof.sourceFilesManifest,
+        ownerGeneration: state.ownerGeneration,
+        sealedProof: { artifactId: sealedProofRef.ref, digest: sealedProofRef.sha256 },
         guardDigest: sealedProof.guardDigest, schemaDigest: sealedProof.schemaDigest,
         source: observed.source, plan: request.plan.immutablePlan,
         sealedProofArtifact: sealedProofRef,
