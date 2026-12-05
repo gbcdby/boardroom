@@ -65,3 +65,4 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
     assert.equal(client.writer_format_digest, digest);
   } finally { db.close(); await f.close(); }
 });
+
