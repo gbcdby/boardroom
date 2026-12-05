@@ -5,7 +5,7 @@ import { loadPersistedPlan } from "./plan.ts";
 import { createControllerOwner, awaitControllerAdmission, finishControllerCommandOwner,
   rememberControllerStore, recordControllerFailure } from "./controller-owner.ts";
 import { MaintenanceFailure } from "./error.ts";
-import { canonicalJson } from "./canonical.ts";
+import { canonicalJson, digestJson } from "./canonical.ts";
 import type { FinishProfileTakeoverCommand } from "./controller-command.ts";
 import type { MaintenanceResult, MaintenanceServiceOptions, OperationMutex, SourceLock } from "./types.ts";
 
@@ -61,7 +61,10 @@ export async function finishProfileTakeover(options: MaintenanceServiceOptions,
         sourceIdentityDigest: request.expectedSource.identityDigest,
         epochBefore: state.fenceEpoch, epochAfter: state.fenceEpoch + 1, terminal,
         physicalSource: { artifactId: request.expectedSource.databaseInstanceId, digest: request.expectedSource.identityDigest },
-        requestId: request.requestId, requestDigest: sealedProof.s4PlanDigest,
+        requestId: request.requestId,
+        requestDigest: digestJson({ operation: "finish-profile-takeover", source: request.expectedSource,
+          activation: sealedProof.activation, takeoverPlan: sealedProof.takeoverPlan,
+          migrationId: sealedProof.migrationId, s4PlanDigest: sealedProof.s4PlanDigest }),
         predecessor: { record: { artifactId: String(current.journal_record_ref), digest: String(current.journal_digest) }, sequence: Number(current.journal_sequence) },
         previousArtifact: await store.resolveArtifactRef(String(current.journal_record_ref), String(current.journal_digest)),
         ownerGeneration: state.ownerGeneration, sealedProof: sealedProof.sourceFilesManifest,
