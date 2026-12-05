@@ -96,7 +96,9 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
               journalSequence: Number(currentControl.journal_sequence), ownerGeneration: state.ownerGeneration } };
         }
         if (planArtifact.predecessor.record.digest !== request.expectedJournalDigest
-          || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
+          || planArtifact.predecessor.sequence !== state.journalSequence
+          || planArtifact.previousArtifact.sha256 !== request.expectedJournalDigest
+          || planArtifact.previousArtifact.ref !== state.journalRecordRef) throw new MaintenanceFailure("source_changed");
         if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
           throw new MaintenanceFailure("source_changed");
           const footprint = await readM2RewriteFootprint(tx, "sqlite");
