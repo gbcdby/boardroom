@@ -8,6 +8,7 @@ import { readM2RewriteFootprint } from "../src/server/identity/m2-rewrite-footpr
 import { buildM2ControlSchemaSql } from "../src/server/identity/m2-control-schema-sql.ts";
 import { applyM2ControlSchemaSql } from "../src/server/identity/m2-control-schema-apply.ts";
 import { activateProtocolInTx } from "../src/server/storage/maintenance/protocol-activate.ts";
+import { sqliteGuardManifest } from "../src/server/storage/schema-guards.ts";
 import type { DbRow, DbTransaction } from "../src/server/db/driver.ts";
 import type { SourceClientRawRow } from "../src/server/storage/maintenance/types.ts";
 
@@ -21,6 +22,7 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
   const f = await identityFixture("sqlite", 21);
   const file = path.join(f.dir, DATABASE_FILE_NAME);
   const db = new Database(file, { fileMustExist: true });
+  let guardAfter = "";
   try {
     db.pragma("foreign_keys=ON");
     const instance = (db.prepare("SELECT database_instance_id FROM storage_maintenance").get() as { database_instance_id: string }).database_instance_id;
@@ -48,7 +50,8 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
       await applyM2ControlSchemaSql(tx, plan);
       const control = (await tx.query<DbRow>("SELECT * FROM storage_maintenance"))[0]! as Record<string, string | number | null>;
       const expectedControl = { ...control };
-      const after = { guardManifestDigest: "a".repeat(64), journalRecordRef: `journals/m/9-${digest}.json`,
+      guardAfter = sqliteGuardManifest(db, 2);
+      const after = { guardManifestDigest: guardAfter, journalRecordRef: `journals/m/9-${digest}.json`,
         journalDigest: digest, journalSequence: "9" };
       await activateProtocolInTx(tx, "sqlite", { expectedControl, after,
         expectedClients: [expectedClient], coordinator: { clientIdHex: text(clientId)[1], writerFormatDigest: digest } });
@@ -57,7 +60,8 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
 
     const control = db.prepare("SELECT protocol_version, guard_manifest_digest, journal_digest, profile_takeover_terminal_json FROM storage_maintenance").get() as Record<string, unknown>;
     assert.equal(control.protocol_version, 2);
-    assert.equal(control.guard_manifest_digest, "a".repeat(64));
+    assert.equal(control.guard_manifest_digest, guardAfter);
+    assert.equal(sqliteGuardManifest(db, 2), guardAfter);
     assert.equal(control.journal_digest, digest);
     assert.equal(control.profile_takeover_terminal_json, null);
     const client = db.prepare("SELECT protocol_version, writer_format_digest FROM storage_source_clients WHERE client_id=?").get(clientId) as Record<string, unknown>;
