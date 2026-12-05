@@ -26,7 +26,18 @@ export interface CommitProfileTakeoverCommand {
     readonly takeoverPlanDigest: string;
   };
 }
-export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand;
+export interface FinishProfileTakeoverCommand {
+  readonly operation: "finish-profile-takeover";
+  readonly request: {
+    readonly plan: PersistedPlanRef;
+    readonly expectedSource: SourceRef;
+    readonly requestId: string;
+    readonly expectedPhase: "s2_profile_committed";
+    readonly expectedJournalDigest: string;
+    readonly sealedProofDigest: string;
+  };
+}
+export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand | FinishProfileTakeoverCommand;
 export interface ControllerSelection {
   readonly originalCwd: string;
   readonly expectedSourceId: string;
@@ -48,11 +59,19 @@ const persistedPlan = z.object({ migrationId: id, planDigest: hash, immutablePla
 const inspectSchema = z.object({ operation: z.literal("inspect-migration"),
   request: z.object({ plan: persistedPlan, expectedSource: source }).strict() }).strict();
 
+const finishSchema = z.object({ operation: z.literal("finish-profile-takeover"),
+  request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id,
+    expectedPhase: z.literal("s2_profile_committed"), expectedJournalDigest: hash, sealedProofDigest: hash }).strict() }).strict();
 const takeoverSchema = z.object({ operation: z.literal("commit-profile-takeover"),
   request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id,
     expectedPhase: z.literal("snapshot_ready"), expectedJournalDigest: hash, takeoverPlanDigest: hash }).strict() }).strict();
 
 export function parseControllerCommand(value: unknown): ControllerServiceCommand {
+  if (value !== null && typeof value === "object" && "operation" in value && value.operation === "finish-profile-takeover") {
+    const parsed = finishSchema.safeParse(value);
+    if (parsed.success) return parsed.data;
+    throw new MaintenanceFailure("request_conflict", "controller-command");
+  }
   if (value !== null && typeof value === "object" && "operation" in value && value.operation === "commit-profile-takeover") {
     const parsed = takeoverSchema.safeParse(value);
     if (parsed.success) return parsed.data;

@@ -32,7 +32,7 @@ test("C3-AC44 值 gateway：三写命令原摘要不变，inspect 独立严格�
   try {
     if (f.request.command.operation === "inspect-migration") throw new Error("mutating transport fixture required");
     for (const operation of ["execute-migration", "resume-migration", "cancel-migration"] as const) {
-      const command: MaintenanceCommand = { ...f.request.command, operation };
+      const command: MaintenanceCommand = { ...f.request.command, operation } as MaintenanceCommand;
       assert.equal(maintenanceRequestDigest(command), digestJson(parseControllerCommand(command)));
       assert.deepEqual(parseControllerRequest({ ...f.request, command }).command, command);
     }
