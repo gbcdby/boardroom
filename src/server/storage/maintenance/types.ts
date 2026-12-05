@@ -7,7 +7,8 @@ export type Json = null | boolean | number | string | readonly Json[] | { readon
 export type Phase = "planned" | "quiesced" | "snapshot_ready";
 export type ObjectKind = "plan" | "journal" | "source-files" | "source-file-payload"
   | "database-snapshot" | "database-manifests" | "capability" | "restore-bundle"
-  | "publication" | "verification" | "receipt" | "m2-takeover-plan" | "m2-activation-receipt" | "m2-post-a-proof";
+  | "publication" | "verification" | "receipt" | "m2-takeover-plan" | "m2-activation-receipt" | "m2-post-a-proof"
+  | "v25-takeover-archive" | "v25-takeover-migration";
 export interface ArtifactRef { readonly ref: string; readonly sha256: string; readonly bytes: string }
 export interface SourceRef {
   readonly kind: "sqlite" | "postgres";
