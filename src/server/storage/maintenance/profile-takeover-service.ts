@@ -66,8 +66,6 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         const receiptArtifact = await store.putJson("m2-activation-receipt", { formatVersion: 1,
           kind: "m2-activation-receipt", ...receiptBody });
         await store.confirmDurable(receiptArtifact);
-        if (planArtifact.predecessor.record.sha256 !== request.expectedJournalDigest
-          || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
         const ja = await store.putJson("journal", buildProfileCommitJournal({
           activation: { activationId: input.activationId, digest: input.payloadDigest },
           takeoverPlan: { planId: input.planId, digest: request.takeoverPlanDigest },
@@ -81,8 +79,6 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           exactAllowedDelta: planArtifact.exactAllowedDelta, plannedTargetManifest: planArtifact.plannedTargetManifest,
         }));
         await store.confirmDurable(ja);
-        if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
-          throw new MaintenanceFailure("source_changed");
         return lock.withTrustedTransaction(async tx => {
         const currentControl = (await tx.query<Record<string, unknown>>("SELECT * FROM storage_maintenance"))[0]!;
         const hasAuthority = await tx.query<{ name: string }>(
@@ -97,6 +93,10 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
               journal: await store.resolveArtifactRef(String(currentControl.journal_record_ref), String(currentControl.journal_digest)),
               journalSequence: Number(currentControl.journal_sequence), ownerGeneration: state.ownerGeneration } };
         }
+        if (planArtifact.predecessor.record.sha256 !== request.expectedJournalDigest
+          || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
+        if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
+          throw new MaintenanceFailure("source_changed");
           const footprint = await readM2RewriteFootprint(tx, "sqlite");
           const ddlPlan = buildM2ControlSchemaSql(footprint);
           await applyM2ControlSchemaSql(tx, ddlPlan, footprint.digest);
