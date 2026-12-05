@@ -14,7 +14,7 @@ export interface ProfileCommitJournalInput {
   readonly s4PlanDigest: Digest;
   readonly requestId: string;
   readonly requestDigest: Digest;
-  readonly predecessor: JournalAnchor;
+  readonly predecessor: { record: { ref: string; sha256: Digest; bytes: string }; sequence: number };
   readonly ownerGeneration: number;
   readonly fenceEpoch: number;
   readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: Digest };
@@ -38,7 +38,7 @@ export function buildProfileCommitJournal(input: ProfileCommitJournalInput) {
     || !input.takeoverPlan || !digest(input.takeoverPlan.digest) || !input.takeoverPlan.planId
     || !input.physicalSource || !digest(input.physicalSource.digest) || !input.physicalSource.artifactId
     || !input.migrationId || !digest(input.s4PlanDigest) || !digest(input.requestDigest)
-    || !input.predecessor || !digest(input.predecessor.record.digest) || !input.predecessor.record.artifactId
+    || !input.predecessor || !digest(input.predecessor.record.sha256) || !input.predecessor.record.ref
     || !positive(input.predecessor.sequence) || !positive(input.ownerGeneration) || !positive(input.fenceEpoch)
     || !input.source || !digest(input.source.identityDigest) || !input.plan || !digest(input.plan.sha256)
     || !input.activationReceipt || !digest(input.activationReceipt.sha256)

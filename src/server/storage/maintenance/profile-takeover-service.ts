@@ -36,12 +36,12 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
   const plan = await loadPersistedPlan(request.plan, request.expectedSource);
   const owner = await createControllerOwner(options, plan);
   const { adapter } = owner;
-  try {
     await awaitControllerAdmission(owner);
     if (adapter.dialect !== "sqlite") reject("commit-profile-takeover-dialect");
     const store = await ArtifactStore.open(request.plan.controlRoot, request.expectedSource);
     const digest = request.takeoverPlanDigest;
-    const planBody = await store.readJson({ ref: `snapshots/${digest}/m2-takeover-plan.json`, sha256: digest, bytes: "0" }, "m2-takeover-plan");
+    const planRef = await store.resolveJsonRef("m2-takeover-plan", digest);
+    const planBody = await store.readJson(planRef, "m2-takeover-plan");
     const input = buildCommitAInputFromTakeoverPlan(planBody);
     const observed = await adapter.observe();
     if (observed.state.admission !== "sealed") reject("commit-profile-takeover-window");
@@ -56,16 +56,16 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         const state = (await lock.observe()).state;
         if (state.admission !== "sealed") throw new MaintenanceFailure("source_changed");
         if (state.journalDigest !== request.expectedJournalDigest) throw new MaintenanceFailure("source_changed");
-        const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
+        const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { ref: string; sha256: string; bytes: string }; sequence: number };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
           exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
         const receiptBody = { ...input.receiptBody,
           ref: { activationId: input.activationId, digest: input.payloadDigest },
           planRef: { planId: input.planId, digest: input.planDigest } };
         const receiptArtifact = await store.putJson("m2-activation-receipt", { formatVersion: 1,
-          kind: "m2-activation-receipt", payload: receiptBody });
+          kind: "m2-activation-receipt", ...receiptBody });
         await store.confirmDurable(receiptArtifact);
-        if (planArtifact.predecessor.record.digest !== request.expectedJournalDigest
+        if (planArtifact.predecessor.record.sha256 !== request.expectedJournalDigest
           || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
         const ja = await store.putJson("journal", buildProfileCommitJournal({
           activation: { activationId: input.activationId, digest: input.payloadDigest },
@@ -76,7 +76,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           fenceEpoch: state.fenceEpoch, guardTransition: planArtifact.guardTransition,
           source: observed.source, plan: request.plan.immutablePlan,
           activationReceipt: receiptArtifact,
-          takeoverPlanArtifact: { ref: `snapshots/${digest}/m2-takeover-plan.json`, sha256: digest, bytes: "0" },
+          takeoverPlanArtifact: planRef,
           exactAllowedDelta: planArtifact.exactAllowedDelta, plannedTargetManifest: planArtifact.plannedTargetManifest,
         }));
         await store.confirmDurable(ja);
@@ -84,13 +84,16 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           throw new MaintenanceFailure("source_changed");
         return lock.withTrustedTransaction(async tx => {
         const currentControl = (await tx.query<Record<string, unknown>>("SELECT * FROM storage_maintenance"))[0]!;
-        const authority = await tx.query<{ owner: string; activation_id: string }>("SELECT owner, activation_id FROM config_authority");
+        const hasAuthority = await tx.query<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='config_authority'");
+        const authority = hasAuthority.length
+          ? await tx.query<{ owner: string; activation_id: string }>("SELECT owner, activation_id FROM config_authority") : [];
         if (alreadyCommitted(authority, currentControl, input.activationId)) {
           // COMMIT 已返回但响应丢失：只认同一 activation 与 sealed+v2，不重复整批写入。
           return { status: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
             ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
               fenceEpoch: state.fenceEpoch,
-              journal: { ref: String(currentControl.journal_record_ref), sha256: String(currentControl.journal_digest), bytes: "0" },
+              journal: await store.resolveJsonRef("journal", String(currentControl.journal_digest)).catch(() => ({ ref: String(currentControl.journal_record_ref), sha256: String(currentControl.journal_digest), bytes: "0" })),
               journalSequence: Number(currentControl.journal_sequence), ownerGeneration: state.ownerGeneration } };
         }
           const footprint = await readM2RewriteFootprint(tx, "sqlite");
@@ -120,5 +123,4 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         });
       });
     } finally { await finishControllerCommandOwner(owner, mutex, heldLock, failures, "commit-profile-takeover"); }
-  } finally { await adapter.close(); }
 }

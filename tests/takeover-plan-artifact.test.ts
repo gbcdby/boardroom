@@ -11,7 +11,7 @@ const base = {
   captureRef: { captureId: "capture", sourceDigest: hash, artifactDigest: hash, captureJson: "{}" },
   receiptBody: body,
   s4PlanDigest: hash, requestDigest: hash,
-  predecessor: { record: { artifactId: "journal", digest: hash }, sequence: 1 },
+  predecessor: { record: { ref: `journals/m/1-${hash}.json`, sha256: hash, bytes: "123" }, sequence: 1 },
   guardTransition: { protocolBefore: 1 as const, protocolAfter: 2 as const, guardBeforeDigest: hash,
     guardAfterDigest: hash, schemaBeforeDigest: hash, schemaAfterDigest: hash,
     writerFormat: "s2-profile-config/v1" as const, writerFormatDigest: hash,
@@ -63,7 +63,7 @@ test("TP-03: 投影后的输入可直接驱动提交 A", async () => {
     const planDigest = "a".repeat(64);
     const artifact = { ...base, receiptBody: body,
       s4PlanDigest: hash, requestDigest: hash,
-      predecessor: { record: { artifactId: "journal", digest: hash }, sequence: 1 },
+      predecessor: { record: { ref: `journals/m/1-${hash}.json`, sha256: hash, bytes: "123" }, sequence: 1 },
       guardTransition: base.guardTransition, exactAllowedDelta: base.exactAllowedDelta,
       plannedTargetManifest: base.plannedTargetManifest,
       payloadDigest: digestJson({ ...body, planRef: { planId: "plan", digest: planDigest } }), planDigest,

@@ -459,6 +459,19 @@ export class ArtifactStore {
       await this.assertRoot(); return bytes;
     } finally { await handle.close(); }
   }
+  /** Resolve a published JSON artifact by digest, deriving its exact byte count from the real file. */
+  async resolveJsonRef(kind: Exclude<ObjectKind, "source-file-payload" | "database-snapshot">, digest: string): Promise<ArtifactRef> {
+    if (!DIGEST.test(digest)) throw new MaintenanceFailure("snapshot_invalid");
+    const ref = kind === "plan" ? `plans/${digest}.json` : `snapshots/${digest}/${kind}.json`;
+    const candidate = { ref, sha256: digest, bytes: "0" };
+    if (this.kindFor(candidate) !== kind) throw new MaintenanceFailure("snapshot_invalid");
+    await this.assertRoot();
+    const info = await lstat(this.pathFor(candidate), { bigint: true });
+    if (!info.isFile() || info.nlink !== 1n || (info.mode & 0o777n) !== 0o600n) throw new MaintenanceFailure("snapshot_invalid");
+    const bytes = await this.readBytes({ ...candidate, bytes: String(info.size) });
+    if (sha256(bytes) !== digest) throw new MaintenanceFailure("snapshot_invalid");
+    return { ref, sha256: digest, bytes: String(info.size) };
+  }
   async readJson(ref: ArtifactRef, expectedKind: ObjectKind): Promise<unknown> {
     if (this.kindFor(ref) !== expectedKind || RAW.has(expectedKind)) throw new MaintenanceFailure("journal_invalid");
     return parseCanonical(await this.readBytes(ref));
