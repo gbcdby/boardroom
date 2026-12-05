@@ -633,11 +633,26 @@ test("CS-PROD-01: production DDL executor applies the frozen 15/17-column plan",
     const footprint = await read(f, "sqlite"), plan = buildM2ControlSchemaSql(footprint);
     s = await session(f, "sqlite");
     await s.exec("BEGIN IMMEDIATE");
-    try { await applyM2ControlSchemaSql(s, plan); await s.exec("COMMIT"); }
+    try { await applyM2ControlSchemaSql(s, plan, footprint.digest); await s.exec("COMMIT"); }
     catch (error) { await s.exec("ROLLBACK"); throw error; }
     const clients = await s.query<{ name: string }>("SELECT name FROM main.pragma_table_info('storage_source_clients')");
     const maintenance = await s.query<{ name: string }>("SELECT name FROM main.pragma_table_info('storage_maintenance')");
     assert(clients.some(column => column.name === "writer_format_digest"));
     assert(maintenance.some(column => column.name === "profile_takeover_terminal_json"));
+  } finally { await s?.close(); await f.close(); }
+});
+
+test("CS-PROD-02: 计划 digest 正确但 footprintDigest 不是同事务观察时仍拒绝", async () => {
+  const f = await identityFixture("sqlite", 21); let s: Session | undefined;
+  try {
+    await seed(f, "sqlite");
+    const footprint = await read(f, "sqlite"), plan = buildM2ControlSchemaSql(footprint);
+    const forged = { ...plan, footprintDigest: "0".repeat(64) };
+    const { digest: _digest, ...body } = forged;
+    (forged as { digest: string }).digest = createHash("sha256")
+      .update("boardroom:m2-control-schema-sql:internal\0" + canonicalJson(body)).digest("hex");
+    s = await session(f, "sqlite");
+    await assert.rejects(applyM2ControlSchemaSql(s, forged, footprint.digest),
+      error => error instanceof M2ControlSchemaSqlError && error.code === "invalid_footprint");
   } finally { await s?.close(); await f.close(); }
 });

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
+import { MaintenanceFailure } from "../src/server/storage/maintenance/error.ts";
+import { M2_PROFILE_WRITER_CONTRACT } from "../src/server/identity/internal/m2-profile-writer-contract.ts";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import test from "node:test";
@@ -79,5 +81,32 @@ test("PT-01: 提交 A 在同一事务完成 DDL、协议激活与权威切换", 
     db.exec("ROLLBACK");
     assert.equal((db.prepare("SELECT count(*) AS n FROM config_authority").get() as { n: number }).n, 0);
     assert.equal((db.prepare("SELECT protocol_version FROM storage_maintenance").get() as { protocol_version: number }).protocol_version, 1);
+  } finally { db.close(); await f.close(); }
+});
+
+test("PT-02: guard digest 不是同事务实际安装值时拒绝激活", async () => {
+  const f = await identityFixture("sqlite");
+  const db = new Database(path.join(f.dir, DATABASE_FILE_NAME), { fileMustExist: true });
+  try {
+    db.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
+      + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
+    db.prepare(`UPDATE storage_maintenance SET admission='sealed', fence_epoch=1, active_migration_id='migration',
+      plan_digest=?, control_root_json='{}', mutex_identity_json='{}', journal_record_ref='journals/m/1-${"1".repeat(64)}.json',
+      journal_digest=?, journal_sequence=1 WHERE singleton=1`).run("5".repeat(64), "1".repeat(64));
+    const controlBefore = db.prepare("SELECT * FROM storage_maintenance").get() as Record<string, string | number | null>;
+    const tx: DbTransaction = {
+      async query<T extends DbRow>(sql: string, params: readonly unknown[] = []) { return db.prepare(sql).all(...params) as T[]; },
+      async exec(sql: string, params: readonly unknown[] = []) { return params.length ? db.prepare(sql).run(...params).changes : (db.exec(sql), 0); },
+    };
+    db.exec("BEGIN IMMEDIATE");
+    await assert.rejects(commitProfileTakeoverInTx(tx, "sqlite", {
+      controlBefore, clientsBefore: [],
+      activation: { guardManifestDigest: "0".repeat(64), journalRecordRef: `journals/m/9-${"f".repeat(64)}.json`,
+        journalDigest: "f".repeat(64), journalSequence: "9",
+        coordinator: { clientIdHex: text("coordinator")[1],
+          writerFormatDigest: M2_PROFILE_WRITER_CONTRACT.profileFormatPair.writerFormatDigest } },
+      commitA: commitInput("agent", "runtime", "binding", "member", "project", "group"),
+    }, () => "2026-12-05T00:00:00.000Z"), error => error instanceof MaintenanceFailure && error.code === "source_changed");
+    db.exec("ROLLBACK");
   } finally { db.close(); await f.close(); }
 });

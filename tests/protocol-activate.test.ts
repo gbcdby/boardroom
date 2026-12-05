@@ -49,7 +49,7 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
     };
     db.exec("BEGIN IMMEDIATE");
     try {
-      await applyM2ControlSchemaSql(tx, plan);
+      await applyM2ControlSchemaSql(tx, plan, snapshot.digest);
       const control = (await tx.query<DbRow>("SELECT * FROM storage_maintenance"))[0]! as Record<string, string | number | null>;
       const expectedControl = { ...control };
       guardAfter = sqliteGuardManifest(db, 2);
