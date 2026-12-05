@@ -8,10 +8,10 @@ import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-w
 import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
 import { commitProfileTakeoverInTx } from "./profile-takeover-commit.ts";
 import { loadPersistedPlan } from "./plan.ts";
-import { createControllerOwner, awaitControllerAdmission } from "./controller-owner.ts";
+import { createControllerOwner, awaitControllerAdmission, finishControllerCommandOwner, rememberControllerStore } from "./controller-owner.ts";
 import { MaintenanceFailure } from "./error.ts";
 import type { CommitProfileTakeoverCommand } from "./controller-command.ts";
-import type { MaintenanceResult, MaintenanceServiceOptions } from "./types.ts";
+import type { MaintenanceResult, MaintenanceServiceOptions, SourceLock } from "./types.ts";
 
 function reject(subject: string): never { throw new MaintenanceFailure("request_conflict", subject); }
 
@@ -36,9 +36,13 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
     const observed = await adapter.observe();
     if (observed.state.admission !== "sealed" || observed.state.journalDigest !== request.expectedJournalDigest)
       reject("commit-profile-takeover-window");
+    rememberControllerStore(owner, store);
     const mutex = await adapter.acquireMutex(store.identity, observed.state);
+    const failures: unknown[] = [];
+    let heldLock: SourceLock | undefined;
     try {
       return await adapter.withSourceLock("control", async lock => {
+        heldLock = lock;
         await lock.assertHeld();
         const state = (await lock.observe()).state;
         if (state.journalDigest !== request.expectedJournalDigest || state.admission !== "sealed")
@@ -46,6 +50,12 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
           exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
+        const receiptBody = { ...input.receiptBody,
+          ref: { activationId: input.activationId, digest: input.payloadDigest },
+          planRef: { planId: input.planId, digest: input.planDigest } };
+        const receiptArtifact = await store.putJson("m2-activation-receipt", { formatVersion: 1,
+          kind: "m2-activation-receipt", payload: receiptBody });
+        await store.confirmDurable(receiptArtifact);
         if (planArtifact.predecessor.record.digest !== request.expectedJournalDigest
           || planArtifact.predecessor.sequence !== state.journalSequence) throw new MaintenanceFailure("source_changed");
         const ja = await store.putJson("journal", buildProfileCommitJournal({
@@ -56,7 +66,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           predecessor: planArtifact.predecessor, ownerGeneration: state.ownerGeneration,
           fenceEpoch: state.fenceEpoch, guardTransition: planArtifact.guardTransition,
           source: observed.source, plan: request.plan.immutablePlan,
-          activationReceipt: { ref: `snapshots/${input.payloadDigest}/m2-activation-receipt.json`, sha256: input.payloadDigest, bytes: "0" },
+          activationReceipt: receiptArtifact,
           takeoverPlanArtifact: { ref: `snapshots/${digest}/m2-takeover-plan.json`, sha256: digest, bytes: "0" },
           exactAllowedDelta: planArtifact.exactAllowedDelta, plannedTargetManifest: planArtifact.plannedTargetManifest,
         }));
@@ -90,6 +100,6 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
               ownerGeneration: state.ownerGeneration } };
         });
       });
-    } finally { await mutex.release(); }
+    } finally { await finishControllerCommandOwner(owner, mutex, heldLock, failures, "commit-profile-takeover"); }
   } finally { await adapter.close(); }
 }
