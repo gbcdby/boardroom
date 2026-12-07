@@ -35,6 +35,7 @@ export interface RunV25TakeoverCommand {
     readonly requestId: string;
     readonly expectedPhase: "s2_profile_committed";
     readonly expectedJournalDigest: string;
+    readonly takeoverPlanDigest: string;
     readonly targetSchemaArtifacts: readonly {
       readonly table: string;
       readonly artifactDigest: string;
@@ -71,7 +72,7 @@ const takeoverSchema = z.object({ operation: z.literal("commit-profile-takeover"
 const targetSchemaArtifact = z.object({ table: id, artifactDigest: hash, createSqlSha256: hash }).strict();
 const v25TakeoverSchema = z.object({ operation: z.literal("run-v25-takeover"),
   request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id,
-    expectedPhase: z.literal("s2_profile_committed"), expectedJournalDigest: hash,
+    expectedPhase: z.literal("s2_profile_committed"), expectedJournalDigest: hash, takeoverPlanDigest: hash,
     targetSchemaArtifacts: z.array(targetSchemaArtifact).min(1).max(72) }).strict() }).strict();
 
 export function parseControllerCommand(value: unknown): ControllerServiceCommand {

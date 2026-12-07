@@ -11,6 +11,7 @@ const base = {
       controlRoot: "/tmp/control" },
     expectedSource: { kind: "sqlite", databaseInstanceId: "b".repeat(32), identityDigest: hash },
     requestId: "request-1", expectedPhase: "s2_profile_committed", expectedJournalDigest: hash,
+    takeoverPlanDigest: hash,
     targetSchemaArtifacts: [
       { table: "config_snapshots", artifactDigest: hash, createSqlSha256: hash },
       { table: "config_detach_snapshots", artifactDigest: "c".repeat(64), createSqlSha256: "d".repeat(64) },
