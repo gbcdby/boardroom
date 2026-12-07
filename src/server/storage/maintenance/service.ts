@@ -76,6 +76,8 @@ export async function runMaintenanceServiceCommand(options: MaintenanceServiceOp
   const command = parseControllerCommand(value);
   if (command.operation === "inspect-migration") return inspectMaintenance(options, command);
   if (command.operation === "commit-profile-takeover") return commitProfileTakeover(options, command);
+  // 3B 受控迁移命令尚未接入受信 service；fail-closed，不能落入通用 maintenance 流程。
+  if (command.operation === "run-v25-takeover") throw new MaintenanceFailure("request_conflict", "v25-takeover-not-wired");
   const request = command.request, plan = await loadPersistedPlan(request.plan, request.expectedSource);
   const owner = await createControllerOwner(options, plan), { adapter, descriptor } = owner, failures: unknown[] = [];
   let mutex: OperationMutex | undefined, sourceLock: SourceLock | undefined, scope: ControllerCommandScope | undefined;
