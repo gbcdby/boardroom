@@ -16,7 +16,7 @@ export interface V25TakeoverJournalInput {
   readonly frozenUniverseDigest: Digest;
   readonly contractDigest: Digest;
   readonly planSummaryDigest: Digest;
-  readonly archives: readonly { readonly ref: string; readonly sha256: Digest; readonly digest: Digest; readonly table: string; readonly column?: string }[];
+  readonly archives: readonly { readonly ref: string; readonly sha256: Digest; readonly digest: Digest; readonly table: string; readonly columns: readonly string[] }[];
   readonly targetSchemas: readonly { readonly table: string; readonly artifactDigest: Digest; readonly createSqlSha256: Digest }[];
   readonly completionProofDigest: Digest;
 }
@@ -44,7 +44,8 @@ export function buildV25TakeoverJournal(input: V25TakeoverJournalInput) {
     || !Array.isArray(input.archives) || !Array.isArray(input.targetSchemas)
     || !digest(input.completionProofDigest)) throw new Error("invalid_v25_takeover_journal");
   for (const archive of input.archives) {
-    if (!archive || typeof archive.table !== "string" || !archive.table || !digest(archive.sha256) || !digest(archive.digest)) throw new Error("invalid_v25_takeover_journal");
+    if (!archive || typeof archive.table !== "string" || !archive.table || !digest(archive.sha256) || !digest(archive.digest)
+      || !Array.isArray(archive.columns) || archive.columns.some((c: unknown) => typeof c !== "string" || !c)) throw new Error("invalid_v25_takeover_journal");
   }
   const seen = new Set<string>();
   for (const schema of input.targetSchemas) {

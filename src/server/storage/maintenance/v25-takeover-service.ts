@@ -93,9 +93,11 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
           const completion = assessV25TakeoverCompletion(expected, actual);
           if (!completion.complete) throw new Error("v25_takeover:migration_incomplete");
 
-          // guard manifest 只依赖表集合/触发器，DROP COLUMN 不改它；重算断言一致，否则回滚。
-          const guardAfter = await computeGuardInTx(tx);
-          if (guardAfter !== digests.guardAfterDigest) throw new MaintenanceFailure("source_changed", "v25-guard-changed");
+          // 新建表没有守卫触发器；按确定性 SQL 补装，保证迁移后所有非控制表受 guard 保护。
+          await installMissingGuardsInTx(tx);
+          // 验证 guard 完整性：任一非控制表缺触发器/定义不符即抛 guard_incomplete → 回滚。
+          // 注意：CREATE TABLE 改变表集合，manifest 值必然变化，不能用迁移前的值做相等断言。
+          await computeGuardInTx(tx);
 
           // archives 从真实归档 artifact 展开：额外列按表、额外表各一项，digest 为 artifact 的真实 sha256。
           const archives = prepared.archiveRef ? [
@@ -108,12 +110,13 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
               table: item.table, columns: item.columns as readonly string[],
             })),
           ] : [];
+          const previousArtifact = await store.readAnchoredJournal({ ref: journalRecordRef, sha256: journalDigest });
           const journal = buildV25TakeoverJournal({
             migrationId: plan.migrationId, source: request.expectedSource,
             plan: { ref: request.plan.immutablePlan.ref, sha256: request.plan.immutablePlan.sha256, bytes: request.plan.immutablePlan.bytes },
             requestId: request.requestId, requestDigest,
             predecessor: { record: { artifactId: journalRecordRef, digest: journalDigest }, sequence: state.journalSequence },
-            previousArtifact: { ref: journalRecordRef, sha256: journalDigest, bytes: String(controlBefore.journal_sequence) },
+            previousArtifact,
             fenceEpoch: state.fenceEpoch, ownerGeneration: state.ownerGeneration,
             beforeCatalogDigest: digests.beforeCatalogDigest, afterCatalogDigest: digests.afterCatalogDigest,
             frozenUniverseDigest: FROZEN_P1_UNIVERSE_DIGEST,
@@ -138,10 +141,25 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
 async function computeGuardInTx(tx: DbTransaction): Promise<string> {
   // 与 sqliteGuardManifestFromRows 同语义：从事务内真实表/触发器算 guard manifest。
   const { sqliteGuardManifestFromRows } = await import("../schema-guards.ts");
-  const tables = (await tx.query<{ name: string }>(
+  const tableNames = (await tx.query<{ name: string }>(
     "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
     .map(r => r.name).filter(n => n !== "storage_maintenance" && n !== "storage_source_clients");
   const triggers = await tx.query<{ name: string; sql: string }>(
     "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'");
-  return sqliteGuardManifestFromRows(tables, triggers, 2);
+  return sqliteGuardManifestFromRows(tableNames, triggers, 2);
+}
+
+/** 为事务内新建、尚无守卫触发器的非控制表安装确定性 br_storage_ 触发器（幂等）。 */
+async function installMissingGuardsInTx(tx: DbTransaction): Promise<void> {
+  const { sqliteGuardTriggersForTables } = await import("../schema-guards.ts");
+  const tableNames = (await tx.query<{ name: string }>(
+    "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
+    .map(r => r.name).filter(n => n !== "storage_maintenance" && n !== "storage_source_clients");
+  const installed = new Set((await tx.query<{ name: string }>(
+    "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'")).map(r => r.name));
+  for (const { name, sql } of sqliteGuardTriggersForTables(tableNames)) {
+    if (installed.has(name)) continue;
+    await tx.exec(sql);
+    installed.add(name);
+  }
 }

@@ -11,7 +11,7 @@ const base: V25TakeoverJournalInput = {
   predecessor: { record: { artifactId: "journals/migration/1", digest: h }, sequence: 1 },
   previousArtifact: artifact, fenceEpoch: 2, ownerGeneration: 1,
   beforeCatalogDigest: h, afterCatalogDigest: h2, frozenUniverseDigest: h, contractDigest: h2, planSummaryDigest: h,
-  archives: [{ ref: "m2/archive", sha256: h, digest: h2, table: "agent_profiles", column: "created_at" }],
+  archives: [{ ref: "m2/archive", sha256: h, digest: h2, table: "agent_profiles", columns: ["created_at"] }],
   targetSchemas: [{ table: "config_snapshots", artifactDigest: h, createSqlSha256: h2 }],
   completionProofDigest: h,
 };
@@ -36,7 +36,7 @@ test("V25JRNL-02: 非法 digest / 重复 target schema / 缺字段一律拒绝",
   rejects({ ...base, requestDigest: "bad" });
   rejects({ ...base, completionProofDigest: "bad" });
   rejects({ ...base, targetSchemas: [{ table: "t", artifactDigest: h, createSqlSha256: h }, { table: "t", artifactDigest: h, createSqlSha256: h }] });
-  rejects({ ...base, archives: [{ ref: "x", sha256: "bad", digest: h, table: "t" }] });
+  rejects({ ...base, archives: [{ ref: "x", sha256: "bad", digest: h, table: "t", columns: [] }] });
   const { requestId: _requestId, ...missing } = base;
   rejects(missing as V25TakeoverJournalInput);
 });

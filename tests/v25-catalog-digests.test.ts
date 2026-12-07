@@ -6,7 +6,7 @@ import { DATABASE_FILE_NAME } from "../src/server/db/database.ts";
 import { computeV25CatalogDigests } from "../src/server/identity/v25-catalog-digests.ts";
 import { identityFixture } from "./helpers/identity-fixture.ts";
 
-test("V25DIG-01: 四个 digest 均来自真实观察，guard 前后相等且 before/after catalog 不同", async () => {
+test("V25DIG-01: 四个 digest 均来自真实观察，guard 字段为迁移前起点声明且确定性", async () => {
   const f = await identityFixture("sqlite", 22);
   const db = new Database(path.join(f.dir, DATABASE_FILE_NAME), { readonly: true, fileMustExist: true });
   try {

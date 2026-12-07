@@ -1,4 +1,5 @@
 import { digestJson } from "../storage/maintenance/canonical.ts";
+import { FROZEN_P1_UNIVERSE_DIGEST } from "./v25-takeover-migration.ts";
 import { verifiedTargetSchemaRef, type VerifiedTargetSchemaRef } from "./v25-takeover-steps.ts";
 
 type ArtifactLike = { readonly ref: string; readonly sha256: string; readonly bytes: string };
@@ -33,6 +34,8 @@ export async function loadVerifiedTargetSchemas(store: StoreReader,
       throw new Error("load_target_schema:body_mismatch");
     if (digestJson(payload) !== declaration.artifactDigest) throw new Error("load_target_schema:payload_digest_mismatch");
     if (payload.createSqlSha256 !== declaration.createSqlSha256) throw new Error("load_target_schema:create_sql_digest_mismatch");
+    if (payload.frozenUniverseDigest !== undefined && payload.frozenUniverseDigest !== FROZEN_P1_UNIVERSE_DIGEST)
+      throw new Error("load_target_schema:universe_digest_mismatch");
     const envelope = Object.freeze({ formatVersion: 1 as const, kind: "v25-takeover-target-schema" as const, payload });
     const verified = { digest: digestJson(envelope), envelope };
     result.set(declaration.table, verifiedTargetSchemaRef({ table: declaration.table, ref, verified }));
