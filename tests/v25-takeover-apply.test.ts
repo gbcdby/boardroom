@@ -115,3 +115,18 @@ test("V25APPLY-05: 构造器产出计划可直接被执行器接受（ddlDigest 
     assert.deepEqual(cols, ["id", "note"]);
   } finally { s.close(); }
 });
+
+test("V25APPLY-06: DDL 执行失败被包装为带上下文的错误码（R3B-004）", async () => {
+  const db = new Database(":memory:"); const s = session(db);
+  try {
+    db.exec('CREATE TABLE "t" ("id" TEXT PRIMARY KEY, "extra" TEXT)');
+    db.exec('CREATE INDEX "ix_extra" ON "t"("extra")');
+    const plan = planOf([
+      { kind: "rebuild-table", table: "t", schemaRef: "m2/t", schemaArtifactDigest: h, createSqlSha256: h, preservedColumns: ["extra"] },
+    ]);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      await assert.rejects(applyV25TakeoverActions(s, plan, new Map()), /ddl_execution_failed:drop-column:t\.extra/);
+    } finally { db.exec("ROLLBACK"); }
+  } finally { s.close(); }
+});

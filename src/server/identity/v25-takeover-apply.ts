@@ -43,7 +43,8 @@ export async function applyV25TakeoverActions(
         break; // 归档是证据，DDL 由 service 在事务外先发布并确认耐久
       case "alter-table":
         if (sha256(action.sql) !== action.ddlDigest) fail("ddl_digest_mismatch");
-        await tx.exec(action.sql);
+        try { await tx.exec(action.sql); }
+        catch (cause) { throw new Error(`v25_takeover_apply:ddl_execution_failed:alter-table:${action.table}.${action.name}`, { cause }); }
         executed.push(action.sql);
         break;
       case "rebuild-table": {
@@ -53,7 +54,8 @@ export async function applyV25TakeoverActions(
         if (!action.preservedColumns.length) fail("empty_rebuild_columns");
         for (const column of action.preservedColumns) {
           if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(column)) fail("invalid_rebuild_column");
-          await tx.exec(`ALTER TABLE ${quote(action.table)} DROP COLUMN ${quote(column)}`);
+          try { await tx.exec(`ALTER TABLE ${quote(action.table)} DROP COLUMN ${quote(column)}`); }
+          catch (cause) { throw new Error(`v25_takeover_apply:ddl_execution_failed:drop-column:${action.table}.${column}`, { cause }); }
           executed.push(`DROP COLUMN ${action.table}.${column}`);
         }
         recreated.push(action.table);
@@ -63,7 +65,8 @@ export async function applyV25TakeoverActions(
         const sql = createSqlByHash.get(action.createSqlSha256);
         if (sql === undefined) fail("missing_create_sql");
         if (sha256(sql) !== action.createSqlSha256) fail("create_sql_digest_mismatch");
-        await tx.exec(sql);
+        try { await tx.exec(sql); }
+        catch (cause) { throw new Error(`v25_takeover_apply:ddl_execution_failed:create-table:${action.table}`, { cause }); }
         recreated.push(action.table);
         executed.push(sql);
         break;
