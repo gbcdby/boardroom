@@ -38,41 +38,44 @@ test("V25APPLY-01: alter-table 动作在事务内执行并校验 SQL digest", as
   } finally { s.close(); }
 });
 
-test("V25APPLY-02: 循环 FK 两表在同事务重建成功（defer_foreign_keys）", async () => {
+test("V25APPLY-02: 额外列表按 DROP COLUMN 重建，保留冻结列数据且不破坏循环 FK", async () => {
   const db = new Database(":memory:"); const s = session(db);
   try {
-    db.exec("CREATE TABLE a(id TEXT PRIMARY KEY, b_id TEXT REFERENCES b(id))");
+    db.exec("CREATE TABLE a(id TEXT PRIMARY KEY, b_id TEXT REFERENCES b(id), extra TEXT)");
     db.exec("CREATE TABLE b(id TEXT PRIMARY KEY, a_id TEXT REFERENCES a(id))");
-    db.exec("INSERT INTO a VALUES('a1',NULL); INSERT INTO b VALUES('b1','a1'); UPDATE a SET b_id='b1'");
-    const createA = "CREATE TABLE a(id TEXT PRIMARY KEY, b_id TEXT REFERENCES b(id))";
-    const createB = "CREATE TABLE b(id TEXT PRIMARY KEY, a_id TEXT REFERENCES a(id))";
+    db.exec("INSERT INTO b VALUES('b1',NULL); INSERT INTO a VALUES('a1','b1','junk'); UPDATE b SET a_id='a1'");
     const plan = planOf([
-      { kind: "rebuild-table", table: "a", schemaRef: "m2/a", schemaArtifactDigest: h, createSqlSha256: sha256(createA), preservedColumns: [] },
-      { kind: "rebuild-table", table: "b", schemaRef: "m2/b", schemaArtifactDigest: h, createSqlSha256: sha256(createB), preservedColumns: [] },
+      { kind: "rebuild-table", table: "a", schemaRef: "m2/a", schemaArtifactDigest: h, createSqlSha256: h, preservedColumns: ["extra"] },
     ]);
     db.exec("BEGIN IMMEDIATE");
     try {
-      const result = await applyV25TakeoverActions(s, plan, new Map([[sha256(createA), createA],[sha256(createB), createB]]));
+      const result = await applyV25TakeoverActions(s, plan, new Map());
       db.exec("COMMIT");
-      assert.deepEqual([...result.recreated], ["a", "b"]);
+      assert.deepEqual([...result.recreated], ["a"]);
     } catch (e) { db.exec("ROLLBACK"); throw e; }
     assert.equal(fkCheck(db), 0);
-    // 执行器只重建 schema；数据回填由 service 层从归档恢复，此处只验证结构存在。
-    assert.equal((db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('a','b')").get() as { n: number }).n, 2);
+    const cols = (db.prepare("PRAGMA table_info(a)").all() as { name: string }[]).map(c => c.name);
+    assert.deepEqual(cols, ["id", "b_id"]); // extra 已移除，冻结列保留
+    assert.deepEqual(db.prepare("SELECT * FROM a").get(), { id: "a1", b_id: "b1" }); // 数据保留
+    assert.deepEqual(db.prepare("SELECT a_id FROM b").get(), { a_id: "a1" }); // 循环 FK 未破坏
   } finally { s.close(); }
 });
 
-test("V25APPLY-03: 缺 createSql / digest 不符 / 计划伪造一律拒绝", async () => {
+test("V25APPLY-03: create-table 缺 createSql / digest 不符 / 空 rebuild 列 / 计划伪造一律拒绝", async () => {
   const db = new Database(":memory:"); const s = session(db);
   try {
     db.exec("CREATE TABLE t (id TEXT PRIMARY KEY)");
-    const sql = "CREATE TABLE t (id TEXT PRIMARY KEY, x TEXT)";
-    const makePlan = (createSqlSha256: string) => planOf([
-      { kind: "rebuild-table", table: "t", schemaRef: "m2/t", schemaArtifactDigest: h, createSqlSha256, preservedColumns: [] },
+    const sql = "CREATE TABLE missing (id TEXT PRIMARY KEY, x TEXT)";
+    const makeCreatePlan = (createSqlSha256: string) => planOf([
+      { kind: "create-table", table: "missing", schemaRef: "m2/missing", schemaArtifactDigest: h, createSqlSha256 },
     ]);
-    await assert.rejects(applyV25TakeoverActions(s, makePlan(sha256(sql)), new Map()), /missing_create_sql/);
-    await assert.rejects(applyV25TakeoverActions(s, makePlan(h), new Map([[h, sql]])), /create_sql_digest_mismatch/);
-    const forged = { ...makePlan(sha256(sql)), digest: h };
+    await assert.rejects(applyV25TakeoverActions(s, makeCreatePlan(sha256(sql)), new Map()), /missing_create_sql/);
+    await assert.rejects(applyV25TakeoverActions(s, makeCreatePlan(h), new Map([[h, sql]])), /create_sql_digest_mismatch/);
+    const emptyRebuild = planOf([
+      { kind: "rebuild-table", table: "t", schemaRef: "m2/t", schemaArtifactDigest: h, createSqlSha256: h, preservedColumns: [] },
+    ]);
+    await assert.rejects(applyV25TakeoverActions(s, emptyRebuild, new Map()), /empty_rebuild_columns/);
+    const forged = { ...makeCreatePlan(sha256(sql)), digest: h };
     await assert.rejects(applyV25TakeoverActions(s, forged, new Map([[sha256(sql), sql]])), /plan_digest_mismatch/);
   } finally { s.close(); }
 });

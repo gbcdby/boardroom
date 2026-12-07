@@ -47,13 +47,16 @@ export async function applyV25TakeoverActions(
         executed.push(action.sql);
         break;
       case "rebuild-table": {
-        const sql = createSqlByHash.get(action.createSqlSha256);
-        if (sql === undefined) fail("missing_create_sql");
-        if (sha256(sql) !== action.createSqlSha256) fail("create_sql_digest_mismatch");
-        await tx.exec(`DROP TABLE ${quote(action.table)}`);
-        await tx.exec(sql);
+        // 有额外列的表：逐列 DROP COLUMN 移除额外列，保留全部冻结列数据。
+        // 不用 DROP+CREATE：循环 FK 下会失败且丢失冻结列数据；不用 RENAME：
+        // SQLite 会改写引用产生悬空 FK。preservedColumns 来自归档器，已由 3A 步骤编排固定。
+        if (!action.preservedColumns.length) fail("empty_rebuild_columns");
+        for (const column of action.preservedColumns) {
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(column)) fail("invalid_rebuild_column");
+          await tx.exec(`ALTER TABLE ${quote(action.table)} DROP COLUMN ${quote(column)}`);
+          executed.push(`DROP COLUMN ${action.table}.${column}`);
+        }
         recreated.push(action.table);
-        executed.push(sql);
         break;
       }
       case "create-table": {
