@@ -88,3 +88,15 @@ test("V25PUB-03: 混合定义（合法+非法）整体拒绝，不发布合法�
   ]), /target_schema_mismatch/);
   assert.equal(store.objects.size, 0); // 合法定义在非法定义之后，也不得被发布
 });
+
+test("V25PUB-04: 非数组 definitions 与非法 provenance 带码拒绝（不抛裸 TypeError）", async () => {
+  const store = mockStore();
+  await assert.rejects(publishVerifiedTargetSchemas(store as never, source, sourceCatalogDigest, "not-array" as never),
+    /publish_target_schema:empty_definitions/);
+  await assert.rejects(publishVerifiedTargetSchemas(store as never, { ...source, sha256: "bad" }, sourceCatalogDigest,
+    [{ table: "config_snapshots", createSql: authoritativeDdl("config_snapshots") }]),
+    /publish_target_schema:invalid_provenance/);
+  await assert.rejects(publishVerifiedTargetSchemas(store as never, source, "bad",
+    [{ table: "config_snapshots", createSql: authoritativeDdl("config_snapshots") }]),
+    /publish_target_schema:invalid_provenance/);
+});

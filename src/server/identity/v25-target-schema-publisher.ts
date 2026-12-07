@@ -29,7 +29,9 @@ export async function publishVerifiedTargetSchemas(
   sourceCatalogDigest: string,
   definitions: readonly V25TargetSchemaSource[],
 ): Promise<readonly PublishedTargetSchema[]> {
-  if (!definitions.length) throw new Error("publish_target_schema:empty_definitions");
+  if (!Array.isArray(definitions) || definitions.length === 0) throw new Error("publish_target_schema:empty_definitions");
+  if (!source || !source.ref || !/^[a-f0-9]{64}$/.test(source.sha256) || !/^[0-9]+$/.test(source.bytes)
+    || !/^[a-f0-9]{64}$/.test(sourceCatalogDigest)) throw new Error("publish_target_schema:invalid_provenance");
   const seen = new Set<string>();
   for (const definition of definitions) {
     if (!definition || typeof definition.table !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(definition.table)
