@@ -23,13 +23,14 @@ function mockTx(row: Record<string, string | number | null>) {
     async exec(sql: string, params: readonly unknown[] = []) {
       lastUpdate = sql;
       // 模拟 CAS：按 WHERE 的 expected 值判断（取 params 后半段）
-      const setMatch = /SET journal_record_ref=\?,journal_digest=\?,journal_sequence=\?/.test(sql);
-      if (setMatch && params.length === 18) {
-        const expected = params.slice(3) as (string | number | null)[];
+      const setMatch = /SET journal_record_ref=\?,journal_digest=\?,journal_sequence=\?,guard_manifest_digest=\?/.test(sql);
+      if (setMatch && params.length === 19) {
+        const expected = params.slice(4) as (string | number | null)[];
         const keys = Object.keys(current);
         const ok = keys.every((k, i) => expected[i] === null ? current[k] === null : String(expected[i]) === String(current[k]));
         if (!ok) return 0;
-        current = { ...current, journal_record_ref: params[0] as string, journal_digest: params[1] as string, journal_sequence: params[2] as number | string };
+        current = { ...current, journal_record_ref: params[0] as string, journal_digest: params[1] as string,
+          journal_sequence: params[2] as number | string, guard_manifest_digest: params[3] as string };
         return 1;
       }
       return 0;
@@ -38,13 +39,14 @@ function mockTx(row: Record<string, string | number | null>) {
   return { tx, get current() { return current; }, get lastUpdate() { return lastUpdate; } };
 }
 
-test("V25COMMIT-01: 合法 CAS 只推进 journal 三字段，terminal/protocol/admission 不变", async () => {
+test("V25COMMIT-01: 合法 CAS 推进 journal 三字段+guard digest，terminal/protocol/admission 不变", async () => {
   const row = v2Row();
   const m = mockTx(row);
-  const after = { journalRecordRef: "journals/x/2", journalDigest: "c".repeat(64), journalSequence: "2" };
+  const after = { journalRecordRef: "journals/x/2", journalDigest: "c".repeat(64), journalSequence: "2", guardManifestDigest: "d".repeat(64) };
   await commitV25TakeoverInTx(m.tx, { expectedControl: row, after });
   assert.equal(Number(m.current.journal_sequence), 2);
   assert.equal(m.current.journal_digest, after.journalDigest);
+  assert.equal(m.current.guard_manifest_digest, after.guardManifestDigest);
   assert.equal(m.current.protocol_version, 2);
   assert.equal(m.current.admission, "sealed");
   assert.equal(m.current.profile_takeover_terminal_json, null);
@@ -53,7 +55,7 @@ test("V25COMMIT-01: 合法 CAS 只推进 journal 三字段，terminal/protocol/a
 test("V25COMMIT-02: expected 不符（并发改动）或非前态一律拒绝", async () => {
   const row = v2Row();
   const m = mockTx(row);
-  const after = { journalRecordRef: "journals/x/2", journalDigest: "c".repeat(64), journalSequence: "2" };
+  const after = { journalRecordRef: "journals/x/2", journalDigest: "c".repeat(64), journalSequence: "2", guardManifestDigest: "d".repeat(64) };
   await assert.rejects(commitV25TakeoverInTx(m.tx, { expectedControl: v2Row({ journal_sequence: 999 }), after }), /source_changed/);
   const m2 = mockTx(v2Row({ admission: "open" }));
   await assert.rejects(commitV25TakeoverInTx(m2.tx, { expectedControl: v2Row({ admission: "open" }), after }), /source_changed/);

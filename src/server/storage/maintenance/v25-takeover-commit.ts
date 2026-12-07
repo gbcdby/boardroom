@@ -11,12 +11,15 @@ export interface V25TakeoverControlCommitInput {
     readonly journalRecordRef: string;
     readonly journalDigest: string;
     readonly journalSequence: string;
+    readonly guardManifestDigest: string;
   };
 }
 
 /**
- * 3B 迁移的同事务 control 更新：只推进 journal 三字段，
+ * 3B 迁移的同事务 control 更新：推进 journal 三字段 + guard_manifest_digest，
  * protocol_version 保持 2、admission 保持 sealed、terminal 保持 null（为提交 B 保留前置）。
+ * guard digest 必须刷新为事务内重算的 post-state 值：含建表迁移会改变表集合，
+ * 若不刷新，后续 withSourceLock 的 assertSqliteGuardCoverage 会因 manifest 过期而拒绝所有维护命令。
  * 整行 CAS：任何字段被并发改动即失败。不发布 journal、不推断 COMMIT。
  */
 export async function commitV25TakeoverInTx(tx: DbTransaction, input: V25TakeoverControlCommitInput): Promise<void> {
@@ -38,10 +41,12 @@ export async function commitV25TakeoverInTx(tx: DbTransaction, input: V25Takeove
   }
   if (!/^[a-f0-9]{64}$/.test(input.after.journalDigest)
     || !/^[1-9][0-9]*$/.test(input.after.journalSequence)
+    || !/^[a-f0-9]{64}$/.test(input.after.guardManifestDigest)
     || !input.after.journalRecordRef) reject();
 
   const changed = { journal_record_ref: input.after.journalRecordRef,
-    journal_digest: input.after.journalDigest, journal_sequence: input.after.journalSequence };
+    journal_digest: input.after.journalDigest, journal_sequence: input.after.journalSequence,
+    guard_manifest_digest: input.after.guardManifestDigest };
   const fields = Object.keys(changed);
   const assignments = fields.map(name => `${name}=?`).join(",");
   const predicates = names.map(name => `${name} IS ?`);

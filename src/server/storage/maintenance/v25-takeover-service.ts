@@ -95,9 +95,9 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
 
           // 新建表没有守卫触发器；按确定性 SQL 补装，保证迁移后所有非控制表受 guard 保护。
           await installMissingGuardsInTx(tx);
-          // 验证 guard 完整性：任一非控制表缺触发器/定义不符即抛 guard_incomplete → 回滚。
+          // 验证 guard 完整性并取迁移后真实 manifest（用于刷新 control 的 guard_manifest_digest）。
           // 注意：CREATE TABLE 改变表集合，manifest 值必然变化，不能用迁移前的值做相等断言。
-          await computeGuardInTx(tx);
+          const guardAfterManifest = await computeGuardInTx(tx);
 
           // archives 从真实归档 artifact 展开：额外列按表、额外表各一项，digest 为 artifact 的真实 sha256。
           const archives = prepared.archiveRef ? [
@@ -126,7 +126,8 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
           const journalRef = await store.putJson("journal", journal);
           await store.confirmDurable(journalRef);
           await commitV25TakeoverInTx(tx, { expectedControl: controlBefore,
-            after: { journalRecordRef: journalRef.ref, journalDigest: journalRef.sha256, journalSequence: String(journal.sequence) } });
+            after: { journalRecordRef: journalRef.ref, journalDigest: journalRef.sha256,
+              journalSequence: String(journal.sequence), guardManifestDigest: guardAfterManifest } });
           return { status: "s2_profile_committed" as const, phase: "s2_profile_committed" as const,
             ref: { migrationId: plan.migrationId, source: observed.source, planDigest: request.plan.planDigest,
               fenceEpoch: state.fenceEpoch, journal: journalRef, journalSequence: journal.sequence,
