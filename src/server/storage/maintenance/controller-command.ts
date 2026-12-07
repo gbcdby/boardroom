@@ -26,7 +26,24 @@ export interface CommitProfileTakeoverCommand {
     readonly takeoverPlanDigest: string;
   };
 }
-export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand;
+/** 3B 受控迁移命令；只携带 artifact 引用与期望值，不携带 SQL/正文/归档内容/成功标志。 */
+export interface RunV25TakeoverCommand {
+  readonly operation: "run-v25-takeover";
+  readonly request: {
+    readonly plan: PersistedPlanRef;
+    readonly expectedSource: SourceRef;
+    readonly requestId: string;
+    readonly expectedPhase: "s2_profile_committed";
+    readonly expectedJournalDigest: string;
+    readonly takeoverPlanDigest: string;
+    readonly targetSchemaArtifacts: readonly {
+      readonly table: string;
+      readonly artifactDigest: string;
+      readonly createSqlSha256: string;
+    }[];
+  };
+}
+export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand | RunV25TakeoverCommand;
 export interface ControllerSelection {
   readonly originalCwd: string;
   readonly expectedSourceId: string;
@@ -52,7 +69,23 @@ const takeoverSchema = z.object({ operation: z.literal("commit-profile-takeover"
   request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id,
     expectedPhase: z.literal("snapshot_ready"), expectedJournalDigest: hash, takeoverPlanDigest: hash }).strict() }).strict();
 
+const targetSchemaArtifact = z.object({ table: id, artifactDigest: hash, createSqlSha256: hash }).strict();
+const v25TakeoverSchema = z.object({ operation: z.literal("run-v25-takeover"),
+  request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id,
+    expectedPhase: z.literal("s2_profile_committed"), expectedJournalDigest: hash, takeoverPlanDigest: hash,
+    targetSchemaArtifacts: z.array(targetSchemaArtifact).min(1).max(72) }).strict() }).strict();
+
 export function parseControllerCommand(value: unknown): ControllerServiceCommand {
+  if (value !== null && typeof value === "object" && "operation" in value && value.operation === "run-v25-takeover") {
+    const parsed = v25TakeoverSchema.safeParse(value);
+    if (parsed.success) {
+      // 同一张表不得声明两份 target schema artifact。
+      const tables = parsed.data.request.targetSchemaArtifacts.map(item => item.table);
+      if (new Set(tables).size !== tables.length) throw new MaintenanceFailure("request_conflict", "controller-command");
+      return parsed.data;
+    }
+    throw new MaintenanceFailure("request_conflict", "controller-command");
+  }
   if (value !== null && typeof value === "object" && "operation" in value && value.operation === "commit-profile-takeover") {
     const parsed = takeoverSchema.safeParse(value);
     if (parsed.success) return parsed.data;

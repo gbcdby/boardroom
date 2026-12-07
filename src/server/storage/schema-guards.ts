@@ -28,6 +28,14 @@ function manifest(kind: "sqlite"|"postgres", tables: readonly string[], protocol
   return createHash("sha256").update(JSON.stringify({protocol,kind,tables,
     definition:kind==="sqlite" ? tables.flatMap(t=>events.map(e=>sqliteGuard(t,e))) : pgBody})).digest("hex");
 }
+/** 纯计算：给定表集合计算 sqlite guard manifest，不读取库、不检查触发器是否安装。 */
+export function sqliteGuardManifestForTables(tables: readonly string[], protocol: 1 | 2): string {
+  return manifest("sqlite", tables, protocol);
+}
+/** 纯计算：给定表集合返回应安装的确定性守卫触发器（名称+SQL），供受信事务为新建表安装。 */
+export function sqliteGuardTriggersForTables(tables: readonly string[]): readonly { readonly name: string; readonly sql: string }[] {
+  return tables.flatMap(table => events.map(event => ({ name: triggerName(table, event), sql: sqliteGuard(table, event) })));
+}
 function sqliteTables(db: Database.Database): string[] {
   const rows = db.prepare("SELECT name, sql FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as {name:string;sql:string}[];
   if (rows.some(r=>/^CREATE VIRTUAL TABLE/i.test(r.sql))) throw new StorageMaintenanceError("guard_incomplete");
