@@ -23,7 +23,7 @@ interface RootMarker {
 const DIGEST = /^[a-f0-9]{64}$/;
 const UUID = /^[a-zA-Z0-9_-]{1,100}$/;
 const RAW = new Set<ObjectKind>(["source-file-payload", "database-snapshot"]);
-const KINDS = new Set<ObjectKind>(["plan", "journal", "source-files", "source-file-payload", "database-snapshot", "database-manifests", "capability", "restore-bundle", "publication", "verification", "receipt", "m2-takeover-plan", "m2-activation-receipt"]);
+const KINDS = new Set<ObjectKind>(["plan", "journal", "source-files", "source-file-payload", "database-snapshot", "database-manifests", "capability", "restore-bundle", "publication", "verification", "receipt", "m2-takeover-plan", "m2-activation-receipt", "v25-takeover-archive", "v25-takeover-migration", "v25-takeover-target-schema"]);
 const uid = () => process.getuid?.();
 const id = (file: string, value: { dev: bigint; ino: bigint }): PathIdentity => ({ path: file, device: String(value.dev), inode: String(value.ino) });
 
@@ -114,7 +114,7 @@ function assertRef(ref: ArtifactRef): ObjectKind {
     throw new MaintenanceFailure("snapshot_invalid");
   if (ref.ref === `plans/${ref.sha256}.json`) return "plan";
   if (new RegExp(`^journals/[a-zA-Z0-9_-]{1,100}/[1-9][0-9]*-${ref.sha256}\\.json$`).test(ref.ref)) return "journal";
-  const match = /^snapshots\/([a-f0-9]{64})\/([a-z-]+)\.(json|bin)$/.exec(ref.ref);
+  const match = /^snapshots\/([a-f0-9]{64})\/([a-z0-9-]+)\.(json|bin)$/.exec(ref.ref);
   if (!match || match[1] !== ref.sha256 || !KINDS.has(match[2] as ObjectKind)
     || ["plan", "journal"].includes(match[2]!) || match[3] !== (RAW.has(match[2] as ObjectKind) ? "bin" : "json"))
     throw new MaintenanceFailure("snapshot_invalid");
