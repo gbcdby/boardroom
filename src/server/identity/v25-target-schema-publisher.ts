@@ -1,4 +1,4 @@
-import type { SourceRef, ArtifactRef } from "../storage/maintenance/types.ts";
+import type { ArtifactRef } from "../storage/maintenance/types.ts";
 import type { ArtifactStore } from "../storage/maintenance/objects.ts";
 import { digestJson } from "../storage/maintenance/canonical.ts";
 import { verifySqliteTargetSchema } from "./v25-takeover-target-schema.ts";

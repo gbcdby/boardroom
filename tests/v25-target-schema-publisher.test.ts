@@ -78,3 +78,13 @@ test("V25PUB-02: 非法 DDL 整体拒绝不发布部分 artifact；重复表拒�
     { table: "config_snapshots", createSql: authoritativeDdl("config_snapshots") },
   ]), /duplicate_table/);
 });
+
+test("V25PUB-03: 混合定义（合法+非法）整体拒绝，不发布合法那部分（R-153-3D-002）", async () => {
+  const store = mockStore();
+  const badSql = authoritativeDdl("config_snapshots").replace('"content_json" TEXT', '"content_json" BLOB');
+  await assert.rejects(publishVerifiedTargetSchemas(store as never, source, sourceCatalogDigest, [
+    { table: "config_detach_snapshots", createSql: authoritativeDdl("config_detach_snapshots") },
+    { table: "config_snapshots", createSql: badSql },
+  ]), /target_schema_mismatch/);
+  assert.equal(store.objects.size, 0); // 合法定义在非法定义之后，也不得被发布
+});
