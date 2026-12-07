@@ -40,3 +40,16 @@ test("V25LOAD-02: body 篡改 / createSql 不匹配 / 错 digest / 错表一律�
   await rejects(store(payload, { ...ref, sha256: h })); // ref.sha256 与声明不符
   await rejects(store(), { ...declaration, table: "other_table" }); // 声明表与 body 不符
 });
+
+test("V25LOAD-03: frozenUniverseDigest 与冻结基准不符被拒（即使 body digest 自洽，STD-004）", async () => {
+  const wrong = { ...payload, frozenUniverseDigest: "f".repeat(64) };
+  const wrongDigest = digestJson(wrong);
+  const wrongRef = { ref: `snapshots/${wrongDigest}/v25-takeover-target-schema.json`, sha256: wrongDigest, bytes: "256" };
+  const s = {
+    resolveJsonRef: async (_kind: "v25-takeover-target-schema", digest: string) => digest === wrongDigest ? wrongRef : { ...wrongRef, sha256: digest },
+    readJson: async () => wrong,
+  };
+  await assert.rejects(
+    loadVerifiedTargetSchemas(s, [{ table, artifactDigest: wrongDigest, createSqlSha256: payload.createSqlSha256 }]),
+    /universe_digest_mismatch/);
+});

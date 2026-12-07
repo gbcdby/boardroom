@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import test from "node:test";
-import { sqliteGuardManifestForTables, sqliteGuardTriggersForTables } from "../src/server/storage/schema-guards.ts";
+import { sqliteGuardManifestForTables, sqliteGuardManifestFromRows, sqliteGuardTriggersForTables } from "../src/server/storage/schema-guards.ts";
 
 test("V25GUARD-INST-01: 新表装确定性触发器后 guard manifest 可计算（STD-001 回归）", () => {
   const db = new Database(":memory:");
@@ -30,5 +30,8 @@ test("V25GUARD-INST-01: 新表装确定性触发器后 guard manifest 可计算�
   const expectedNames = sqliteGuardTriggersForTables(tables).map(t => t.name).sort();
   assert.deepEqual(installedNames, expectedNames);
   assert.match(expected, /^[a-f0-9]{64}$/);
+  // 与 service 完全相同的验证路径：装完后按真实触发器集合算 manifest 不抛 guard_incomplete。
+  const verified = sqliteGuardManifestFromRows(tables, triggers(), 2);
+  assert.equal(verified, expected);
   db.close();
 });
