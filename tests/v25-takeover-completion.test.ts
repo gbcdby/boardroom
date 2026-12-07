@@ -34,3 +34,14 @@ test("V25CMP-02: 缺列/额外列/额外表/乱序均判定未完成", () => {
   const reordered = expected.map((t, i) => i === 0 ? { table: t.table, columns: [...t.columns].reverse() } : t);
   assert.equal(assessV25TakeoverCompletion(expected, reordered).complete, false);
 });
+
+test("V25CMP-03: 同名列声明类型不同判定未完成（防同名异型错误解锁提交 B）", () => {
+  const wrongType = expected.map((t, i) => i === 0
+    ? { table: t.table, columns: t.columns.map((c, j) => j === 0 ? { name: c.name, declaredType: c.declaredType === "TEXT" ? "INTEGER" : "TEXT" } : c) }
+    : t);
+  const r = assessV25TakeoverCompletion(expected, wrongType);
+  assert.equal(r.complete, false);
+  assert.equal(r.proof.typeMismatchCount, 1);
+  assert.equal(r.typeMismatches[0]!.table, expected[0]!.table);
+  assert.equal(r.proof.typeMismatches[0]!.column, expected[0]!.columns[0]!.name);
+});

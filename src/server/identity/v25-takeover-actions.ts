@@ -1,4 +1,4 @@
-import { digestJson } from "../storage/maintenance/canonical.ts";
+import { digestJson, sha256 } from "../storage/maintenance/canonical.ts";
 import { buildV25AddColumnDdl } from "./v25-add-column-ddl.ts";
 import type { V25TakeoverStep } from "./v25-takeover-steps.ts";
 
@@ -29,7 +29,8 @@ export function buildV25TakeoverActions(steps: readonly V25TakeoverStep[]) {
         break;
       case "add-column": {
         const ddl = buildV25AddColumnDdl({ table: step.table, name: step.name, declaredType: step.declaredType });
-        actions.push({ kind: "alter-table", table: step.table, name: step.name, sql: ddl.body.sql, ddlDigest: ddl.digest });
+        // ddlDigest 必须与执行器校验一致：sha256(sql)，不是 ddl.body 的 canonical digest。
+        actions.push({ kind: "alter-table", table: step.table, name: step.name, sql: ddl.body.sql, ddlDigest: sha256(ddl.body.sql) });
         break;
       }
       case "rebuild-table":

@@ -3,7 +3,7 @@ import Database from "better-sqlite3";
 import test from "node:test";
 import type { DbRow, DbTransaction } from "../src/server/db/driver.ts";
 import { digestJson, sha256 } from "../src/server/storage/maintenance/canonical.ts";
-import type { V25TakeoverAction } from "../src/server/identity/v25-takeover-actions.ts";
+import { buildV25TakeoverActions, type V25TakeoverAction } from "../src/server/identity/v25-takeover-actions.ts";
 import { applyV25TakeoverActions } from "../src/server/identity/v25-takeover-apply.ts";
 
 interface Session extends DbTransaction { close(): void }
@@ -92,5 +92,26 @@ test("V25APPLY-04: 预检存在悬空 FK 时拒绝执行", async () => {
     db.exec("BEGIN IMMEDIATE");
     try { await assert.rejects(applyV25TakeoverActions(s, plan, new Map()), /precheck_foreign_key_violation/); }
     finally { db.exec("ROLLBACK"); }
+  } finally { s.close(); }
+});
+
+test("V25APPLY-05: 构造器产出计划可直接被执行器接受（ddlDigest 契约一致，R3B-001 回归）", async () => {
+  const db = new Database(":memory:"); const s = session(db);
+  try {
+    db.exec('CREATE TABLE "t" ("id" TEXT PRIMARY KEY)');
+    // 用真实的 3A 步骤 → 3B 构造器产出动作计划（不手工构造 ddlDigest）
+    const steps = [
+      { kind: "add-column" as const, table: "t", name: "note", declaredType: "TEXT" },
+      { kind: "verify-catalog" as const, beforeCatalogDigest: h, afterCatalogDigest: h },
+    ];
+    const plan = buildV25TakeoverActions(steps);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = await applyV25TakeoverActions(s, plan, new Map());
+      db.exec("COMMIT");
+      assert.equal(result.executed.length, 1);
+    } catch (e) { db.exec("ROLLBACK"); throw e; }
+    const cols = (db.prepare('PRAGMA table_info("t")').all() as { name: string }[]).map(c => c.name);
+    assert.deepEqual(cols, ["id", "note"]);
   } finally { s.close(); }
 });
