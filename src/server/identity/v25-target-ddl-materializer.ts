@@ -26,20 +26,20 @@ export const MATERIALIZABLE_TABLES = Object.freeze([
 ] as const);
 export type MaterializableTable = typeof MATERIALIZABLE_TABLES[number];
 
-type KeyEntry = {
+export type FrozenKeyContract = {
   readonly table: string;
   readonly primaryKey: readonly string[];
   readonly uniqueKeys: readonly { readonly name: string; readonly columns: readonly string[]; readonly partial: boolean; readonly deferrable: boolean }[];
   readonly foreignKeys: readonly { readonly columns: readonly string[]; readonly targetTable: string; readonly targetColumns: readonly string[] }[];
   readonly indexes: readonly unknown[];
 };
-type FrozenColumn = {
+export type FrozenColumnContract = {
   readonly ordinal: number; readonly name: string; readonly declaredType: string; readonly nullable: boolean;
-  readonly primaryKeyOrdinal: number; readonly hidden: number; readonly generated: null; readonly identity: null;
+  readonly primaryKeyOrdinal: number; readonly hidden: number; readonly generated: null | string; readonly identity: null | string;
   readonly defaultExpression: string | null; readonly collation: string | null;
 };
 
-const keyEntries = new Map<string, KeyEntry>((durableCatalog.keys as KeyEntry[]).map(entry => [entry.table, entry]));
+const keyEntries = new Map<string, FrozenKeyContract>((durableCatalog.keys as FrozenKeyContract[]).map(entry => [entry.table, entry]));
 const ALLOWED_TYPES = new Set(["TEXT", "BIGINT", "INTEGER"]);
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -72,17 +72,17 @@ export interface MaterializedTargetDdl {
   };
 }
 
-function validateAndBuild(table: MaterializableTable): { createSql: string; columnContractDigest: string; keyContractDigest: string } {
-  const key = keyEntries.get(table);
+/**
+ * 纯验证 + 渲染：给定契约数据，fail-closed 校验后渲染单表 CREATE TABLE。
+ * 导出以便用变异契约独立测试每个 fail-closed 分支，不放宽生产路径。
+ */
+export function validateAndRenderFrozenTargetContract(
+  table: string, columns: readonly FrozenColumnContract[], key: FrozenKeyContract | undefined,
+): { createSql: string; keyContractDigest: string } {
   if (!key) fail("no_frozen_key_contract");
   if (key.table !== table) fail("key_contract_table_mismatch");
   if (key.indexes.length) fail("unsupported_index_contract");
 
-  const built = buildP1SqliteColumnContract(table);
-  const columns = built.value.columns as readonly FrozenColumn[];
-  if (built.value.table !== table) fail("column_contract_table_mismatch");
-
-  // 逐列 fail-closed：任何 catalog 无法无损表达到单表 CREATE TABLE 的语义一律拒绝。
   for (let i = 0; i < columns.length; i++) {
     const c = columns[i]!;
     if (c.ordinal !== i + 1) fail("invalid_column_ordinal");
@@ -121,7 +121,7 @@ function validateAndBuild(table: MaterializableTable): { createSql: string; colu
   const fks = key.foreignKeys.map(f =>
     `FOREIGN KEY (${f.columns.map(quote).join(",")}) REFERENCES ${quote(f.targetTable)} (${f.targetColumns.map(quote).join(",")})`);
   const createSql = `CREATE TABLE ${quote(table)} (\n  ${[...defs, pk, ...uqs, ...fks].join(",\n  ")}\n)`;
-  return { createSql, columnContractDigest: built.valueDigest, keyContractDigest: digestJson(key) };
+  return { createSql, keyContractDigest: digestJson(key) };
 }
 
 /**
@@ -135,7 +135,9 @@ export function materializeV25TargetDdl(input: MaterializeInput): MaterializedTa
     || !/^[a-f0-9]{64}$/.test(source.sha256) || !/^[0-9]+$/.test(source.bytes)
     || !/^[a-f0-9]{64}$/.test(sourceCatalogDigest)) fail("invalid_provenance");
 
-  const { createSql, columnContractDigest, keyContractDigest } = validateAndBuild(table as MaterializableTable);
+  const built = buildP1SqliteColumnContract(table as MaterializableTable);
+  const { createSql, keyContractDigest } =
+    validateAndRenderFrozenTargetContract(table, built.value.columns, keyEntries.get(table));
   // 自检：用 3A 验证器按冻结契约回读核对；任何不一致即 fail-closed。
   verifySqliteTargetSchema({
     contract: "m2-v25-takeover-target-schema/r1", backend: "sqlite", table, createSql,
@@ -144,7 +146,7 @@ export function materializeV25TargetDdl(input: MaterializeInput): MaterializedTa
   const provenance = Object.freeze({
     algorithm: MATERIALIZER_ALGORITHM,
     algorithmDigest: digestJson({ algorithm: MATERIALIZER_ALGORITHM, revision: 1 }),
-    columnContractDigest,
+    columnContractDigest: built.valueDigest,
     keyContractDigest,
     frozenUniverseDigest: "a18825bd529e22dd5b395f0416d3a26b90d5da773ea2ad4aa22efa20d7c27323",
     createSqlSha256: sha256(createSql),
