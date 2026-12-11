@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { DbDriver, DbRow } from "../db/driver.ts";
+import type { DbDriver, DbReadSnapshot, DbRow } from "../db/driver.ts";
 import { createRepositories, type RepositorySet } from "../db/repositories.ts";
 import { InvalidArgumentError, NotFoundError } from "../db/errors.ts";
 import { createRuntimeRepository } from "../runtime/repository.ts";
@@ -48,14 +48,15 @@ export function selectLegacyConfigSnapshot(binding: LegacyBindingInspection): Le
 }
 
 /** 只读来源服务：唯一可写配置仍为 legacy runtime；不启动、不改意图、不构造可执行 Profile。 */
-export function createLegacyConfigInspector({ db, repos = createRepositories(db), now = () => new Date() }: {
-  db: DbDriver; repos?: RepositorySet; now?: () => Date;
+export function createLegacyConfigInspector({ db, repos = createRepositories(db), now = () => new Date(), snapshot }: {
+  db: DbDriver; repos?: RepositorySet; now?: () => Date; snapshot?: DbReadSnapshot;
 }) {
   const runtimes = createRuntimeRepository(db, { repos });
   async function preflight(): Promise<LegacyConfigInspection> {
     // PG 的多表视图必须来自自己的 repeatable-read 只读事务，不能借用未知隔离级别的写事务。
-    if (db.currentTransactionContext()) throw new InvalidArgumentError("legacy_inspection_requires_own_snapshot");
-    return db.readSnapshot(async tx => {
+    if (!snapshot && db.currentTransactionContext()) throw new InvalidArgumentError("legacy_inspection_requires_own_snapshot");
+    return snapshot ? inspect(snapshot) : db.readSnapshot(inspect);
+    async function inspect(tx: DbReadSnapshot): Promise<LegacyConfigInspection> {
       const { rows: captured, persistedAliases, sourceDigest } = await readLegacyConfigCapture(tx);
       const rows = (table: keyof typeof captured) => captured[table];
       const byId = (table: keyof typeof captured) => new Map(rows(table).map(row => [String(row.id), row]));
@@ -209,7 +210,7 @@ export function createLegacyConfigInspector({ db, repos = createRepositories(db)
         observedAt: now().toISOString(), sourceDigest, aliasCatalogState: persistedAliases ? "persisted" : "pre-migration",
         code: issues.some(entry => entry.code === "migration_identity_ambiguous") ? "migration_identity_ambiguous"
           : issues.some(entry => entry.code === "legacy_config_invalid") ? "legacy_config_invalid" : null, profiles, bindings, issues };
-    });
+    }
   }
   return { preflight, async profile(agentId: string) {
     const report = await preflight(), profile = report.profiles.find(source => source.agentId === agentId);
