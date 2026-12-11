@@ -31,6 +31,24 @@ const digest = (value: unknown): value is Digest => typeof value === "string" &&
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /**
+ * 提交 journal 中 takeover plan 的两种 digest 必须分离（见 ticket #153 设计裁决 7630799669）：
+ * - 逻辑 plan digest：来自 CommitAInput.planDigest，写入 body.takeoverPlan.digest 与 receipt.planRef.digest；
+ * - artifact 字节 sha：来自已登记 artifact ref 的 sha256，写入 bindings.takeoverPlan。
+ * 二者不得相同：body 内嵌 planDigest，若令其等于 artifact 字节 sha 会形成自引用无固定点。
+ */
+export function profileCommitJournalTakeoverRefs(
+  input: { readonly planId: string; readonly planDigest: string },
+  planRef: { readonly ref: string; readonly sha256: string; readonly bytes: string },
+): { readonly takeoverPlan: TakeoverPlanRef; readonly takeoverPlanArtifact: { readonly ref: string; readonly sha256: string; readonly bytes: string } } {
+  if (!digest(input.planDigest) || !digest(planRef.sha256)) throw new Error("invalid_profile_commit_journal");
+  if (input.planDigest === planRef.sha256) throw new Error("takeover_plan_digest_self_reference");
+  return Object.freeze({
+    takeoverPlan: Object.freeze({ planId: input.planId, digest: input.planDigest }),
+    takeoverPlanArtifact: Object.freeze({ ref: planRef.ref, sha256: planRef.sha256, bytes: planRef.bytes }),
+  });
+}
+
+/**
  * 只构造 body/bindings，不接受 ref、sha256、成功标志或任意 SQL。
  * 调用方必须把已登记 artifact 的引用与同一事务观察传给这里。
  */
