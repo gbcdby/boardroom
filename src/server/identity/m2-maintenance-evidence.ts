@@ -36,7 +36,7 @@ const physicalSourceSchema = z.object({
 
 const legacyCaptureSchema = z.object({
   contract: z.literal(MAINTENANCE_EVIDENCE_CONTRACTS.legacyCapture.contract),
-  captureId: z.string().min(1), sourceDigest: hash, artifactDigest: hash, captureJson: z.string().min(1),
+  captureId: z.string().min(1), sourceDigest: hash, captureJson: z.string().min(1),
   tables: z.array(z.object({ table: z.string().min(1), count: decimal, rowsDigest: hash }).strict()),
 }).strict();
 
@@ -47,7 +47,7 @@ const upgradeDescriptorSchema = z.object({
   writerFormat: z.literal("s2-profile-config/v1"), writerFormatDigest: hash,
   sourceBackend: z.enum(["sqlite", "postgres"]),
   schemaBeforeDigest: hash, schemaAfterDigest: hash, guardBeforeDigest: hash, guardAfterDigest: hash,
-  targetSchemaRef: artifactRef,
+  targetSchemaRefs: z.array(artifactRef).nonempty(),
   guardTransitionRef: evidenceRef,
 }).strict();
 
