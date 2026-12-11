@@ -19,25 +19,31 @@ FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && (({FULL_MATRIX}) || ({FULL_MATR
 class MacosPartitionContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        code = "import fs from 'node:fs';import YAML from 'yaml';console.log(JSON.stringify(YAML.parse(fs.readFileSync('.github/workflows/database-ci.yml','utf8'))))"
-        cls.workflow = json.loads(subprocess.check_output(
-            ['node', '--input-type=module', '-e', code], cwd=ROOT, text=True))
+        # 云端 CI 已于 2026-12-12 移除：workflow 文件不存在时，仅跳过针对 workflow 配置的断言，
+        # 本地分片/观察/摘要等能力验证照常执行，不因 workflow 删除而丢失。
+        workflow_path = ROOT / '.github/workflows/database-ci.yml'
+        if workflow_path.exists():
+            code = "import fs from 'node:fs';import YAML from 'yaml';console.log(JSON.stringify(YAML.parse(fs.readFileSync('.github/workflows/database-ci.yml','utf8'))))"
+            cls.workflow = json.loads(subprocess.check_output(
+                ['node', '--input-type=module', '-e', code], cwd=ROOT, text=True))
+        else:
+            cls.workflow = None
         cls.scripts = json.loads((ROOT / 'package.json').read_text())['scripts']
-        # macOS 验收已移出云端 runner：workflow 不再定义 macos-partitions / macos-tests，
-        # 分片矩阵以 package.json 的 test:ci:macos:* 脚本为准，本地 ci:local 使用同一组脚本。
+        # macOS 验收以本地 ci:local 为准：分片矩阵以 package.json 的 test:ci:macos:* 脚本为准。
         cls.local_ci = (ROOT / 'scripts/ci/local-ci.mjs').read_text()
         cls.matrix = [{'partition': f'{index}/8', 'script': f'test:ci:macos:{index}of8'}
                       for index in range(1, 9)]
 
     def test_no_macos_runner_job_in_workflow(self):
-        jobs = self.workflow['jobs']
-        self.assertNotIn('macos-partitions', jobs)
-        self.assertNotIn('macos-tests', jobs)
-        self.assertNotIn('macos-26', [job.get('runs-on') for job in jobs.values()])
-        # 云端保留的矩阵条件未变；macOS 不再出现在云端矩阵。
-        self.assertEqual(jobs['browser-dependencies']['if'], FULL_MATRIX_IF)
-        self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
-        self.assertEqual(jobs['database-partitions']['if'], FULL_MATRIX_IF)
+        if self.workflow is not None:
+            jobs = self.workflow['jobs']
+            self.assertNotIn('macos-partitions', jobs)
+            self.assertNotIn('macos-tests', jobs)
+            self.assertNotIn('macos-26', [job.get('runs-on') for job in jobs.values()])
+            self.assertEqual(jobs['browser-dependencies']['if'], FULL_MATRIX_IF)
+            self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
+            self.assertEqual(jobs['database-partitions']['if'], FULL_MATRIX_IF)
+        # 云端 CI 移除后，macOS 分片矩阵以 package.json 脚本为准，本地 ci:local 使用同一组脚本。
         for index in range(1, 9):
             self.assertEqual(self.scripts[f'test:ci:macos:{index}of8'],
                              f'node --test --test-shard={index}/8 "tests/**/*.test.ts"')
@@ -54,9 +60,10 @@ class MacosPartitionContracts(unittest.TestCase):
         self.assertIn('--test-reporter-destination=stdout', self.local_ci)
         self.assertNotIn('--test-shard', self.local_ci.split('const shardEnv')[1].split('function runShard')[0])
         self.assertNotIn('--test-concurrency', self.local_ci.split('const shardEnv')[1].split('function runShard')[0])
-        # 所有聚合门只针对云端 retained job，macOS 聚合已移除。
-        self.assertNotIn('needs.macos-partitions.result',
-                         json.dumps(self.workflow))
+        # 所有聚合门只针对云端 retained job；云端 CI 移除后该断言对象不存在。
+        if self.workflow is not None:
+            self.assertNotIn('needs.macos-partitions.result',
+                             json.dumps(self.workflow))
 
     def test_actual_eight_partitions_cover_once_keep_failure_and_do_not_shard_nested_runner(self):
         names = [f'tests/file-{index:02d}.test.ts' for index in range(16)] + ['tests/nested/a.test.ts', 'tests/nested/b.test.ts']

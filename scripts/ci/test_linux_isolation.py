@@ -112,7 +112,10 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
 
     def test_workflow_leaves_time_for_transport_and_post_suite_steps(self):
         import re
-        workflow = (Path(ci.__file__).resolve().parents[2] / '.github/workflows/database-ci.yml').read_text()
+        workflow_path = Path(ci.__file__).resolve().parents[2] / '.github/workflows/database-ci.yml'
+        if not workflow_path.exists():
+            self.skipTest('云端 CI 已移除，workflow 预算信封断言的验证对象不存在')
+        workflow = workflow_path.read_text()
         linux = workflow.split('  database-partitions:\n', 1)[1].split('\n  database-tests:', 1)[0]
         job_minutes = int(re.search(r'^    timeout-minutes: (\d+)$', linux, re.M).group(1))
         suite_step = linux.split('      - name: 全量测试（启用 PostgreSQL 门控用例）\n', 1)[1].split('\n      - name:', 1)[0]
@@ -131,7 +134,10 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
 
     def test_workflow_covers_actual_double_wait_and_finally_reap_paths(self):
         import re
-        workflow = (Path(ci.__file__).resolve().parents[2] / '.github/workflows/database-ci.yml').read_text()
+        workflow_path = Path(ci.__file__).resolve().parents[2] / '.github/workflows/database-ci.yml'
+        if not workflow_path.exists():
+            self.skipTest('云端 CI 已移除，workflow 预算信封断言的验证对象不存在')
+        workflow = workflow_path.read_text()
         suite_step = workflow.split('      - name: 全量测试（启用 PostgreSQL 门控用例）\n', 1)[1].split('\n      - name:', 1)[0]
         step_seconds = int(re.search(r'^        timeout-minutes: (\d+)$', suite_step, re.M).group(1)) * 60
         budget = self.configured('frontend', 'full-suite')
@@ -181,6 +187,10 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                      'linux-test-partitions.mjs', 'linux-test-weights.json', 'run-linux-partition.mjs')
 
     def workflow(self):
+        # 云端 CI 已移除：workflow 不存在时返回 None，调用方据此跳过配置契约断言。
+        workflow_path = self.root / '.github/workflows/database-ci.yml'
+        if not workflow_path.exists():
+            return None
         # Read the actual workflow through the already locked Node YAML parser.
         code = "import fs from 'node:fs';import YAML from 'yaml';console.log(JSON.stringify(YAML.parse(fs.readFileSync('.github/workflows/database-ci.yml','utf8'))))"
         result = subprocess.run(['node', '--input-type=module', '-e', code], cwd=self.root,
@@ -491,6 +501,8 @@ class WholeSuitePartitionContracts(unittest.TestCase):
 
     def test_hosted_frontend_accepts_only_the_actual_partition_job(self):
         workflow = self.workflow()
+        if workflow is None:
+            self.skipTest('云端 CI 已移除，workflow 分片 job 断言的验证对象不存在')
         executor = next(name for name, job in workflow['jobs'].items()
                         if any(step.get('run') == 'python3 scripts/ci/linux_isolation.py full-suite'
                                for step in job.get('steps', [])))
@@ -521,6 +533,8 @@ class WholeSuitePartitionContracts(unittest.TestCase):
 
     def test_workflow_requires_every_partition_and_keeps_all_later_gates(self):
         workflow = self.workflow()
+        if workflow is None:
+            self.skipTest('云端 CI 已移除，workflow 分片聚合门断言的验证对象不存在')
         partitions = workflow['jobs']['database-partitions']
         aggregate = workflow['jobs']['database-tests']
         self.assertEqual(partitions['strategy'], {'fail-fast': False, 'matrix': {'partition': [f'{index}/16' for index in range(1, 17)]}})
@@ -749,6 +763,8 @@ class PgNativeEntryContracts(unittest.TestCase):
 
     def test_workflow_runs_pg_before_final_cleanup_and_publishes_its_identity_evidence(self):
         workflow = WholeSuitePartitionContracts().workflow()
+        if workflow is None:
+            self.skipTest('云端 CI 已移除，workflow PG 步骤顺序断言的验证对象不存在')
         steps = workflow['jobs']['database-partitions']['steps']
         pg = next(index for index, step in enumerate(steps) if step.get('run') == 'python3 scripts/ci/linux_isolation.py pg-native')
         cleanup = next(index for index, step in enumerate(steps) if step.get('run') == 'python3 scripts/ci/linux_isolation.py cleanup')

@@ -59,7 +59,7 @@
 
 ### 2.1 已固定工程证据组
 
-共同 CI 为 [42959198409](https://github.com/gbcdby/boardroom/actions/runs/42959198409)，数据库 job [130321417993](https://github.com/gbcdby/boardroom/actions/runs/42959198409/job/130321417993) 与浏览器 job [130321418111](https://github.com/gbcdby/boardroom/actions/runs/42959198409/job/130321418111) 均为 SUCCESS。下表结果已回读完整日志和下载的 JSON 报告；artifact 的存在本身不是通过依据。命令与产物归属可对照 [CI 配置](../.github/workflows/database-ci.yml)。
+共同 CI 为 [42959198409](https://github.com/gbcdby/boardroom/actions/runs/42959198409)，数据库 job [130321417993](https://github.com/gbcdby/boardroom/actions/runs/42959198409/job/130321417993) 与浏览器 job [130321418111](https://github.com/gbcdby/boardroom/actions/runs/42959198409/job/130321418111) 均为 SUCCESS。下表结果已回读完整日志和下载的 JSON 报告；artifact 的存在本身不是通过依据。这些是历史云端验收记录：仓库已于 2026-12-12 移除全部 GitHub Actions 验证 workflow，后续验收改以本地 `ci:local` 为准（见 [local-ci.md](local-ci.md)）；当时的 workflow 配置可从该次提交的历史版本回读，不在此处链接已删除的现行文件。
 
 | evidence ID | 实际入口与产物 | 固定工程结果及边界 |
 | --- | --- | --- |

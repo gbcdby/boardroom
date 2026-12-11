@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import test from "node:test";
 import { parseDocument } from "yaml";
@@ -20,9 +20,13 @@ type Job = {
   steps: Step[];
 };
 
-const document = parseDocument(readFileSync(new URL("../.github/workflows/database-ci.yml", import.meta.url), "utf8"));
-assert.deepEqual(document.errors, [], "CI workflow must remain valid YAML");
-const jobs = (document.toJS() as { jobs: Record<string, Job> }).jobs;
+// 云端 CI 已于 2026-12-12 移除。本文件验证的是 workflow 的 browser 依赖 job/artifact 契约；
+// workflow 不存在时，这些断言的验证对象消失，逐测试 skip（不伪造通过）。保留文件与权重表引用。
+const workflowPath = new URL("../.github/workflows/database-ci.yml", import.meta.url);
+const workflowPresent = existsSync(workflowPath);
+const document = workflowPresent ? parseDocument(readFileSync(workflowPath, "utf8")) : undefined;
+if (document) assert.deepEqual(document.errors, [], "CI workflow must remain valid YAML");
+const jobs = (document ? (document.toJS() as { jobs: Record<string, Job> }).jobs : {}) as Record<string, Job>;
 const artifactOutput = "${{ needs.browser-dependencies.outputs.browser_dependencies_id }}";
 const fullMatrixBrowserCheckIf = "${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.full_matrix) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-full'))) }}";
 
@@ -39,7 +43,8 @@ function ancestors(jobId: string, found = new Set<string>()): Set<string> {
   return found;
 }
 
-test("Linux and Chromium retain separate required checks without waiting for each other's test suite", () => {
+test("Linux and Chromium retain separate required checks without waiting for each other's test suite", t => {
+  if (!workflowPresent) return t.skip('云端 CI 已移除，browser job 依赖断言的验证对象不存在');
   assert.equal(jobs["database-tests"]?.name, "Node 24 · SQLite / PostgreSQL");
   assert.ok(!jobs["macos-tests"], "macOS runner jobs were removed; macOS verification runs locally via ci:local");
   assert.ok(!jobs["macos-partitions"], "macOS partitions no longer run on cloud runners");
@@ -50,7 +55,8 @@ test("Linux and Chromium retain separate required checks without waiting for eac
   assert.ok(ancestors("managed-web-browser").has("browser-dependencies"));
 });
 
-test("every browser dependency consumer uses the producer's artifact ID, including failed-job retries", () => {
+test("every browser dependency consumer uses the producer's artifact ID, including failed-job retries", t => {
+  if (!workflowPresent) return t.skip('云端 CI 已移除，browser artifact 交接断言的验证对象不存在');
   const producer = jobs["browser-dependencies"];
   assert.ok(producer, "dependency producer must exist");
   assert.equal(producer.outputs?.browser_dependencies_id, "${{ steps.browser_dependencies.outputs.artifact-id }}");
@@ -65,7 +71,8 @@ test("every browser dependency consumer uses the producer's artifact ID, includi
   for (const consumer of consumers) assert.equal(consumer.env?.RESOURCE_BROWSER_ARTIFACT_ID, artifactOutput);
 });
 
-test("the Chromium check stays eligible under the full-matrix condition and fails when preparation fails or produces no usable artifact ID", () => {
+test("the Chromium check stays eligible under the full-matrix condition and fails when preparation fails or produces no usable artifact ID", t => {
+  if (!workflowPresent) return t.skip('云端 CI 已移除，Chromium 检查条件断言的验证对象不存在');
   const browser = jobs["managed-web-browser"]!;
   assert.equal(browser.if, fullMatrixBrowserCheckIf, "full-matrix Chromium check must not be skipped when preparation fails");
   assert.ok(browser.if?.startsWith("${{ !cancelled() && "), "only cancellation may skip the triggered check");

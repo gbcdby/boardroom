@@ -13,9 +13,12 @@ python3 scripts/qualification/fs-source-preservation/run.py --mode local-check -
 
 本地入口没有 sudo、mount、UID 切换或实际目标 source getter。历史真实原件只用于新诊断结构分析，窗口测试使用明确的合成健康记录，均不能作为新 profile 的运行资格。
 
-独立源码双轴后，只有新专属分支 `qualification/152-fs-source-preservation-r1` 的 push 可触发专属 workflow。没有 workflow_dispatch/main/PR 触发，不改变 database-ci 或任何 required check。实际 runner 必须精确等于 profile 的 kernel release/version/arch；标签、旧 run 或工具缺失不替代实际检查，不安装工具或重复执行求匹配。
+历史真实原件只用于新诊断结构分析，窗口测试使用明确的合成健康记录，均不能作为新 profile 的运行资格。
+
+仓库已于 2026-12-12 移除全部 GitHub Actions workflow，原专属分支 push 触发的 `fs-source-preservation-evidence.yml` 已删除，不再有托管 Linux 采集入口。原 hosted 模式仅作历史命令留档，实际执行改用本地具备对应 kernel release/version/arch 的宿主运行下方 local 入口；标签、旧 run 或工具缺失不替代实际检查，不安装工具或重复执行求匹配。
 
 ```sh
+# 历史 hosted 模式（workflow 已移除，仅留档）：
 python3 scripts/qualification/fs-source-preservation/run.py --mode hosted-linux --out "$GITHUB_WORKSPACE/.agent-output/fs-source-preservation-evidence"
 ```
 
