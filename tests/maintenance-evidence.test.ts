@@ -28,7 +28,7 @@ function validBodies() {
     },
     "m2-maintenance-legacy-capture": {
       contract: MAINTENANCE_EVIDENCE_CONTRACTS.legacyCapture.contract,
-      captureId: "capture", sourceDigest: hash(6), artifactDigest: hash(7), captureJson: "{}",
+      captureId: "capture", sourceDigest: hash(6), captureJson: "{}",
       tables: [{ table: "agents", count: "1", rowsDigest: hash(8) }],
     },
     "m2-maintenance-upgrade-descriptor": {
@@ -36,7 +36,7 @@ function validBodies() {
       schemaMigration: 22, configFormat: 1, protocolBefore: 1, protocolAfter: 2,
       writerFormat: "s2-profile-config/v1", writerFormatDigest: hash(9), sourceBackend: "sqlite",
       schemaBeforeDigest: hash(10), schemaAfterDigest: hash(11), guardBeforeDigest: hash(12), guardAfterDigest: hash(13),
-      targetSchemaRef: artifactRef("snapshots/x/m2-maintenance-target-rows.json", 14),
+      targetSchemaRefs: [artifactRef("snapshots/x/target-agents.json", 14), artifactRef("snapshots/x/target-bindings.json", 21)],
       guardTransitionRef: evidenceRef("upgrade", 15),
     },
     "m2-maintenance-guard-transition-evidence": {
@@ -109,4 +109,14 @@ test("ME-04: 新 kind 经 ArtifactStore putJson/resolveJsonRef/readJson 原样�
       assert.deepEqual(await store.readJson(ref, objectKind), body);
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("ME-05: DR-2/DR-3 契约修订后自引用 capture digest 与单 targetSchemaRef 均被拒绝", () => {
+  const bodies = validBodies();
+  const capture = bodies["m2-maintenance-legacy-capture"];
+  assert.throws(() => parseMaintenanceEvidence("m2-maintenance-legacy-capture",
+    { ...capture, artifactDigest: "1".repeat(64) }), /invalid_maintenance_evidence/);
+  const upgrade = bodies["m2-maintenance-upgrade-descriptor"];
+  assert.throws(() => parseMaintenanceEvidence("m2-maintenance-upgrade-descriptor",
+    { ...upgrade, targetSchemaRef: upgrade.targetSchemaRefs[0], targetSchemaRefs: undefined }), /invalid_maintenance_evidence/);
 });
