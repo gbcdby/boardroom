@@ -18,6 +18,7 @@ export const MAINTENANCE_EVIDENCE_CONTRACTS = Object.freeze({
   legacyCapture: { kind: "m2-maintenance-legacy-capture", contract: "m2-maintenance-legacy-capture/r1" },
   upgradeDescriptor: { kind: "m2-maintenance-upgrade-descriptor", contract: "m2-maintenance-registered-upgrade-descriptor/r1" },
   guardTransition: { kind: "m2-maintenance-guard-transition-evidence", contract: "m2-maintenance-guard-transition/r1" },
+  controlObservation: { kind: "m2-maintenance-control-observation", contract: "m2-maintenance-control-observation/r1" },
   allowedDelta: { kind: "m2-maintenance-allowed-delta", contract: "m2-maintenance-allowed-delta-manifest/r1" },
   targetRows: { kind: "m2-maintenance-target-rows", contract: "m2-maintenance-target-rows-manifest/r1" },
   profileBindingProjection: { kind: "m2-maintenance-profile-binding-projection", contract: "m2-maintenance-profile-binding-projection/r1" },
@@ -56,13 +57,30 @@ const guardTransitionEvidenceSchema = z.object({
   schemaBeforeDigest: hash, schemaAfterDigest: hash, guardBeforeDigest: hash, guardAfterDigest: hash,
 }).strict();
 
+const controlObservationSchema = z.object({
+  contract: z.literal(MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.contract),
+  source: sourceRef, observedAt: z.string().min(1),
+  state: z.record(z.string(), z.unknown()),
+  clients: z.array(z.record(z.string(), z.unknown())),
+}).strict();
+
+const controlRuleSchema = z.object({
+  kind: z.literal("m2-a-exact-control-transition/r1"),
+  before: evidenceRef,
+  coordinatorClientId: z.string().min(1),
+  terminal: z.null(),
+  anchor: z.literal("SELF_J_A"),
+}).strict();
+
 const allowedDeltaSchema = z.object({
   contract: z.literal(MAINTENANCE_EVIDENCE_CONTRACTS.allowedDelta.contract),
   source: sourceRef, planId: z.string().min(1), seedRef: evidenceRef, beforeDigest: hash,
+  beforeRef: evidenceRef, afterRef: evidenceRef, sourceToTargetRef: evidenceRef, controlBeforeRef: evidenceRef,
   targetRowsDigest: hash, upgradeRef: evidenceRef,
   schemaBeforeDigest: hash, schemaAfterDigest: hash,
-  controlRule: z.record(z.string(), z.unknown()),
-}).strict();
+  controlRule: controlRuleSchema,
+}).strict().refine(value => value.beforeDigest === value.beforeRef.digest
+  && value.controlRule.before.digest === value.controlBeforeRef.digest, { message: "evidence_ref_digest_mismatch" });
 
 const targetRowsSchema = z.object({
   contract: z.literal(MAINTENANCE_EVIDENCE_CONTRACTS.targetRows.contract),
@@ -85,6 +103,7 @@ const schemasByKind = new Map<string, z.ZodType>([
   [MAINTENANCE_EVIDENCE_CONTRACTS.legacyCapture.kind, legacyCaptureSchema],
   [MAINTENANCE_EVIDENCE_CONTRACTS.upgradeDescriptor.kind, upgradeDescriptorSchema],
   [MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.kind, guardTransitionEvidenceSchema],
+  [MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.kind, controlObservationSchema],
   [MAINTENANCE_EVIDENCE_CONTRACTS.allowedDelta.kind, allowedDeltaSchema],
   [MAINTENANCE_EVIDENCE_CONTRACTS.targetRows.kind, targetRowsSchema],
   [MAINTENANCE_EVIDENCE_CONTRACTS.profileBindingProjection.kind, profileBindingProjectionSchema],

@@ -43,11 +43,21 @@ function validBodies() {
       contract: MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.contract,
       schemaBeforeDigest: hash(10), schemaAfterDigest: hash(11), guardBeforeDigest: hash(12), guardAfterDigest: hash(13),
     },
+    "m2-maintenance-control-observation": {
+      contract: MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.contract,
+      source, observedAt: "2026-12-12T00:00:02.000Z",
+      state: { admission: "sealed", protocolVersion: 1, fenceEpoch: 1 },
+      clients: [{ clientId: "client-1", entrypoint: "maintenance-controller" }],
+    },
     "m2-maintenance-allowed-delta": {
       contract: MAINTENANCE_EVIDENCE_CONTRACTS.allowedDelta.contract,
-      source, planId: "plan", seedRef: evidenceRef("seed", 16), beforeDigest: hash(17),
+      source, planId: "plan", seedRef: evidenceRef("seed", 16), beforeDigest: hash(6),
+      beforeRef: evidenceRef("capture", 6), afterRef: evidenceRef("target", 18),
+      sourceToTargetRef: evidenceRef("projection", 19), controlBeforeRef: evidenceRef("control", 20),
       targetRowsDigest: hash(18), upgradeRef: evidenceRef("upgrade", 15),
-      schemaBeforeDigest: hash(10), schemaAfterDigest: hash(11), controlRule: { kind: "m2-a-exact-control-transition/r1" },
+      schemaBeforeDigest: hash(10), schemaAfterDigest: hash(11),
+      controlRule: { kind: "m2-a-exact-control-transition/r1", before: evidenceRef("control", 20),
+        coordinatorClientId: "client-1", terminal: null, anchor: "SELF_J_A" },
     },
     "m2-maintenance-target-rows": {
       contract: MAINTENANCE_EVIDENCE_CONTRACTS.targetRows.contract,
@@ -124,4 +134,24 @@ test("ME-06: DR-8 guard-transition 证据不含时间字段，保证可预计算
   const body = validBodies()["m2-maintenance-guard-transition-evidence"];
   assert.throws(() => parseMaintenanceEvidence("m2-maintenance-guard-transition-evidence",
     { ...body, observedAt: "2026-12-12T00:00:00.000Z" }), /invalid_maintenance_evidence/);
+});
+
+test("ME-07: DR-14 allowedDelta 必须携带 before/after/sourceToTarget/controlBefore 引用", () => {
+  const body = validBodies()["m2-maintenance-allowed-delta"];
+  for (const field of ["beforeRef", "afterRef", "sourceToTargetRef", "controlBeforeRef"] as const) {
+    const { [field]: _omitted, ...rest } = body;
+    assert.throws(() => parseMaintenanceEvidence("m2-maintenance-allowed-delta", rest), /invalid_maintenance_evidence/);
+  }
+  assert.doesNotThrow(() => parseMaintenanceEvidence("m2-maintenance-allowed-delta", body));
+});
+
+test("ME-08: DR-17 controlRule.before 必须存在且与 controlBeforeRef 一致", () => {
+  const body = validBodies()["m2-maintenance-allowed-delta"];
+  const { before: _before, ...ruleWithoutBefore } = body.controlRule;
+  assert.throws(() => parseMaintenanceEvidence("m2-maintenance-allowed-delta",
+    { ...body, controlRule: ruleWithoutBefore }), /invalid_maintenance_evidence/);
+  assert.throws(() => parseMaintenanceEvidence("m2-maintenance-allowed-delta",
+    { ...body, controlRule: { ...body.controlRule, before: evidenceRef("other", 21) } }), /invalid_maintenance_evidence/);
+  assert.throws(() => parseMaintenanceEvidence("m2-maintenance-allowed-delta",
+    { ...body, beforeDigest: hash(22) }), /invalid_maintenance_evidence/);
 });
