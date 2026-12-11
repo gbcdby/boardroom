@@ -42,7 +42,6 @@ function validBodies() {
     "m2-maintenance-guard-transition-evidence": {
       contract: MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.contract,
       schemaBeforeDigest: hash(10), schemaAfterDigest: hash(11), guardBeforeDigest: hash(12), guardAfterDigest: hash(13),
-      observedAt: "2026-12-12T00:00:01.000Z",
     },
     "m2-maintenance-allowed-delta": {
       contract: MAINTENANCE_EVIDENCE_CONTRACTS.allowedDelta.contract,
@@ -119,4 +118,10 @@ test("ME-05: DR-2/DR-3 契约修订后自引用 capture digest 与单 targetSche
   const upgrade = bodies["m2-maintenance-upgrade-descriptor"];
   assert.throws(() => parseMaintenanceEvidence("m2-maintenance-upgrade-descriptor",
     { ...upgrade, targetSchemaRef: upgrade.targetSchemaRefs[0], targetSchemaRefs: undefined }), /invalid_maintenance_evidence/);
+});
+
+test("ME-06: DR-8 guard-transition 证据不含时间字段，保证可预计算同字节", () => {
+  const body = validBodies()["m2-maintenance-guard-transition-evidence"];
+  assert.throws(() => parseMaintenanceEvidence("m2-maintenance-guard-transition-evidence",
+    { ...body, observedAt: "2026-12-12T00:00:00.000Z" }), /invalid_maintenance_evidence/);
 });

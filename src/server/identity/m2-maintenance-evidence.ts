@@ -54,7 +54,6 @@ const upgradeDescriptorSchema = z.object({
 const guardTransitionEvidenceSchema = z.object({
   contract: z.literal(MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.contract),
   schemaBeforeDigest: hash, schemaAfterDigest: hash, guardBeforeDigest: hash, guardAfterDigest: hash,
-  observedAt: z.string().min(1),
 }).strict();
 
 const allowedDeltaSchema = z.object({
