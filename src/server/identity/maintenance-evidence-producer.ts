@@ -65,6 +65,7 @@ export interface MaintenanceEvidenceRefs {
   readonly upgradeRef: { readonly artifactId: string; readonly digest: string };
   readonly profileBindingRef: { readonly artifactId: string; readonly digest: string };
   readonly guardEvidenceRef: { readonly artifactId: string; readonly digest: string };
+  readonly controlObservationRef: { readonly artifactId: string; readonly digest: string };
   readonly expectedGuard: {
     readonly schemaBeforeDigest: string; readonly schemaAfterDigest: string;
     readonly guardBeforeDigest: string; readonly guardAfterDigest: string;
@@ -163,6 +164,17 @@ export async function prepareMaintenanceEvidence(input: MaintenanceEvidenceProdu
   });
   await verify(MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.kind, guardEvidence);
 
+  const controlState = await input.tx.query<Record<string, unknown>>(
+    "SELECT * FROM storage_maintenance WHERE singleton = 1");
+  if (!controlState[0]) reject("control_state_missing");
+  const controlClients = await input.tx.query<Record<string, unknown>>(
+    "SELECT * FROM storage_source_clients ORDER BY client_id");
+  const controlObservation = await publish(MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.kind, {
+    contract: MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.contract,
+    source: input.source, observedAt: now, state: controlState[0], clients: controlClients,
+  });
+  await verify(MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.kind, controlObservation);
+
   const physical = await publish(MAINTENANCE_EVIDENCE_CONTRACTS.physicalSource.kind, {
     contract: MAINTENANCE_EVIDENCE_CONTRACTS.physicalSource.contract,
     source: input.source, sourceIdentity: observed.sourceIdentity, observedAt: now,
@@ -240,6 +252,7 @@ export async function prepareMaintenanceEvidence(input: MaintenanceEvidenceProdu
     capture: { ...captureRef, captureJson },
     captureArtifactRef: refOf(legacyCapture),
     upgradeRef: refOf(upgrade), profileBindingRef: refOf(projection), guardEvidenceRef: refOf(guardEvidence),
+    controlObservationRef: refOf(controlObservation),
     expectedGuard, profiles, bindings,
   };
 }
