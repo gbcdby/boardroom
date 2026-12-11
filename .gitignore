@@ -60,6 +60,10 @@ logs/
 .claude/settings.local.json
 CLAUDE.local.md
 
+# ---------- 生成中间产物（依 AGENTS.md：由 Git 忽略，不放仓库）----------
+__pycache__/
+*.pyc
+
 # ---------- 编辑器 / IDE ----------
 .idea/
 .vscode/
