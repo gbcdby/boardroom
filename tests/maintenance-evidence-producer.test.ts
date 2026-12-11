@@ -83,6 +83,7 @@ test("MEEP-r3-01: 锁内事务观察产出 evidence 并可读回（EV-AC02 编�
       [MAINTENANCE_EVIDENCE_CONTRACTS.legacyCapture.kind, result.captureArtifactRef],
       [MAINTENANCE_EVIDENCE_CONTRACTS.upgradeDescriptor.kind, result.upgradeRef],
       [MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.kind, result.guardEvidenceRef],
+      [MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.kind, result.controlObservationRef],
       [MAINTENANCE_EVIDENCE_CONTRACTS.profileBindingProjection.kind, result.profileBindingRef],
     ];
     for (const [kind, ref] of expected) {
@@ -96,6 +97,11 @@ test("MEEP-r3-01: 锁内事务观察产出 evidence 并可读回（EV-AC02 编�
       MAINTENANCE_EVIDENCE_CONTRACTS.legacyCapture.kind) as { captureJson: string };
     assert.equal(capture.captureJson, result.capture.captureJson);
     assert.ok(capture.captureJson.includes("agent_runtimes"));
+    const observation = await store.readJson(
+      await store.resolveJsonRef(MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.kind, result.controlObservationRef.digest),
+      MAINTENANCE_EVIDENCE_CONTRACTS.controlObservation.kind) as { state: { admission: string }; clients: unknown[] };
+    assert.equal(observation.state.admission, "open");
+    assert.ok(Array.isArray(observation.clients));
     assert.equal(result.expectedGuard.guardBeforeDigest, guard);
     assert.notEqual(result.expectedGuard.guardBeforeDigest, result.expectedGuard.guardAfterDigest);
   } finally {
