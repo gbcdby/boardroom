@@ -3,7 +3,7 @@ import { readM2RewriteFootprint } from "../../identity/m2-rewrite-footprint.ts";
 import { buildM2ControlSchemaSql } from "../../identity/m2-control-schema-sql.ts";
 import { applyM2ControlSchemaSql } from "../../identity/m2-control-schema-apply.ts";
 import { buildCommitAInputFromTakeoverPlan } from "../../identity/takeover-plan-artifact.ts";
-import { buildProfileCommitJournal } from "../../identity/profile-commit-journal.ts";
+import { buildProfileCommitJournal, profileCommitJournalTakeoverRefs } from "../../identity/profile-commit-journal.ts";
 import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-writer-contract.ts";
 import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
 import { commitProfileTakeoverInTx } from "./profile-takeover-commit.ts";
@@ -67,9 +67,11 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         const receiptArtifact = await store.putJson("m2-activation-receipt", { formatVersion: 1,
           kind: "m2-activation-receipt", ...receiptBody });
         await store.confirmDurable(receiptArtifact);
+        // 逻辑 plan digest（body.takeoverPlan / receipt.planRef）与 artifact 字节 sha（bindings）必须分离。
+        const takeoverRefs = profileCommitJournalTakeoverRefs(input, planRef);
         const ja = await store.putJson("journal", buildProfileCommitJournal({
           activation: { activationId: input.activationId, digest: input.payloadDigest },
-          takeoverPlan: { planId: input.planId, digest: request.takeoverPlanDigest },
+          takeoverPlan: takeoverRefs.takeoverPlan,
           physicalSource: input.physicalSourceRef, migrationId: plan.migrationId,
           s4PlanDigest: planArtifact.s4PlanDigest, requestId: request.requestId, requestDigest: planArtifact.requestDigest,
           predecessor: planArtifact.predecessor, previousArtifact: planArtifact.previousArtifact,
@@ -77,7 +79,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           fenceEpoch: state.fenceEpoch, guardTransition: planArtifact.guardTransition,
           source: observed.source, plan: request.plan.immutablePlan,
           activationReceipt: receiptArtifact,
-          takeoverPlanArtifact: planRef,
+          takeoverPlanArtifact: takeoverRefs.takeoverPlanArtifact,
           exactAllowedDelta: planArtifact.exactAllowedDelta, plannedTargetManifest: planArtifact.plannedTargetManifest,
         }));
         await store.confirmDurable(ja);
