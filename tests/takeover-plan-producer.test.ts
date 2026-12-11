@@ -7,6 +7,8 @@ import type { CommitAInput } from "../src/server/identity/config-takeover-commit
 
 const hash = (n: number) => String(n).padStart(64, "0");
 const evidence = (id: string, n: number) => ({ artifactId: id, digest: hash(n) });
+const source = { kind: "sqlite" as const, databaseInstanceId: "db", identityDigest: hash(30) };
+const afterEvidenceRef = evidence("guard-evidence", 31);
 const guardTransition = {
   protocolBefore: 1 as const, protocolAfter: 2 as const, guardBeforeDigest: hash(8), guardAfterDigest: hash(9),
   schemaBeforeDigest: hash(10), schemaAfterDigest: hash(11), writerFormat: "s2-profile-config/v1" as const,
@@ -18,6 +20,14 @@ const bindings = [{ bindingId: "binding", agentId: "agent", projectId: "project"
 // 独立计算 P（裁决元组），不调用 producer 函数，避免自证。
 const P = () => digestJson({ activationId: "activation", requestId: "request", planId: "plan",
   migrationId: "migration", profiles, bindings });
+
+// 独立计算 requestDigest（提交公式字面量），不调用实现函数，避免自证。
+const requestDigest = () => digestJson({
+  operation: "commit-profile-takeover",
+  source,
+  takeoverPlan: { planId: "plan", digest: P() },
+  requestId: "request",
+});
 
 function baseInput(): TakeoverPlanBodyInput {
   const body = { requestId: "request", physicalSourceRef: evidence("physical", 1), snapshotReceiptRef: evidence("snapshot", 2),
@@ -33,11 +43,11 @@ function baseInput(): TakeoverPlanBodyInput {
     profiles, bindings,
   };
   return {
-    input, s4PlanDigest: hash(4), requestDigest: hash(5),
+    input, s4PlanDigest: hash(4), requestDigest: requestDigest(),
     predecessor: { record: evidence("journal", 6), sequence: 7 },
     previousArtifact: { ref: `journals/m/7-${hash(6)}.json`, sha256: hash(6), bytes: "123" },
     guardTransition, exactAllowedDelta: evidence("delta", 14), plannedTargetManifest: evidence("target", 17),
-    migrationId: "migration",
+    migrationId: "migration", source, afterEvidenceRef,
   };
 }
 
@@ -53,6 +63,9 @@ test("TPP-01: 构造的 body 通过严格 schema，P/payloadDigest 等式成立�
   const projected = buildCommitAInputFromTakeoverPlan(body);
   assert.equal(projected.planDigest, P());
   assert.equal(projected.activationId, "activation");
+  assert.deepEqual(body.source, source);
+  assert.deepEqual(body.afterEvidenceRef, afterEvidenceRef);
+  assert.equal(body.requestDigest, requestDigest());
 });
 
 test("TPP-02: 逻辑 digest P 稳定，且与写入后的 artifact 字节 sha A 不同（无固定点）", () => {
@@ -77,6 +90,11 @@ test("TPP-04: 坏 evidence / 前态 / receiptBody 自带 ref 一律 fail-closed"
   const withRef = baseInput();
   assert.throws(() => buildTakeoverPlanBody({ ...withRef,
     input: { ...withRef.input, receiptBody: { ...withRef.input.receiptBody, ref: {} } } }), /receipt_body_ref_override/);
+});
+
+test("TPP-06: requestDigest 不符合 commit-profile-takeover 公式时拒绝", () => {
+  const base = baseInput();
+  assert.throws(() => buildTakeoverPlanBody({ ...base, requestDigest: hash(5) }), /request_digest_mismatch/);
 });
 
 test("TPP-05: 调用方提供不一致 planDigest/payloadDigest 一律拒绝（REQ-001）", () => {

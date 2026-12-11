@@ -8,7 +8,10 @@ export type Phase = "planned" | "quiesced" | "snapshot_ready";
 export type ObjectKind = "plan" | "journal" | "source-files" | "source-file-payload"
   | "database-snapshot" | "database-manifests" | "capability" | "restore-bundle"
   | "publication" | "verification" | "receipt" | "m2-takeover-plan" | "m2-activation-receipt"
-  | "v25-takeover-archive" | "v25-takeover-migration" | "v25-takeover-target-schema";
+  | "v25-takeover-archive" | "v25-takeover-migration" | "v25-takeover-target-schema"
+  | "m2-maintenance-physical-source" | "m2-maintenance-legacy-capture" | "m2-maintenance-upgrade-descriptor"
+  | "m2-maintenance-guard-transition-evidence" | "m2-maintenance-allowed-delta"
+  | "m2-maintenance-target-rows" | "m2-maintenance-profile-binding-projection";
 export interface ArtifactRef { readonly ref: string; readonly sha256: string; readonly bytes: string }
 export interface SourceRef {
   readonly kind: "sqlite" | "postgres";
