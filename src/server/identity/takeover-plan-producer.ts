@@ -1,4 +1,5 @@
 import { digestJson } from "../storage/maintenance/canonical.ts";
+import { commitProfileTakeoverRequestDigest } from "./m2-maintenance-evidence.ts";
 import type { CommitAInput } from "./config-takeover-commit.ts";
 import type { GuardTransition } from "./internal/m2-durable-types.ts";
 import { takeoverPlanSchema, type TakeoverPlanArtifact } from "./takeover-plan-artifact.ts";
@@ -28,6 +29,8 @@ export interface TakeoverPlanBodyInput {
   readonly exactAllowedDelta: { readonly artifactId: string; readonly digest: string };
   readonly plannedTargetManifest: { readonly artifactId: string; readonly digest: string };
   readonly migrationId: string;
+  readonly source: { readonly kind: "sqlite" | "postgres"; readonly databaseInstanceId: string; readonly identityDigest: string };
+  readonly afterEvidenceRef: { readonly artifactId: string; readonly digest: string };
 }
 
 function isHash(value: unknown): value is string {
@@ -61,6 +64,12 @@ export function buildTakeoverPlanBody(args: TakeoverPlanBodyInput): TakeoverPlan
   // fail-closed：调用方提供的 CommitAInput 必须与确定性计算值一致，不得静默覆盖。
   if (input.planDigest !== planDigest) fail("input_plan_digest_mismatch");
   if (input.payloadDigest !== payloadDigest) fail("input_payload_digest_mismatch");
+  const expectedRequestDigest = commitProfileTakeoverRequestDigest({
+    source: args.source,
+    takeoverPlan: { planId: input.planId, digest: planDigest },
+    requestId: input.requestId,
+  });
+  if (args.requestDigest !== expectedRequestDigest) fail("request_digest_mismatch");
 
   const body = {
     contract: "m2-maintenance-takeover-plan/r1" as const,
@@ -68,6 +77,8 @@ export function buildTakeoverPlanBody(args: TakeoverPlanBodyInput): TakeoverPlan
     requestId: input.requestId,
     planId: input.planId,
     planDigest,
+    source: args.source,
+    afterEvidenceRef: args.afterEvidenceRef,
     physicalSourceRef: input.physicalSourceRef,
     snapshotReceiptRef: input.snapshotReceiptRef,
     captureRef: {

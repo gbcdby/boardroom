@@ -5,14 +5,20 @@ import type { CommitAInput } from "./config-takeover-commit.ts";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const evidenceRef = z.object({ artifactId: z.string().min(1), digest: hash }).strict();
 const content = z.record(z.string(), z.unknown());
+const sourceRef = z.object({
+  kind: z.enum(["sqlite", "postgres"]),
+  databaseInstanceId: z.string().min(1),
+  identityDigest: hash,
+}).strict();
 
 /** 受信维护入口唯一接受的提交 A 计划体；正文只能来自 ArtifactStore 中已登记的 artifact。 */
 export const takeoverPlanSchema = z.object({
   // 与冻结的 M2 durable TakeoverPlan（m2-durable-types.ts:104）隔离：两者字段集不同，不得共用 contract。
   contract: z.literal("m2-maintenance-takeover-plan/r1"),
   activationId: z.string().min(1), requestId: z.string().min(1), planId: z.string().min(1), planDigest: hash,
+  source: sourceRef, afterEvidenceRef: evidenceRef,
   physicalSourceRef: evidenceRef, snapshotReceiptRef: evidenceRef,
-  captureRef: z.object({ captureId: z.string().min(1), sourceDigest: hash, artifactDigest: hash, captureJson: z.string() }).strict(),
+  captureRef: z.object({ captureId: z.string().min(1), sourceDigest: hash, artifactDigest: hash, captureJson: z.string().min(1) }).strict(),
   receiptBody: content, payloadDigest: hash,
   s4PlanDigest: hash, requestDigest: hash,
   predecessor: z.object({ record: evidenceRef, sequence: z.number().int().positive() }).strict(),
