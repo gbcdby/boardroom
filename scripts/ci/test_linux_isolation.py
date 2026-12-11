@@ -135,11 +135,13 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
     def test_workflow_covers_actual_double_wait_and_finally_reap_paths(self):
         import re
         workflow_path = Path(ci.__file__).resolve().parents[2] / '.github/workflows/database-ci.yml'
-        if not workflow_path.exists():
-            self.skipTest('云端 CI 已移除，workflow 预算信封断言的验证对象不存在')
-        workflow = workflow_path.read_text()
-        suite_step = workflow.split('      - name: 全量测试（启用 PostgreSQL 门控用例）\n', 1)[1].split('\n      - name:', 1)[0]
-        step_seconds = int(re.search(r'^        timeout-minutes: (\d+)$', suite_step, re.M).group(1)) * 60
+        # 云端 CI 已移除时 step_seconds 无来源；本地 double-wait/finally-reap 能力断言照常执行，
+        # 仅依赖 workflow 信封的那条比较跳过，不连带跳过仍有效的本地回收路径验证。
+        step_seconds = None
+        if workflow_path.exists():
+            workflow = workflow_path.read_text()
+            suite_step = workflow.split('      - name: 全量测试（启用 PostgreSQL 门控用例）\n', 1)[1].split('\n      - name:', 1)[0]
+            step_seconds = int(re.search(r'^        timeout-minutes: (\d+)$', suite_step, re.M).group(1)) * 60
         budget = self.configured('frontend', 'full-suite')
         for finally_reap in (False, True):
             with self.subTest(finally_reap=finally_reap):
@@ -178,7 +180,8 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
                                  if finally_reap else [signal.SIGTERM, signal.SIGKILL])
                 self.assertEqual(clock[0], budget['timeout'] + (75 if finally_reap else 65))
                 self.assertEqual(child.returncode, -signal.SIGKILL)
-                self.assertGreater(step_seconds, 30 + 90 + clock[0])
+                if step_seconds is not None:
+                    self.assertGreater(step_seconds, 30 + 90 + clock[0])
 
 
 class WholeSuitePartitionContracts(unittest.TestCase):

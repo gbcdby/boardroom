@@ -13,12 +13,13 @@ python3 scripts/qualification/fs-source-preservation/run.py --mode local-check -
 
 本地入口没有 sudo、mount、UID 切换或实际目标 source getter。历史真实原件只用于新诊断结构分析，窗口测试使用明确的合成健康记录，均不能作为新 profile 的运行资格。
 
-历史真实原件只用于新诊断结构分析，窗口测试使用明确的合成健康记录，均不能作为新 profile 的运行资格。
+仓库已于 2026-12-12 移除全部 GitHub Actions workflow，原专属分支 push 触发的 `fs-source-preservation-evidence.yml` 已删除，托管 Linux 采集入口随之退役。
 
-仓库已于 2026-12-12 移除全部 GitHub Actions workflow，原专属分支 push 触发的 `fs-source-preservation-evidence.yml` 已删除，不再有托管 Linux 采集入口。原 hosted 模式仅作历史命令留档，实际执行改用本地具备对应 kernel release/version/arch 的宿主运行下方 local 入口；标签、旧 run 或工具缺失不替代实际检查，不安装工具或重复执行求匹配。
+本工具是 #152 的**冻结历史资格证据包**（revision `S4-T2-...-20261114`，`checks.py:FILES` 与 `profile.json:source_files` 绑定当时的 workflow 文件哈希，`reuse.json` 保存原件哈希）。这些冻结清单与哈希不得为适配删除而改写，否则历史资格证据失效。因此 `run.py` 的 `--mode local-check` / `hosted-linux` 因冻结输入集合中已无该 workflow 文件而无法在当前树完成，整套工具随专属 workflow 一并退役，仅作历史记录保留；不再声称它是本地可用入口。当前 fs 保留能力的本地验证由 `tests/fs-source-preservation.test.py` 独立承担（`ci:local` 已覆盖并通过）。
+
+以下托管模式命令仅作历史留档，不再可执行：
 
 ```sh
-# 历史 hosted 模式（workflow 已移除，仅留档）：
 python3 scripts/qualification/fs-source-preservation/run.py --mode hosted-linux --out "$GITHUB_WORKSPACE/.agent-output/fs-source-preservation-evidence"
 ```
 
