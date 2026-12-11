@@ -8,7 +8,8 @@ const content = z.record(z.string(), z.unknown());
 
 /** 受信维护入口唯一接受的提交 A 计划体；正文只能来自 ArtifactStore 中已登记的 artifact。 */
 export const takeoverPlanSchema = z.object({
-  contract: z.literal("m2-takeover-plan/r1"),
+  // 与冻结的 M2 durable TakeoverPlan（m2-durable-types.ts:104）隔离：两者字段集不同，不得共用 contract。
+  contract: z.literal("m2-maintenance-takeover-plan/r1"),
   activationId: z.string().min(1), requestId: z.string().min(1), planId: z.string().min(1), planDigest: hash,
   physicalSourceRef: evidenceRef, snapshotReceiptRef: evidenceRef,
   captureRef: z.object({ captureId: z.string().min(1), sourceDigest: hash, artifactDigest: hash, captureJson: z.string() }).strict(),
