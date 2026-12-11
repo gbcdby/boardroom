@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
 import { convertUbuntuSources } from '../scripts/ci/ubuntu-apt-https.ts';
 
+// 云端 CI 已移除：两个 KEEP 用例验证 workflow 中的 Chromium APT 步骤契约，
+// workflow 不存在则 skip（APT 转换逻辑本身由 CI273-APT-01 用例独立覆盖）。
+const workflowPath = new URL('../.github/workflows/database-ci.yml', import.meta.url);
+const workflowPresent = existsSync(workflowPath);
+
 const noble = '# fixed container sources\r\nTypes: deb deb-src\r\nURIs: http://archive.ubuntu.com/ubuntu/\r\n'
   + 'Suites: noble noble-updates noble-backports\r\nComponents: main restricted universe multiverse\r\n'
   + 'Architectures: amd64\r\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\r\n\r\n'
@@ -122,8 +127,9 @@ test('CI273-APT-01: missing expected official sources and symlink sources fail w
   assert.equal(readFileSync(outside, 'utf8'), 'deb http://archive.ubuntu.com/ubuntu noble main\n');
 });
 
-test('CI273-KEEP-01: the original Chromium APT step prepares HTTPS before installation and retains its full contract', () => {
-  const document = parseDocument(readFileSync(new URL('../.github/workflows/database-ci.yml', import.meta.url), 'utf8'));
+test('CI273-KEEP-01: the original Chromium APT step prepares HTTPS before installation and retains its full contract', t => {
+  if (!workflowPresent) return t.skip('云端 CI 已移除，workflow Chromium APT 步骤断言的验证对象不存在');
+  const document = parseDocument(readFileSync(workflowPath, 'utf8'));
   assert.deepEqual(document.errors, []);
   const browser = document.toJS().jobs['managed-web-browser'];
   assert.equal(browser['timeout-minutes'], 15);
@@ -141,7 +147,8 @@ test('CI273-KEEP-01: the original Chromium APT step prepares HTTPS before instal
 });
 
 test('CI273-KEEP-01: captured output cannot hide source preparation or any APT stage failure', t => {
-  const browser = parseDocument(readFileSync(new URL('../.github/workflows/database-ci.yml', import.meta.url), 'utf8')).toJS().jobs['managed-web-browser'];
+  if (!workflowPresent) return t.skip('云端 CI 已移除，workflow Chromium APT 步骤断言的验证对象不存在');
+  const browser = parseDocument(readFileSync(workflowPath, 'utf8')).toJS().jobs['managed-web-browser'];
   const run: string = browser.steps.find((step: { name: string }) => step.name === '提交后资源刷新、断线对账与草稿真实浏览器验证').run;
   for (const [failed, code, calls] of [['helper', 53, []], ['update', 41, ['update']],
     ['download', 42, ['update', 'download']], ['install', 43, ['update', 'download', 'install']]] as const) {

@@ -3,17 +3,20 @@
 合同是 [Fs source-preservation r2 正式接受记录](https://github.com/gbcdby/boardroom/issues/152#issuecomment-6881600918)，固定正文 SHA256 `e1a875ac0084ef6eb62bad117255498b214ff7ff41bb68a37d92c422a6289a2e`。
 本目录是新 profile `linux-native-ext4-fid-fsuuid-source-state-v1` 的隔离资格候选，不启用生产 registry，不实现 Fs scanner/Node-API/service/R05，不释放 S4 三项产物。
 
-## 可执行范围
+## 范围（历史资格工具，已随专属云端 workflow 退役）
 
-本地只运行编译、ABI 与离线结构/窗口控制：
+本目录是 #152 的历史冻结资格证据候选，整套工具随 2026-12-12 删除的 `fs-source-preservation-evidence.yml` 一并退役，不再是可执行入口。当前 fs 保留能力的本地验证由 `tests/fs-source-preservation.test.py` 独立承担（`ci:local` 已覆盖）。下方 `run.py --mode local-check` 仅为历史命令留档，因冻结输入集合缺少已删除的 workflow 文件而无法在当前树运行，勿作现行入口：
 
 ```sh
+# 历史命令（工具已退役，不再可执行）：
 python3 scripts/qualification/fs-source-preservation/run.py --mode local-check --out /absolute/new/output
 ```
 
-本地入口没有 sudo、mount、UID 切换或实际目标 source getter。历史真实原件只用于新诊断结构分析，窗口测试使用明确的合成健康记录，均不能作为新 profile 的运行资格。
+本地诊断没有 sudo、mount、UID 切换或实际目标 source getter；历史真实原件只用于新诊断结构分析，窗口测试用合成健康记录，均不能作为新 profile 的运行资格。
 
-独立源码双轴后，只有新专属分支 `qualification/152-fs-source-preservation-r1` 的 push 可触发专属 workflow。没有 workflow_dispatch/main/PR 触发，不改变 database-ci 或任何 required check。实际 runner 必须精确等于 profile 的 kernel release/version/arch；标签、旧 run 或工具缺失不替代实际检查，不安装工具或重复执行求匹配。
+本工具是 #152 的**冻结历史资格证据包**（revision `S4-T2-...-20261114`，`checks.py:FILES` 与 `profile.json:source_files`（20 项、精确一致）绑定当时的 workflow 文件哈希，`reuse.json` 保存原件哈希）。这些冻结清单与哈希不得为适配删除而改写，否则历史资格证据失效；因此 `run.py` 的 `local-check` / `hosted-linux` 因冻结输入缺少已删除的 workflow 文件而无法在当前树完成，整套工具随专属 workflow 退役、仅作历史记录。当前 fs 保留能力的本地验证由 `tests/fs-source-preservation.test.py` 独立承担（`ci:local` 已覆盖并通过）。
+
+以下托管命令仅作历史留档，不再可执行：
 
 ```sh
 python3 scripts/qualification/fs-source-preservation/run.py --mode hosted-linux --out "$GITHUB_WORKSPACE/.agent-output/fs-source-preservation-evidence"

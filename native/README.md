@@ -38,7 +38,7 @@ node --test --test-concurrency=1 tests/maintenance-postgres-public-directory.tes
 | 进程身份 | libproc 的 UID、PID 和微秒精度启动时间，加内核 boot session UUID；PID 复用或换次启动不能视为相同进程。它不替代已有托管 wrapper 的真实退出证明。 |
 | 主机绑定 | `gethostuuid` 的持久主机标识只进入私有摘要；不在公共回执或日志输出原值。 |
 
-原生适配的目标验证环境为 macOS arm64 / 本地 APFS。具体支持结论必须以同候选 macOS 本地验收（`npm run ci:local`，记录实际系统、Node/libuv、SQLite 版本及测试证据）为准；云端已无 macOS runner。网络盘、Windows、未知写者或未证明安全停止的模型宿主仍阻塞维护。本地敌对管理员能够替换文件或拆除数据库防护，继续适用 #152 r3 的明确排除边界。
+原生适配的目标验证环境为 macOS arm64 / 本地 APFS。具体支持结论必须以同候选 macOS 本地验收（`npm run ci:local`，记录实际系统、Node/libuv、SQLite 版本及测试证据）为准；仓库已移除全部云端 CI，验收统一在本地执行。网络盘、Windows、未知写者或未证明安全停止的模型宿主仍阻塞维护。本地敌对管理员能够替换文件或拆除数据库防护，继续适用 #152 r3 的明确排除边界。
 
 ## 隔离文件副本恢复目录接缝
 
