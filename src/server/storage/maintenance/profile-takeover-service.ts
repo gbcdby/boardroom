@@ -4,6 +4,9 @@ import { buildM2ControlSchemaSql } from "../../identity/m2-control-schema-sql.ts
 import { applyM2ControlSchemaSql } from "../../identity/m2-control-schema-apply.ts";
 import { buildCommitAInputFromTakeoverPlan } from "../../identity/takeover-plan-artifact.ts";
 import { buildProfileCommitJournal, profileCommitJournalTakeoverRefs } from "../../identity/profile-commit-journal.ts";
+import { collectP1ViewsFromTx } from "../../identity/m2-p1-tx-collector.ts";
+import { projectedAfterViews, takeoverSchemaDigest, verifyTakeoverEvidenceBeforeCommit, type GuardEvidenceLike } from "../../identity/m2-takeover-evidence-verifier.ts";
+import { MAINTENANCE_EVIDENCE_CONTRACTS } from "../../identity/m2-maintenance-evidence.ts";
 import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-writer-contract.ts";
 import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
 import { commitProfileTakeoverInTx } from "./profile-takeover-commit.ts";
@@ -60,7 +63,8 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
         const planArtifact = planBody as { s4PlanDigest: string; requestDigest: string; predecessor: { record: { artifactId: string; digest: string }; sequence: number };
           previousArtifact: { ref: string; sha256: string; bytes: string };
           guardTransition: Parameters<typeof buildProfileCommitJournal>[0]["guardTransition"];
-          exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string } };
+          exactAllowedDelta: { artifactId: string; digest: string }; plannedTargetManifest: { artifactId: string; digest: string };
+          afterEvidenceRef: { artifactId: string; digest: string } };
         const receiptBody = { ...input.receiptBody,
           ref: { activationId: input.activationId, digest: input.payloadDigest },
           planRef: { planId: input.planId, digest: input.planDigest } };
@@ -103,9 +107,32 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
           || planArtifact.previousArtifact.ref !== state.journalRecordRef) throw new MaintenanceFailure("source_changed");
         if ((await lock.observe()).state.journalDigest !== request.expectedJournalDigest)
           throw new MaintenanceFailure("source_changed");
+          const beforeViews = await collectP1ViewsFromTx(tx);
+          const beforeDigest = takeoverSchemaDigest(beforeViews.actual);
+          const tablesBefore = beforeViews.actual.map(view => view.table)
+            .filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
+          const triggersBefore = await tx.query<{ name: string; sql: string }>(
+            "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%' ORDER BY name");
+          const guardBefore = sqliteGuardManifestFromRows(tablesBefore, triggersBefore, 1);
+          const guardRef = await store.resolveJsonRef("m2-maintenance-guard-transition-evidence", planArtifact.afterEvidenceRef.digest);
+          const guardEvidence = await store.readJson(guardRef, "m2-maintenance-guard-transition-evidence") as GuardEvidenceLike;
+          const deltaRef = await store.resolveJsonRef("m2-maintenance-allowed-delta", planArtifact.exactAllowedDelta.digest);
+          const delta = await store.readJson(deltaRef, "m2-maintenance-allowed-delta") as {
+            controlRule?: { coordinatorClientId?: string; before?: { digest?: string } };
+          };
+          if (!delta.controlRule?.coordinatorClientId || !delta.controlRule.before?.digest)
+            throw new MaintenanceFailure("source_changed");
+          const controlObsRef = await store.resolveJsonRef("m2-maintenance-control-observation", delta.controlRule.before.digest);
+          const controlObs = await store.readJson(controlObsRef, "m2-maintenance-control-observation") as {
+            state?: Record<string, unknown>;
+          };
+          if (!controlObs.state) throw new MaintenanceFailure("source_changed");
           const footprint = await readM2RewriteFootprint(tx, "sqlite");
           const ddlPlan = buildM2ControlSchemaSql(footprint);
           await applyM2ControlSchemaSql(tx, ddlPlan, footprint.digest);
+          const afterViews = await collectP1ViewsFromTx(tx);
+          const afterDigest = takeoverSchemaDigest(projectedAfterViews(
+            afterViews.actual, afterViews.expected, STORAGE_CONTROL_TABLES));
           const tables = (await tx.query<{ name: string }>(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
             .map(item => item.name).filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
@@ -118,6 +145,24 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
             && row.entrypoint[0] === "text"
             && Buffer.from(row.entrypoint[1], "hex").toString("utf8") === "maintenance-controller");
           if (!coordinator) throw new MaintenanceFailure("source_changed");
+          try {
+            verifyTakeoverEvidenceBeforeCommit({
+              guardEvidence, planGuardTransition: planArtifact.guardTransition as GuardEvidenceLike,
+              actualBeforeDigest: beforeDigest, actualAfterDigest: afterDigest,
+              actualGuardBeforeDigest: guardBefore, actualGuardAfterDigest: guardAfter,
+              expectedCoordinatorClientId: delta.controlRule.coordinatorClientId,
+              actualCoordinatorHex: coordinator.client_id[1],
+              controlObservationState: controlObs.state, actualControl: controlBefore,
+            });
+          } catch { throw new MaintenanceFailure("source_changed"); }
+          const postEvidence = await store.putJson(MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.kind, {
+            contract: MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.contract,
+            schemaBeforeDigest: beforeDigest, schemaAfterDigest: afterDigest,
+            guardBeforeDigest: guardBefore, guardAfterDigest: guardAfter,
+          });
+          await store.confirmDurable(postEvidence);
+          if (postEvidence.sha256 !== planArtifact.afterEvidenceRef.digest)
+            throw new MaintenanceFailure("source_changed");
           await commitProfileTakeoverInTx(tx, "sqlite", { controlBefore, clientsBefore,
             activation: { guardManifestDigest: guardAfter, journalRecordRef: ja.ref, journalDigest: ja.sha256,
               journalSequence: String(state.journalSequence + 1),
