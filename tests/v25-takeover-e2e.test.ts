@@ -72,6 +72,30 @@ sourceFileTest("V25-E2E-01: producer 到 3B 的完整受控迁移链在真实 se
     const observed = await f.observe();
     assert.equal(observed.state.admission, "sealed");
     assert.equal(observed.state.protocolVersion, 2);
+
+    // completion proof r2：journal 引用真实发布的 proof，豁免按冻结 catalog 机械派生。
+    const journal = await store.readJson(migrated.ref.journal, "journal") as
+      { readonly body?: { readonly evidence?: { readonly completionProofDigest?: string } } };
+    const proofDigest = journal.body?.evidence?.completionProofDigest;
+    assert.match(proofDigest ?? "", /^[a-f0-9]{64}$/);
+    const proofRef = await store.resolveJsonRef("v25-takeover-completion-proof", proofDigest!);
+    assert.equal(proofRef.sha256, proofDigest);
+    const proof = await store.readJson(proofRef, "v25-takeover-completion-proof") as {
+      readonly contract: string; readonly complete: boolean; readonly p1ForeignKeyComplete: boolean;
+      readonly uniqueKeys: { readonly complete: boolean; readonly missingCount: number };
+      readonly fkCheck: { readonly complete: boolean; readonly violationCount: number };
+      readonly exemptIndexes: readonly unknown[]; readonly exemptionsDigest: string;
+    };
+    assert.equal(proof.contract, "m2-v25-takeover-completion/r2");
+    assert.equal(proof.complete, true);
+    assert.equal(proof.uniqueKeys.complete, true);
+    assert.equal(proof.uniqueKeys.missingCount, 0);
+    assert.equal(proof.fkCheck.complete, true);
+    assert.equal(proof.fkCheck.violationCount, 0);
+    assert.equal(proof.p1ForeignKeyComplete, false);
+    assert.equal(proof.exemptIndexes.length, 3);
+    assert.match(proof.exemptionsDigest, /^[a-f0-9]{64}$/);
+
     const descriptor = f.options.environment.databaseDescriptor;
     assert.equal(descriptor.kind, "sqlite");
     if (descriptor.kind !== "sqlite") throw new Error("sqlite descriptor required");

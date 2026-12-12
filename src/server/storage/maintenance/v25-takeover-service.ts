@@ -10,6 +10,7 @@ import { prepareV25Takeover } from "../../identity/v25-takeover-prepare.ts";
 import { computeV25CatalogDigests } from "../../identity/v25-catalog-digests.ts";
 import { applyV25TakeoverActions } from "../../identity/v25-takeover-apply.ts";
 import { collectP1ViewsFromTx } from "../../identity/m2-p1-tx-collector.ts";
+import { collectV25KeyObservation } from "../../identity/v25-key-views.ts";
 import { assessV25TakeoverCompletion } from "../../identity/v25-takeover-completion.ts";
 import { buildV25TakeoverJournal } from "../../identity/v25-takeover-journal.ts";
 import { commitV25TakeoverInTx } from "./v25-takeover-commit.ts";
@@ -88,10 +89,16 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
           }
           await applyV25TakeoverActions(tx, prepared.actionPlan, createSqlByHash);
 
-          // 迁移后完成判定：列/序/类型三维一致且无额外表，否则回滚。
+          // 迁移后完成判定 r2：列/序/类型 + uniqueKeys 包含性 + fk_check 闭环，否则回滚。
           const { expected, actual } = await collectP1ViewsFromTx(tx);
-          const completion = assessV25TakeoverCompletion(expected, actual);
+          const keys = await collectV25KeyObservation(tx);
+          const completion = assessV25TakeoverCompletion(expected, actual, keys);
           if (!completion.complete) throw new Error("v25_takeover:migration_incomplete");
+          // proof 用 putJson 发布，journal 只引用其真实 sha256（= digestJson(proof)）。
+          const completionProofRef = await store.putJson("v25-takeover-completion-proof", completion.proof);
+          await store.confirmDurable(completionProofRef);
+          if (completionProofRef.sha256 !== completion.digest)
+            throw new Error("v25_takeover:completion_proof_digest");
 
           // 新建表没有守卫触发器；按确定性 SQL 补装，保证迁移后所有非控制表受 guard 保护。
           await installMissingGuardsInTx(tx);
@@ -121,7 +128,7 @@ export async function runV25Takeover(options: MaintenanceServiceOptions,
             beforeCatalogDigest: digests.beforeCatalogDigest, afterCatalogDigest: digests.afterCatalogDigest,
             frozenUniverseDigest: FROZEN_P1_UNIVERSE_DIGEST,
             contractDigest: prepared.contract.digest, planSummaryDigest: prepared.summary.digest,
-            archives, targetSchemas: request.targetSchemaArtifacts, completionProofDigest: completion.digest,
+            archives, targetSchemas: request.targetSchemaArtifacts, completionProofDigest: completionProofRef.sha256,
           });
           const journalRef = await store.putJson("journal", journal);
           await store.confirmDurable(journalRef);
