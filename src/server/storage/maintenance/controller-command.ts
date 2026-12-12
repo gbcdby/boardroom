@@ -235,7 +235,7 @@ export function controllerFailureOutcome(failure: SafeControllerFailure, entered
 const phase = z.enum(["planned", "quiesced", "snapshot_ready"]);
 const safeArtifact = ref.refine(value => value.ref === `plans/${value.sha256}.json`
   || new RegExp(`^journals/[A-Za-z0-9_-]{1,100}/[1-9][0-9]*-${value.sha256}\\.json$`).test(value.ref)
-  || new RegExp(`^snapshots/${value.sha256}/(?:source-files|database-manifests|capability|restore-bundle|publication|verification|receipt)\\.json$`).test(value.ref)
+  || new RegExp(`^snapshots/${value.sha256}/(?:source-files|database-manifests|capability|restore-bundle|publication|verification|receipt|m2-takeover-plan|m2-maintenance-target-rows|m2-maintenance-allowed-delta)\\.json$`).test(value.ref)
   || new RegExp(`^snapshots/${value.sha256}/(?:source-file-payload|database-snapshot)\\.bin$`).test(value.ref));
 const capture = z.object({ migrationId: id, source, planDigest: hash, fenceEpoch: counter.positive(), journal: safeArtifact,
   journalSequence: counter.positive(), ownerGeneration: counter.positive() }).strict();
