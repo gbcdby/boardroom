@@ -29,6 +29,21 @@ test("TAKEOVER-CMD-02: 缺字段、额外字段、错误阶段与错误摘要一
   rejects({ ...base, request: missing });
 });
 
+test("TAKEOVER-CMD-04: prepare-takeover-plan 只接受精确引用，重复表拒绝", () => {
+  const prepare = { operation: "prepare-takeover-plan",
+    request: { plan: base.request.plan, expectedSource: base.request.expectedSource, requestId: "request-1",
+      planId: "plan", activationId: "activation", expectedPhase: "snapshot_ready",
+      expectedJournalDigest: hash, snapshotReceiptDigest: hash,
+      targetSchemaArtifacts: [{ table: "config_snapshots", artifactDigest: hash, createSqlSha256: hash }] } };
+  assert.deepEqual(parseControllerCommand(prepare), prepare);
+  const rejects = (value: unknown) => assert.throws(() => parseControllerCommand(value), error =>
+    error instanceof MaintenanceFailure && error.code === "request_conflict");
+  rejects({ ...prepare, request: { ...prepare.request, targetSchemaArtifacts: [
+    prepare.request.targetSchemaArtifacts[0], prepare.request.targetSchemaArtifacts[0]] } });
+  rejects({ ...prepare, request: { ...prepare.request, receiptBody: {} } });
+  rejects({ ...prepare, request: { ...prepare.request, planId: "bad id!" } });
+});
+
 test("TAKEOVER-CMD-03: 提交 A 完成态 result 经严格投影", async () => {
   const { parseWorkerControllerFrame } = await import("../src/server/storage/maintenance/controller-command.ts");
   const hash = "a".repeat(64);

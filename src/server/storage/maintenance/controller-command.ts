@@ -43,7 +43,26 @@ export interface RunV25TakeoverCommand {
     }[];
   };
 }
-export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand | RunV25TakeoverCommand;
+/** T-EV3b：准备 takeover plan；只携带引用与期望值，不携带正文或成功标志。 */
+export interface PrepareTakeoverPlanCommand {
+  readonly operation: "prepare-takeover-plan";
+  readonly request: {
+    readonly plan: PersistedPlanRef;
+    readonly expectedSource: SourceRef;
+    readonly requestId: string;
+    readonly planId: string;
+    readonly activationId: string;
+    readonly expectedPhase: "snapshot_ready";
+    readonly expectedJournalDigest: string;
+    readonly snapshotReceiptDigest: string;
+    readonly targetSchemaArtifacts: readonly {
+      readonly table: string;
+      readonly artifactDigest: string;
+      readonly createSqlSha256: string;
+    }[];
+  };
+}
+export type ControllerServiceCommand = MaintenanceCommand | InspectMaintenanceCommand | CommitProfileTakeoverCommand | RunV25TakeoverCommand | PrepareTakeoverPlanCommand;
 export interface ControllerSelection {
   readonly originalCwd: string;
   readonly expectedSourceId: string;
@@ -75,7 +94,21 @@ const v25TakeoverSchema = z.object({ operation: z.literal("run-v25-takeover"),
     expectedPhase: z.literal("s2_profile_committed"), expectedJournalDigest: hash, takeoverPlanDigest: hash,
     targetSchemaArtifacts: z.array(targetSchemaArtifact).min(1).max(72) }).strict() }).strict();
 
+const prepareTakeoverSchema = z.object({ operation: z.literal("prepare-takeover-plan"),
+  request: z.object({ plan: persistedPlan, expectedSource: source, requestId: id, planId: id, activationId: id,
+    expectedPhase: z.literal("snapshot_ready"), expectedJournalDigest: hash, snapshotReceiptDigest: hash,
+    targetSchemaArtifacts: z.array(targetSchemaArtifact).min(1).max(72) }).strict() }).strict();
+
 export function parseControllerCommand(value: unknown): ControllerServiceCommand {
+  if (value !== null && typeof value === "object" && "operation" in value && value.operation === "prepare-takeover-plan") {
+    const parsed = prepareTakeoverSchema.safeParse(value);
+    if (parsed.success) {
+      const tables = parsed.data.request.targetSchemaArtifacts.map(item => item.table);
+      if (new Set(tables).size !== tables.length) throw new MaintenanceFailure("request_conflict", "controller-command");
+      return parsed.data;
+    }
+    throw new MaintenanceFailure("request_conflict", "controller-command");
+  }
   if (value !== null && typeof value === "object" && "operation" in value && value.operation === "run-v25-takeover") {
     const parsed = v25TakeoverSchema.safeParse(value);
     if (parsed.success) {
@@ -213,6 +246,8 @@ const resultSchema = z.union([
   z.object({ status: z.literal("paused"), phase: z.enum(["planned", "quiesced"]), ref: capture, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("snapshot_ready"), phase: z.literal("snapshot_ready"), ref: capture, snapshot: safeArtifact, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("s2_profile_committed"), phase: z.literal("s2_profile_committed"), ref: capture, observedAnchor: observedAnchor.optional() }).strict(),
+  z.object({ status: z.literal("takeover_plan_ready"), phase: z.literal("snapshot_ready"), ref: capture,
+    plan: safeArtifact, targetRows: safeArtifact, allowedDelta: safeArtifact, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("cancel_pending"), phase, ref: capture, blockers, observedAnchor: observedAnchor.optional() }).strict(),
   z.object({ status: z.literal("cancelled"), lastPhase: phase, terminalJournal: safeArtifact,
     openedFenceEpoch: counter.positive(), restartRequired: z.literal(true), observedAnchor: observedAnchor.optional() }).strict(),
