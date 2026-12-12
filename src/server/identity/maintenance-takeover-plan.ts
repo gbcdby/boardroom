@@ -38,11 +38,8 @@ export function buildMaintenanceTargetRows(input: MaintenanceTargetRowsInput) {
     binding_id: binding.bindingId, revision: 1, content_json: canonicalJson(binding.content),
     content_digest: digestJson(binding.content), role_id: null, role_revision: null,
     compat_execution_binding_id: null, compat_binding_revision: null,
+    advanced_state: (binding.content as { currentAdvanced?: { state?: string } }).currentAdvanced?.state ?? "none",
   }));
-  const compatRows = [
-    ...input.profiles.map(profile => ({ scope: "profile", subject_id: profile.agentId, revision: 1, compat_revision: 1 })),
-    ...input.bindings.map(binding => ({ scope: "binding", subject_id: binding.bindingId, revision: 1, compat_revision: 1 })),
-  ];
   const captureRow = {
     id: input.capture.captureId, physical_source_ref: canonicalJson(input.physicalSourceRef),
     source_digest: input.capture.sourceDigest, artifact_digest: input.capture.artifactDigest,
@@ -51,13 +48,12 @@ export function buildMaintenanceTargetRows(input: MaintenanceTargetRowsInput) {
   const rows = {
     contract: "m2-maintenance-transformed-business-rows/r1",
     source: input.source,
-    comparisonRule: "business-columns-only-timestamps-excluded/r1",
+    comparisonRule: "frozen-p1-business-columns/r1",
     newTables: [
       { table: "agent_profiles", columns: ["agent_id", "current_revision", "legacy_runtime_id", "compat_runtime_revision"], rows: profileRows, count: String(profileRows.length) },
       { table: "agent_profile_versions", columns: ["agent_id", "revision", "content_json", "content_digest", "default_role_id", "default_role_revision", "compat_runtime_revision"], rows: profileVersionRows, count: String(profileVersionRows.length) },
       { table: "group_bindings", columns: ["id", "project_id", "group_id", "member_id", "agent_id", "current_revision", "original_legacy_binding_id", "current_attachment_id", "current_attachment_state", "current_compat_binding_revision"], rows: bindingRows, count: String(bindingRows.length) },
-      { table: "group_binding_config_versions", columns: ["binding_id", "revision", "content_json", "content_digest", "role_id", "role_revision", "compat_execution_binding_id", "compat_binding_revision"], rows: bindingVersionRows, count: String(bindingVersionRows.length) },
-      { table: "config_compat_revisions", columns: ["scope", "subject_id", "revision", "compat_revision"], rows: compatRows, count: String(compatRows.length) },
+      { table: "group_binding_config_versions", columns: ["binding_id", "revision", "content_json", "content_digest", "role_id", "role_revision", "compat_execution_binding_id", "compat_binding_revision", "advanced_state"], rows: bindingVersionRows, count: String(bindingVersionRows.length) },
       { table: "legacy_config_captures", columns: ["id", "physical_source_ref", "source_digest", "artifact_digest", "capture_json", "snapshot_receipt_ref"], rows: [captureRow], count: "1" },
     ],
     executionReferences: [] as unknown[],

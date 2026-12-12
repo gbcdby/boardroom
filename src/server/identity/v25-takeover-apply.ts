@@ -47,6 +47,12 @@ export async function applyV25TakeoverActions(
         catch (cause) { throw new Error(`v25_takeover_apply:ddl_execution_failed:alter-table:${action.table}.${action.name}`, { cause }); }
         executed.push(action.sql);
         break;
+      case "create-index":
+        if (sha256(action.sql) !== action.ddlDigest) fail("ddl_digest_mismatch");
+        try { await tx.exec(action.sql); }
+        catch (cause) { throw new Error(`v25_takeover_apply:ddl_execution_failed:create-index:${action.table}`, { cause }); }
+        executed.push(action.sql);
+        break;
       case "rebuild-table": {
         // 有额外列的表：逐列 DROP COLUMN 移除额外列，保留全部冻结列数据。
         // 不用 DROP+CREATE：循环 FK 下会失败且丢失冻结列数据；不用 RENAME：
@@ -75,6 +81,8 @@ export async function applyV25TakeoverActions(
         if (!/^[a-f0-9]{64}$/.test(action.beforeCatalogDigest) || !/^[a-f0-9]{64}$/.test(action.afterCatalogDigest))
           fail("invalid_catalog_digest");
         break; // 回读由 service 在事务内用 collectSqliteP1Views 完成并核对
+      default:
+        fail("unsupported_action");
     }
   }
 

@@ -10,8 +10,8 @@ type CapturedTable = { readonly table: string; readonly columns: readonly string
 
 function quote(value: string): string { return `"${value.replaceAll('"', '""')}"`; }
 
-function cell(row: readonly unknown[], index: number): Cell {
-  const type = row[index * 2], value = row[index * 2 + 1];
+function cell(row: readonly unknown[], offset: number): Cell {
+  const type = row[offset], value = row[offset + 1];
   if (type === "null" && value === null) return ["null"];
   if (type === "integer" && typeof value === "bigint") return ["integer", value.toString()];
   if ((type === "text" || type === "blob") && typeof value === "string") return [type, value.toLowerCase()];
@@ -31,7 +31,7 @@ function capture(db: Database.Database, table: string, columns: readonly string[
     .raw(true).safeIntegers(true).all() as unknown[][];
   const rows = raw.map((value): CapturedRow => {
     if (typeof value[0] !== "bigint") throw new Error("invalid_archive_rowid");
-    return { rowid: value[0].toString(), cells: columns.map((_, index) => cell(value, index + 1)) };
+    return { rowid: value[0].toString(), cells: columns.map((_, index) => cell(value, 1 + index * 2)) };
   });
   const body = { contract: "m2-v25-extra-cells/r1", table, columns, rows };
   return Object.freeze({ table, columns, rows: Object.freeze(rows), digest: digestJson(body) });

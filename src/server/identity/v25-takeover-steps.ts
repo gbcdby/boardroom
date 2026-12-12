@@ -47,6 +47,7 @@ export type V25TakeoverStep =
   | { readonly kind: "archive-table"; readonly table: string; readonly archive: ArtifactRef }
   | { readonly kind: "rebuild-table"; readonly table: string; readonly targetSchema: VerifiedTargetSchemaRef; readonly preservedColumns: readonly string[] }
   | { readonly kind: "add-column"; readonly table: string; readonly name: string; readonly declaredType: string }
+  | { readonly kind: "create-index"; readonly table: string; readonly columns: readonly string[]; readonly sql: string; readonly ddlDigest: string }
   | { readonly kind: "create-table"; readonly table: string; readonly schemaRef: VerifiedTargetSchemaRef }
   | { readonly kind: "verify-catalog"; readonly beforeCatalogDigest: string; readonly afterCatalogDigest: string };
 
@@ -59,7 +60,8 @@ export function buildV25TakeoverSteps(plan: {
   readonly operations: readonly V25TakeoverOperation[];
   readonly beforeCatalogDigest: string;
   readonly afterCatalogDigest: string;
-}, targetSchemas: ReadonlyMap<string, VerifiedTargetSchemaRef>): readonly V25TakeoverStep[] {
+}, targetSchemas: ReadonlyMap<string, VerifiedTargetSchemaRef>,
+  missingUniqueKeys: readonly { readonly table: string; readonly columns: readonly string[]; readonly sql: string; readonly digest: string }[] = []): readonly V25TakeoverStep[] {
   const archives: V25TakeoverStep[] = [];
   const addColumns: Extract<V25TakeoverStep, { readonly kind: "add-column" }>[] = [];
   const createTables: V25TakeoverStep[] = [];
@@ -93,6 +95,8 @@ export function buildV25TakeoverSteps(plan: {
     ...archives,
     ...rebuilds,
     ...addColumns.filter(step => !rebuilt.has(step.table)),
+    ...missingUniqueKeys.map(key => Object.freeze({ kind: "create-index" as const,
+      table: key.table, columns: Object.freeze([...key.columns]), sql: key.sql, ddlDigest: key.digest })),
     ...createTables,
     Object.freeze({ kind: "verify-catalog" as const, beforeCatalogDigest: plan.beforeCatalogDigest,
       afterCatalogDigest: plan.afterCatalogDigest }),

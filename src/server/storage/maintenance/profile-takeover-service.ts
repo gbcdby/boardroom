@@ -8,7 +8,8 @@ import { collectP1ViewsFromTx } from "../../identity/m2-p1-tx-collector.ts";
 import { projectedAfterViews, takeoverSchemaDigest, verifyTakeoverEvidenceBeforeCommit, type GuardEvidenceLike } from "../../identity/m2-takeover-evidence-verifier.ts";
 import { MAINTENANCE_EVIDENCE_CONTRACTS } from "../../identity/m2-maintenance-evidence.ts";
 import { M2_PROFILE_WRITER_CONTRACT } from "../../identity/internal/m2-profile-writer-contract.ts";
-import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
+import { sqliteGuardManifestFromRows, sqliteGuardManifestForTables, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
+import { COMMIT_A_DDL, COMMIT_A_TABLES } from "../../identity/m2-takeover-a-ddl.ts";
 import { commitProfileTakeoverInTx } from "./profile-takeover-commit.ts";
 import { loadPersistedPlan } from "./plan.ts";
 import { createControllerOwner, awaitControllerAdmission, finishControllerCommandOwner, rememberControllerStore,
@@ -127,20 +128,28 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
             state?: Record<string, unknown>;
           };
           if (!controlObs.state) throw new MaintenanceFailure("source_changed");
+          // DR-27：client 前态观察必须在 A-DDL 之前完成；DDL 后表集变化会让 observeSourceClients 的 guard 复核失效。
+          const clientsBefore = (await lock.observeSourceClients()).rows;
           const footprint = await readM2RewriteFootprint(tx, "sqlite");
           const ddlPlan = buildM2ControlSchemaSql(footprint);
           await applyM2ControlSchemaSql(tx, ddlPlan, footprint.digest);
+          // DR-23：footprint 校验之后才在受信事务内补建 A 所需表，源库快照仍保持冻结基线。
+          const existingTables = new Set((await tx.query<{ name: string }>(
+            "SELECT name FROM sqlite_schema WHERE type='table'")).map(row => row.name));
+          for (const [index, statement] of COMMIT_A_DDL.entries()) {
+            if (!existingTables.has(COMMIT_A_TABLES[index]!)) await tx.exec(statement);
+          }
           const afterViews = await collectP1ViewsFromTx(tx);
           const afterDigest = takeoverSchemaDigest(projectedAfterViews(
             afterViews.actual, afterViews.expected, STORAGE_CONTROL_TABLES));
           const tables = (await tx.query<{ name: string }>(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
             .map(item => item.name).filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
-          const triggers = await tx.query<{ name: string; sql: string }>(
-            "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'");
-          const guardAfter = sqliteGuardManifestFromRows(tables, triggers, 2);
+          const guardAfter = sqliteGuardManifestForTables(tables, 2);
+          // A-DDL 改变了表全集；client 观察前同步 control 行到协议 1 manifest（DR-27）。
+          const guardCurrent = sqliteGuardManifestForTables(tables, 1);
+          await tx.exec("UPDATE storage_maintenance SET guard_manifest_digest = ? WHERE singleton = 1", [guardCurrent]);
           const controlBefore = (await tx.query<Record<string, string | number | null>>("SELECT * FROM storage_maintenance"))[0]!;
-          const clientsBefore = (await lock.observeSourceClients()).rows;
           const coordinator = clientsBefore.find(row => row.client_id[0] === "text"
             && row.entrypoint[0] === "text"
             && Buffer.from(row.entrypoint[1], "hex").toString("utf8") === "maintenance-controller");
@@ -154,7 +163,7 @@ export async function commitProfileTakeover(options: MaintenanceServiceOptions,
               actualCoordinatorHex: coordinator.client_id[1],
               controlObservationState: controlObs.state, actualControl: controlBefore,
             });
-          } catch { throw new MaintenanceFailure("source_changed"); }
+          } catch (error) { throw new MaintenanceFailure("source_changed", String(error)); }
           const postEvidence = await store.putJson(MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.kind, {
             contract: MAINTENANCE_EVIDENCE_CONTRACTS.guardTransition.contract,
             schemaBeforeDigest: beforeDigest, schemaAfterDigest: afterDigest,

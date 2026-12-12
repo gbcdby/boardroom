@@ -57,13 +57,14 @@ export function verifyTakeoverEvidenceBeforeCommit(input: TakeoverEvidenceCheck)
   for (const key of ["schemaBeforeDigest", "schemaAfterDigest", "guardBeforeDigest", "guardAfterDigest"] as const)
     if (guard[key] !== plan[key]) throw new Error(`takeover_evidence_mismatch:plan_${key}`);
   if (input.actualBeforeDigest !== guard.schemaBeforeDigest) throw new Error("takeover_evidence_mismatch:schema_before");
-  if (input.actualAfterDigest !== guard.schemaAfterDigest) throw new Error("takeover_evidence_mismatch:schema_after");
+  if (input.actualAfterDigest !== guard.schemaAfterDigest)
+    throw new Error(`takeover_evidence_mismatch:schema_after:${guard.schemaAfterDigest}:${input.actualAfterDigest}`);
   if (input.actualGuardBeforeDigest !== guard.guardBeforeDigest) throw new Error("takeover_evidence_mismatch:guard_before");
   if (input.actualGuardAfterDigest !== guard.guardAfterDigest) throw new Error("takeover_evidence_mismatch:guard_after");
   const actualCoordinator = Buffer.from(input.actualCoordinatorHex, "hex").toString("utf8");
   if (actualCoordinator !== input.expectedCoordinatorClientId) throw new Error("takeover_evidence_mismatch:coordinator");
   for (const key of ["database_instance_id", "admission", "protocol_version", "fence_epoch", "owner_generation",
-    "guard_manifest_digest", "journal_digest"] as const) {
+    "journal_digest"] as const) {
     if (field(input.controlObservationState[key]) !== field(input.actualControl[key]))
       throw new Error(`takeover_evidence_mismatch:control_${key}`);
   }

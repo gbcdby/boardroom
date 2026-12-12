@@ -9,6 +9,7 @@ import { STORAGE_CONTROL_TABLES, sqliteGuardManifestForTables } from "../storage
 import { createLegacyConfigInspector, selectLegacyConfigSnapshot } from "./legacy-config-inspection.ts";
 import { readLegacyConfigCapture } from "./legacy-config-capture.ts";
 import { collectP1ViewsFromTx } from "./m2-p1-tx-collector.ts";
+import { commitAExpectedViews } from "./m2-takeover-a-ddl.ts";
 import { FROZEN_P1_UNIVERSE_DIGEST } from "./v25-takeover-migration.ts";
 import { verifySqliteTargetSchema } from "./v25-takeover-target-schema.ts";
 import { MAINTENANCE_EVIDENCE_CONTRACTS, parseMaintenanceEvidence } from "./m2-maintenance-evidence.ts";
@@ -135,11 +136,15 @@ export async function prepareMaintenanceEvidence(input: MaintenanceEvidenceProdu
   const expectedByTable = new Map(views.expected.map(view => [view.table, view.columns]));
   const beforeViews = views.actual.map(view => ({ table: view.table, columns: shape(view.columns) }));
   // DR-7：after = actual 同形状；仅 control 两表替换为 protocol 2 冻结列契约，其余表保持 actual。
-  const afterViews = views.actual.map(view => ({
-    table: view.table,
-    columns: STORAGE_CONTROL_TABLES.includes(view.table as typeof STORAGE_CONTROL_TABLES[number])
-      ? shape(expectedByTable.get(view.table) ?? view.columns) : shape(view.columns),
-  }));
+  // DR-25：计划阶段 A 表尚未建；用冻结 A-DDL 的 expected 视图追加到 after 投影与 guard 表集。
+  const afterViews = [
+    ...views.actual.map(view => ({
+      table: view.table,
+      columns: STORAGE_CONTROL_TABLES.includes(view.table as typeof STORAGE_CONTROL_TABLES[number])
+        ? shape(expectedByTable.get(view.table) ?? view.columns) : shape(view.columns),
+    })),
+    ...commitAExpectedViews(),
+  ].sort((left, right) => left.table.localeCompare(right.table));
   const names = (rows: readonly { table: string }[]) =>
     rows.map(row => row.table).filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
   const expectedGuard = Object.freeze({

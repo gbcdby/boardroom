@@ -3,7 +3,8 @@ import type { M2RewriteFootprint } from "../../identity/m2-rewrite-footprint.ts"
 import { commitAInTx, type CommitAInput, type CommitAResult } from "../../identity/config-takeover-commit.ts";
 import { activateProtocolInTx } from "./protocol-activate.ts";
 import { MaintenanceFailure } from "./error.ts";
-import { sqliteGuardManifestFromRows, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
+import { sqliteGuardManifestForTables, sqliteGuardManifestFromRows, sqliteGuardTriggersForTables, STORAGE_CONTROL_TABLES } from "../schema-guards.ts";
+import { COMMIT_A_TABLES } from "../../identity/m2-takeover-a-ddl.ts";
 import { sourceClientColumnsV2 } from "./source-clients-read.ts";
 import { maintenanceColumnsV2 } from "./maintenance-columns.ts";
 import type { SourceClientRawRow } from "./types.ts";
@@ -47,9 +48,8 @@ export async function commitProfileTakeoverInTx(tx: DbTransaction, dialect: Dial
   const tables = (await tx.query<{ name: string }>(
     "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"))
     .map(item => item.name).filter(name => !STORAGE_CONTROL_TABLES.includes(name as typeof STORAGE_CONTROL_TABLES[number]));
-  const triggers = await tx.query<{ name: string; sql: string }>(
-    "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'");
-  if (sqliteGuardManifestFromRows(tables, triggers, 2) !== input.activation.guardManifestDigest) reject();
+  // DR-27：写入前只按确定性表集验证 digest；触发器在 commitAInTx 之后安装，避免 sealed 下阻断自身写入。
+  if (sqliteGuardManifestForTables(tables, 2) !== input.activation.guardManifestDigest) reject();
 
   await activateProtocolInTx(tx, dialect, {
     expectedControl: input.controlBefore,
@@ -61,6 +61,15 @@ export async function commitProfileTakeoverInTx(tx: DbTransaction, dialect: Dial
   });
 
   const committed = await commitAInTx(tx, input.commitA, now);
+
+  const installedTriggers = new Set((await tx.query<{ name: string }>(
+    "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'")).map(row => row.name));
+  for (const trigger of sqliteGuardTriggersForTables(COMMIT_A_TABLES)) {
+    if (!installedTriggers.has(trigger.name)) await tx.exec(trigger.sql);
+  }
+  const finalTriggers = await tx.query<{ name: string; sql: string }>(
+    "SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'");
+  if (sqliteGuardManifestFromRows(tables, finalTriggers, 2) !== input.activation.guardManifestDigest) reject();
 
   const afterControl = await tx.query<Record<string, unknown>>("SELECT * FROM storage_maintenance");
   if (afterControl.length !== 1 || Object.keys(afterControl[0]!).length !== maintenanceColumnsV2.length
