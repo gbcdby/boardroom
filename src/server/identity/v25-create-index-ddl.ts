@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import durableCatalog from "./internal/m2-durable-catalog.json" with { type: "json" };
 import { digestJson, sha256 } from "../storage/maintenance/canonical.ts";
+import { isParentKeyIndex, orderedKeyColumns } from "./v25-key-views.ts";
 
 type KeyEntry = {
   readonly table: string;
@@ -38,12 +39,11 @@ function observedIndexes(db: Database.Database, table: string): readonly (readon
   const rows = db.prepare(`PRAGMA index_list(${quote(table)})`).all() as {
     readonly name: string; readonly unique: number; readonly origin: string; readonly partial: number;
   }[];
-  return rows.filter(row => row.unique === 1 && row.partial === 0
-    && (row.origin === "u" || row.origin === "c")).map(row => {
+  return rows.filter(isParentKeyIndex).map(row => {
     const items = db.prepare(`PRAGMA index_xinfo(${quote(row.name)})`).all() as {
       readonly seqno: number; readonly key: number; readonly name: string | null;
     }[];
-    return Object.freeze(items.filter(item => item.key === 1).sort((a, b) => a.seqno - b.seqno).map(item => item.name ?? ""));
+    return orderedKeyColumns(items);
   });
 }
 
