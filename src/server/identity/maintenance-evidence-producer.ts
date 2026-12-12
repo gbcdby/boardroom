@@ -27,7 +27,7 @@ const publishedTargetSchema = z.object({
 }).strict();
 
 /** 以同一受信事务为唯一读取视图的只读门面；不新开连接、不执行迁移、不允许写。 */
-function transactionDriver(tx: DbTransaction, base: DbDriver): DbDriver {
+function transactionDriver(tx: DbTransaction, base: Pick<DbDriver, "kind" | "dialect">): DbDriver {
   return {
     kind: base.kind, dialect: base.dialect,
     currentTransactionContext: () => undefined,
@@ -45,7 +45,7 @@ function transactionDriver(tx: DbTransaction, base: DbDriver): DbDriver {
 export interface MaintenanceEvidenceProducerInput {
   readonly tx: DbTransaction;
   readonly lock: SourceLock;
-  readonly db: DbDriver;
+  readonly db: Pick<DbDriver, "kind" | "dialect">;
   readonly store: ArtifactStore;
   readonly source: SourceRef;
   readonly plan: { readonly migrationId: string; readonly immutablePlan: ArtifactRef };
