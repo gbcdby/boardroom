@@ -68,6 +68,8 @@ export interface CommitAResult { readonly activationId: string; readonly profile
 
 /** 只使用调用方已持有的事务句柄：不新开事务、不新开连接、不推断 COMMIT 结果。 */
 export async function commitAInTx(tx: DbTransaction, input: CommitAInput, now: () => string): Promise<CommitAResult> {
+  // P1 冻结契约的 profile/version 循环 FK 不可 DEFERRABLE；同事务内延后检查并以 foreign_key_check 收口。
+  await tx.exec("PRAGMA defer_foreign_keys = ON");
   // 幂等前置：已有权威行时只允许「已是本 activationId 的 profile 权威」向前，不重复整批
   const existing = await tx.query<Record<string, unknown>>("SELECT * FROM config_authority");
   if (existing.length > 1) reject("config_authority_ambiguous");
@@ -101,37 +103,31 @@ export async function commitAInTx(tx: DbTransaction, input: CommitAInput, now: (
   const receiptRow = projection("config_activation_receipts", receiptValue);
   await insertProjection(tx, "config_activation_receipts", receiptRow, RECEIPT_COLUMNS);
 
-  // 3) 整批 profile/binding 映射（v22 头 + 版本 + compat）
+  // 3) 整批 profile/binding 映射（冻结 P1 形状，不含 v22 created_at/compat_revisions）
   for (const p of input.profiles) {
     const head = await tx.query("SELECT agent_id FROM agent_profiles WHERE agent_id = ?", [p.agentId]);
     if (head.length > 0) throw new ConflictError("profile_already_exists");
-    const digest = stableDigest(p.content), at = now();
-    await tx.exec(`INSERT INTO agent_profiles (agent_id, current_revision, legacy_runtime_id,
-      compat_runtime_revision, created_at, updated_at) VALUES (?, 1, ?, 1, ?, ?)`,
-      [p.agentId, p.legacyRuntimeId, at, at]);
+    const digest = stableDigest(p.content);
+    await tx.exec(`INSERT INTO agent_profiles (agent_id, current_revision, legacy_runtime_id, compat_runtime_revision)
+      VALUES (?, 1, ?, 1)`, [p.agentId, p.legacyRuntimeId]);
     await tx.exec(`INSERT INTO agent_profile_versions (agent_id, revision, content_json, content_digest,
-      default_role_id, default_role_revision, compat_runtime_revision, created_at)
-      VALUES (?, 1, ?, ?, NULL, NULL, 1, ?)`, [p.agentId, canonical(p.content), digest, at]);
-    await tx.exec(`INSERT INTO config_compat_revisions (scope, subject_id, revision, compat_revision, created_at)
-      VALUES ('profile', ?, 1, 1, ?)`, [p.agentId, at]);
+      default_role_id, default_role_revision, compat_runtime_revision)
+      VALUES (?, 1, ?, ?, NULL, NULL, 1)`, [p.agentId, canonical(p.content), digest]);
   }
   for (const b of input.bindings) {
     const head = await tx.query("SELECT id FROM group_bindings WHERE id = ?", [b.bindingId]);
     if (head.length > 0) throw new ConflictError("binding_already_exists");
-    const digest = stableDigest(b.content), at = now();
-    // v22 CHECK：current_attachment_id/state/current_compat_binding_revision 必须全 NULL 或全非 NULL。
-    // 本片尚未接 attachment（属提交 B/激活），故三者全 NULL。
+    const digest = stableDigest(b.content);
+    const advanced = (b.content as { currentAdvanced?: { state?: unknown } }).currentAdvanced;
+    const advancedState = typeof advanced?.state === "string" ? advanced.state : "none";
     await tx.exec(`INSERT INTO group_bindings (id, project_id, group_id, member_id, agent_id,
       current_revision, original_legacy_binding_id, current_attachment_id, current_attachment_state,
-      current_compat_binding_revision, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 1, ?, NULL, NULL, NULL, ?, ?)`,
-      [b.bindingId, b.projectId, b.groupId, b.memberId, b.agentId, b.originalLegacyBindingId, at, at]);
+      current_compat_binding_revision)
+      VALUES (?, ?, ?, ?, ?, 1, ?, NULL, NULL, NULL)`,
+      [b.bindingId, b.projectId, b.groupId, b.memberId, b.agentId, b.originalLegacyBindingId]);
     await tx.exec(`INSERT INTO group_binding_config_versions (binding_id, revision, content_json,
-      content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, created_at)
-      VALUES (?, 1, ?, ?, NULL, NULL, NULL, NULL, ?)`, [b.bindingId, canonical(b.content), digest, at]);
-    // 头/版本 compat 列为 NULL（未激活 attachment 时无旧 execution binding 映射）；compat_revisions 表仍记 1/1。
-    await tx.exec(`INSERT INTO config_compat_revisions (scope, subject_id, revision, compat_revision, created_at)
-      VALUES ('binding', ?, 1, 1, ?)`, [b.bindingId, at]);
+      content_digest, role_id, role_revision, compat_execution_binding_id, compat_binding_revision, advanced_state)
+      VALUES (?, 1, ?, ?, NULL, NULL, NULL, NULL, ?)`, [b.bindingId, canonical(b.content), digest, advancedState]);
   }
 
   // 4) 权威行：owner=profile + activation_id，提交 A 后封写由 reader 阶段语义保证
@@ -144,6 +140,8 @@ export async function commitAInTx(tx: DbTransaction, input: CommitAInput, now: (
   });
   await insertProjection(tx, "config_authority", authorityRow, AUTHORITY_COLUMNS);
 
+  const violations = await tx.query("PRAGMA foreign_key_check");
+  if (violations.length > 0) reject("foreign_key_violation");
   return { activationId: input.activationId, profiles: input.profiles.length, bindings: input.bindings.length };
 }
 

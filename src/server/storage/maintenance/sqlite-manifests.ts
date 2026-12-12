@@ -24,8 +24,14 @@ export function readSqliteCatalog(db: Database.Database) {
   try { assertSqliteGuardCoverage(db); }
   catch { throw new MaintenanceFailure("schema_guard_incomplete"); }
   const applied = objectRows(db, "SELECT version,name,checksum,applied_at FROM schema_migrations ORDER BY version");
-  if (applied.length !== migrations.length || applied.some((row, i) => String(row.version) !== String(migrations[i]!.version)
-    || row.name !== migrations[i]!.name || row.checksum !== checksumOf(migrations[i]!.up)))
+  const matches = (expected: readonly (typeof migrations)[number][]) => applied.length === expected.length
+    && expected.every((migration, index) => {
+      const row = applied[index]!;
+      return String(row.version) === String(migration.version) && row.name === migration.name
+        && row.checksum === checksumOf(migration.up);
+    });
+  // DR-21：接受冻结 M2 legacy 源（前 21 条）或当前全量维护库；提交 A 仍单独强制 21 条基线。
+  if (!matches(migrations.filter(migration => migration.version <= 21)) && !matches(migrations))
     throw new MaintenanceFailure("schema_guard_incomplete");
   const catalog = objectRows(db, "SELECT type,name,tbl_name,sql FROM main.sqlite_schema ORDER BY type,name,tbl_name");
   const names = catalog.filter(row => row.type === "table").map(row => String(row.name)).sort();

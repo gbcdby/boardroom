@@ -8,6 +8,7 @@ import { buildV25TakeoverOperations, buildV25TakeoverArtifact, FROZEN_P1_UNIVERS
 import { buildV25TakeoverSteps } from "./v25-takeover-steps.ts";
 import { buildV25TakeoverActions } from "./v25-takeover-actions.ts";
 import { loadVerifiedTargetSchemas } from "./v25-target-schema-loader.ts";
+import { findMissingUniqueKeys } from "./v25-create-index-ddl.ts";
 import { assertRebuildColumnsAreExtra } from "./v25-rebuild-guard.ts";
 
 export interface V25TakeoverPrepareInput {
@@ -52,8 +53,12 @@ export async function prepareV25Takeover(input: V25TakeoverPrepareInput) {
   for (const [table, schema] of verified) missingSchemas.set(table, schema.ref);
 
   const operations = buildV25TakeoverOperations(plan, actual, archives, missingSchemas);
+  // 带 predicate 的 partial 唯一索引不在 uniqueKeys 里（catalog 的 indexes 单独登记，按 r10 转豁免）；
+  // 这里只补全冻结契约里非 partial 的完整唯一键。
+  const missingUniqueKeys = findMissingUniqueKeys(input.db, input.targetSchemaArtifacts.map(item => item.table));
   const steps = buildV25TakeoverSteps({ operations,
-    beforeCatalogDigest: input.beforeCatalogDigest, afterCatalogDigest: input.afterCatalogDigest }, verified);
+    beforeCatalogDigest: input.beforeCatalogDigest, afterCatalogDigest: input.afterCatalogDigest },
+    verified, missingUniqueKeys);
   const actionPlan = buildV25TakeoverActions(steps);
 
   // R3B-003：rebuild 前校验待 DROP 列都是额外列，不碰冻结列数据。

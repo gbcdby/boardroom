@@ -56,14 +56,12 @@ export async function activateProtocolInTx(tx: DbTransaction, dialect: Dialect, 
   }
 
   for (const expected of input.expectedClients) {
-    const isCoordinator = expected.client_id[0] === "text" && expected.client_id[1].toLowerCase() === coordinatorId;
-    const offset = isCoordinator ? 1 : 0;
     const parameters: unknown[] = [];
     const predicates: string[] = [];
     for (const column of sourceClientColumns) {
       const cell: Cell = expected[column.name];
       if (cell[0] === "null") { predicates.push(`${column.name} IS NULL`); continue; }
-      const index = parameters.length + 1 + offset;
+      const index = parameters.length + 2;
       if (cell[0] === "text") {
         if (!hex(cell[1])) reject();
         predicates.push(dialect === "sqlite" ? `CAST(${column.name} AS BLOB) IS ?` :
@@ -74,10 +72,11 @@ export async function activateProtocolInTx(tx: DbTransaction, dialect: Dialect, 
         parameters.push(cell[1]);
       }
     }
-    if (isCoordinator) parameters.unshift(input.coordinator.writerFormatDigest);
+    // protocol 2 表约束要求每一行 client 都带 64 位 writer digest，不是只有 coordinator 行。
+    parameters.unshift(input.coordinator.writerFormatDigest);
     const assignments = dialect === "sqlite"
-      ? (isCoordinator ? "protocol_version=2, writer_format_digest=?" : "protocol_version=2")
-      : (isCoordinator ? "protocol_version=2, writer_format_digest=convert_from(decode($1,'hex'),current_setting('server_encoding'))" : "protocol_version=2");
+      ? "protocol_version=2, writer_format_digest=?"
+      : "protocol_version=2, writer_format_digest=convert_from(decode($1,'hex'),current_setting('server_encoding'))";
     const sql = `UPDATE storage_source_clients SET ${assignments} WHERE ${predicates.join(" AND ")} AND writer_format_digest IS NULL`;
     const result = await tx.exec(sql, parameters);
     one(typeof result === "number" ? result : (result as { changes?: number }).changes ?? null);

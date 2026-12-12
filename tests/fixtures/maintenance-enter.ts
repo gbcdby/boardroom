@@ -12,13 +12,15 @@ import { resolveBoardroomEnvironment } from "../../src/server/environment.ts";
 import { createSqliteMaintenanceAdapter } from "../../src/server/storage/maintenance/sqlite.ts";
 import { createPostgresMaintenanceAdapter } from "../../src/server/storage/maintenance/postgres.ts";
 import { createPreviewGraph, planMigration, persistMigrationPlan } from "./maintenance-preview-graph.ts";
+import { snapshotRuntimeConfig } from "../../src/server/runtime/config.ts";
 import { registerStorageSourceClient } from "../../src/server/storage/source-client.ts";
+import { sqliteGuardTriggersForTables } from "../../src/server/storage/schema-guards.ts";
 import type { ContinueRequest, MaintenanceServiceOptions } from "../../src/server/storage/maintenance/types.ts";
 
 /** Only bootstraps a private source and persists P; never seeds a journal, phase, or DB anchor. */
 export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
   fixtureOptions: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; directory?: string; sessions?: boolean; drainClient?: boolean;
-    configSource?: "file" | "none"; controlFormat?: "v1" | "v2" } = {}) {
+    configSource?: "file" | "none"; controlFormat?: "v1" | "v2"; validLegacyConfig?: boolean; legacyBaseline?: boolean } = {}) {
   // Use the checkout filesystem for durable positive fixtures. Some Linux runners mount /tmp
   // as tmpfs, which is intentionally outside the production filesystem support policy.
   const directory = await realpath(fixtureOptions.directory ?? await mkdtemp(path.join(path.dirname(process.cwd()), "br-enter-")));
@@ -77,8 +79,8 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
         const encoding = fixtureOptions.sqliteEncoding ?? "UTF-8";
         assert(["UTF-8", "UTF-16le", "UTF-16be"].includes(encoding));
         db.pragma(`encoding='${encoding}'`);
-        db.exec("CREATE TABLE enter_observation(value TEXT); INSERT INTO enter_observation VALUES('original business bytes')");
-        runMigrations(db, migrations); db.pragma("journal_mode=WAL");
+        if (!fixtureOptions.legacyBaseline) db.exec("CREATE TABLE enter_observation(value TEXT); INSERT INTO enter_observation VALUES('original business bytes')");
+        runMigrations(db, fixtureOptions.legacyBaseline ? migrations.filter(migration => migration.version <= 21) : migrations); db.pragma("journal_mode=WAL");
         if (fixtureOptions.controlFormat === "v2")
           db.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT; "
             + "ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
@@ -91,7 +93,7 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
       await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`); database = name;
       const url = new URL(process.env.AGENT_STUDIO_PG_TEST_URL); url.pathname = `/${database}`; sourceUrl = url.toString();
       const driver = new PostgresDriver({ connectionString: sourceUrl });
-      try { await driver.connect(); await driver.exec("CREATE TABLE enter_observation(value TEXT)"); await driver.exec("INSERT INTO enter_observation VALUES('original business bytes')"); await driver.migrate(migrations); }
+      try { await driver.connect(); if (!fixtureOptions.legacyBaseline) { await driver.exec("CREATE TABLE enter_observation(value TEXT)"); await driver.exec("INSERT INTO enter_observation VALUES('original business bytes')"); } await driver.migrate(fixtureOptions.legacyBaseline ? migrations.filter(migration => migration.version <= 21) : migrations); }
       finally { await driver.close(); }
     }
     if (fixtureOptions.configSource !== "none")
@@ -121,6 +123,34 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
       // rows together. No process has ever been launched or owned by this fixture.
       await exec("INSERT INTO agent_runner_states(binding_id,updated_at) VALUES('enter-binding','2026-11-15'); "
         + "INSERT INTO agent_runtime_members(member_id,runtime_id,project_id,updated_at) VALUES('enter-member','enter-runtime','enter-project','2026-11-15')");
+    }
+    if (fixtureOptions.validLegacyConfig) {
+      const config = { model: "m", workdir: directory, tools: null, systemPrompt: "", permissionMode: "auto" as const };
+      const versions = { runtimeRevision: 1, bindingRevision: 1 };
+      const snapshot = snapshotRuntimeConfig("claude-code", config, versions, null);
+      const literal = (value: unknown) => JSON.stringify(value).replaceAll("'", "''");
+      await exec(`UPDATE agents SET display_name='Agent', host_type='claude-code' WHERE id='enter-agent';
+        INSERT OR REPLACE INTO agent_legacy_aliases(display_name, host_type, agent_id, created_at, retired_at)
+          VALUES('Agent','claude-code','enter-agent','2026-11-15',NULL);
+        INSERT OR REPLACE INTO group_participants(group_id, member_id, joined_at) VALUES('enter-group','enter-member','2026-11-15');
+        UPDATE agent_runtimes SET defaults_json='${literal(config)}', config_version=1, revision=1 WHERE id='enter-runtime';
+        UPDATE agent_runtime_bindings SET overrides_json='{}', requested_snapshot_json='${literal(snapshot)}' WHERE id='enter-binding';
+        UPDATE agent_runner_states SET exit_confirmed=1 WHERE binding_id='enter-binding';`);
+    }
+    if (fixtureOptions.legacyBaseline) {
+      const guardDb = new Database(file, { fileMustExist: true });
+      try {
+        const installed = new Set((guardDb.prepare(
+          "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'").all() as { name: string }[])
+          .map(row => row.name));
+        const tables = (guardDb.prepare(
+          "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[])
+          .map(row => row.name).filter(name => !["storage_maintenance", "storage_source_clients"].includes(name));
+        for (const trigger of sqliteGuardTriggersForTables(tables)) {
+          if (installed.has(trigger.name)) continue;
+          guardDb.exec(trigger.sql);
+        }
+      } finally { guardDb.close(); }
     }
     const driver = descriptor.kind === "sqlite" ? new SqliteDriver({ dataDir, sqlitePath: file, sqliteSource: descriptor })
       : new PostgresDriver({ connectionString: (() => { const url = new URL(descriptor.connectionString); url.searchParams.set("application_name", `boardroom-source:${clientId}`); return url.toString(); })() });

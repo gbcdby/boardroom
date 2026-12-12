@@ -6,6 +6,7 @@ import type { V25TakeoverStep } from "./v25-takeover-steps.ts";
 export type V25TakeoverAction =
   | { readonly kind: "archive"; readonly source: "column" | "table"; readonly table: string; readonly name?: string; readonly archiveRef: string; readonly archiveDigest: string }
   | { readonly kind: "alter-table"; readonly table: string; readonly name: string; readonly sql: string; readonly ddlDigest: string }
+  | { readonly kind: "create-index"; readonly table: string; readonly columns: readonly string[]; readonly sql: string; readonly ddlDigest: string }
   | { readonly kind: "rebuild-table"; readonly table: string; readonly schemaRef: string; readonly schemaArtifactDigest: string; readonly createSqlSha256: string; readonly preservedColumns: readonly string[] }
   | { readonly kind: "create-table"; readonly table: string; readonly schemaRef: string; readonly schemaArtifactDigest: string; readonly createSqlSha256: string }
   | { readonly kind: "verify-catalog"; readonly beforeCatalogDigest: string; readonly afterCatalogDigest: string };
@@ -33,6 +34,10 @@ export function buildV25TakeoverActions(steps: readonly V25TakeoverStep[]) {
         actions.push({ kind: "alter-table", table: step.table, name: step.name, sql: ddl.body.sql, ddlDigest: sha256(ddl.body.sql) });
         break;
       }
+      case "create-index":
+        actions.push({ kind: "create-index", table: step.table, columns: step.columns,
+          sql: step.sql, ddlDigest: step.ddlDigest });
+        break;
       case "rebuild-table":
         actions.push({ kind: "rebuild-table", table: step.table, schemaRef: step.targetSchema.ref.ref,
           schemaArtifactDigest: step.targetSchema.artifactDigest, createSqlSha256: step.targetSchema.createSqlSha256,

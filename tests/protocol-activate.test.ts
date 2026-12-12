@@ -20,7 +20,7 @@ const clientId = "coordinator";
 const digest = "c".repeat(64);
 const writerDigest = M2_PROFILE_WRITER_CONTRACT.profileFormatPair.writerFormatDigest;
 
-test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS", async () => {
+test("PA-01: 协议激活在同一事务内把所有 client 行转换到 protocol 2 并写 writer digest", async () => {
   const f = await identityFixture("sqlite", 21);
   const file = path.join(f.dir, DATABASE_FILE_NAME);
   const db = new Database(file, { fileMustExist: true });
@@ -33,6 +33,11 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
       drain_receipt_digest, registered_at, last_observed_at, ended_at)
       VALUES (?, ?, 'maintenance-controller', 'boardroom-maintenance-control-v1', 1, '{}', '{}', '{}', 1, 1, NULL, 'none', NULL, 't', 't', NULL)`)
       .run(clientId, instance);
+    db.prepare(`INSERT INTO storage_source_clients (client_id, database_instance_id, entrypoint, build_id, protocol_version,
+      host_identity_json, process_identity_json, db_sessions_json, registered_epoch, observed_epoch, drain_epoch, drain_state,
+      drain_receipt_digest, registered_at, last_observed_at, ended_at)
+      VALUES (?, ?, 'owned-background', 'worker-v1', 1, '{}', '{}', '{}', 1, 1, NULL, 'none', NULL, 't', 't', NULL)`)
+      .run("worker", instance);
     const expectedClient: SourceClientRawRow = {
       client_id: text(clientId), database_instance_id: text(instance), entrypoint: text("maintenance-controller"),
       build_id: text("boardroom-maintenance-control-v1"), protocol_version: integer(1) as unknown as readonly ["integer", "1"],
@@ -40,6 +45,8 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
       registered_epoch: integer(1), observed_epoch: integer(1), drain_epoch: nil, drain_state: text("none"),
       drain_receipt_digest: nil, registered_at: text("t"), last_observed_at: text("t"), ended_at: nil,
     };
+    const expectedWorker: SourceClientRawRow = { ...expectedClient,
+      client_id: text("worker"), entrypoint: text("owned-background"), build_id: text("worker-v1") };
 
     const snapshot = await f.db.readSnapshot(s => readM2RewriteFootprint(s, "sqlite"));
     const plan = buildM2ControlSchemaSql(snapshot);
@@ -56,7 +63,7 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
       const after = { guardManifestDigest: guardAfter, journalRecordRef: `journals/m/9-${digest}.json`,
         journalDigest: digest, journalSequence: "9" };
       await activateProtocolInTx(tx, "sqlite", { expectedControl, after,
-        expectedClients: [expectedClient], coordinator: { clientIdHex: text(clientId)[1], writerFormatDigest: writerDigest } });
+        expectedClients: [expectedClient, expectedWorker], coordinator: { clientIdHex: text(clientId)[1], writerFormatDigest: writerDigest } });
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
 
@@ -69,6 +76,9 @@ test("PA-01: 协议激活在同一事务内只转换 coordinator 并整行 CAS",
     const client = db.prepare("SELECT protocol_version, writer_format_digest FROM storage_source_clients WHERE client_id=?").get(clientId) as Record<string, unknown>;
     assert.equal(client.protocol_version, 2);
     assert.equal(client.writer_format_digest, writerDigest);
+    const worker = db.prepare("SELECT protocol_version, writer_format_digest FROM storage_source_clients WHERE client_id='worker'").get() as Record<string, unknown>;
+    assert.equal(worker.protocol_version, 2);
+    assert.equal(worker.writer_format_digest, writerDigest);
   } finally { db.close(); await f.close(); }
 });
 

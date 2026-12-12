@@ -38,7 +38,8 @@ test("MTP-01: targetRows 覆盖 commit A 实际写入表与业务列（DR-15）"
   assert.equal(version["content_json"], canonicalJson(profiles[0]!.content));
   assert.equal(version["content_digest"], digestJson(profiles[0]!.content));
   assert.ok(byTable.get("group_bindings")!.columns.includes("current_attachment_state"));
-  assert.equal(byTable.get("config_compat_revisions")!.count, "2");
+  assert.equal(byTable.get("group_binding_config_versions")!.rows[0]!["advanced_state"], "none");
+  assert.equal(byTable.has("config_compat_revisions"), false);
   assert.equal(byTable.get("legacy_config_captures")!.rows[0]!["artifact_digest"], capture.artifactDigest);
   assert.equal(built.body.targetRowsDigest, digestJson(built.rows));
 });

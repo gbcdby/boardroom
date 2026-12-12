@@ -68,7 +68,8 @@ function absoluteImports(code: string, source: string): string {
 }
 export async function captureFixture(kind: "sqlite" | "postgres" = "sqlite",
   options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; sessions?: boolean;
-    legacyPlanned?: boolean; initialGeneration?: number; changeBusinessBeforeEnter?: boolean } = {}) {
+    legacyPlanned?: boolean; initialGeneration?: number; changeBusinessBeforeEnter?: boolean; validLegacyConfig?: boolean;
+    legacyBaseline?: boolean } = {}) {
   // The real plan forbids destinations within the checkout. The existing S
   // test fixture is rooted in cwd, so create only that private fixture outside it.
   const previous = process.cwd(); let profile;
