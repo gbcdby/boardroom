@@ -10,10 +10,9 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FULL_MATRIX = "github.event_name == 'workflow_dispatch' && inputs.full_matrix"
-FULL_MATRIX_LABEL = "github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci-full')"
-FULL_MATRIX_IF = f"${{{{ ({FULL_MATRIX}) || ({FULL_MATRIX_LABEL}) }}}}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && (({FULL_MATRIX}) || ({FULL_MATRIX_LABEL})) }}}}"
+FULL_MATRIX = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix"
+FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} }}}}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({FULL_MATRIX}) }}}}"
 
 
 class MacosPartitionContracts(unittest.TestCase):
@@ -34,12 +33,14 @@ class MacosPartitionContracts(unittest.TestCase):
         cls.matrix = [{'partition': f'{index}/8', 'script': f'test:ci:macos:{index}of8'}
                       for index in range(1, 9)]
 
-    def test_no_macos_runner_job_in_workflow(self):
+    def test_cloud_macos_is_explicit_preflight_only(self):
         if self.workflow is not None:
             jobs = self.workflow['jobs']
             self.assertNotIn('macos-partitions', jobs)
             self.assertNotIn('macos-tests', jobs)
-            self.assertNotIn('macos-26', [job.get('runs-on') for job in jobs.values()])
+            self.assertEqual([key for key, job in jobs.items() if job.get('runs-on') == 'macos-26'], ['macos-native'])
+            self.assertEqual(jobs['macos-native']['if'], "${{ github.ref == 'refs/heads/main' && inputs.macos_native }}")
+            self.assertTrue(any(step.get('run') == 'npm run ci:local' for step in jobs['macos-native']['steps']))
             self.assertEqual(jobs['browser-dependencies']['if'], FULL_MATRIX_IF)
             self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
             self.assertEqual(jobs['database-partitions']['if'], FULL_MATRIX_IF)
