@@ -542,27 +542,52 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         self.assertFalse(workflow['on']['workflow_dispatch']['inputs']['macos_native']['default'])
         partitions = workflow['jobs']['database-partitions']
+        integration = workflow['jobs']['database-integration']
         aggregate = workflow['jobs']['database-tests']
-        self.assertEqual(partitions['strategy'], {'fail-fast': False, 'max-parallel': 4, 'matrix': {'partition': [f'{index}/16' for index in range(1, 17)]}})
+        self.assertEqual(partitions['strategy'], {'fail-fast': False, 'max-parallel': 8, 'matrix': {'partition': [f'{index}/16' for index in range(1, 17)]}})
         self.assertEqual(partitions['if'], FULL_MATRIX_IF)
+        self.assertEqual(integration['if'], FULL_MATRIX_IF)
+        self.assertEqual(integration['needs'], 'dispatch-scope')
+        self.assertEqual(partitions['services']['postgres'], integration['services']['postgres'])
         self.assertEqual(workflow['jobs']['browser-dependencies']['if'], FULL_MATRIX_IF)
         self.assertEqual(workflow['jobs']['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
         self.assertEqual(aggregate['name'], 'Node 24 · SQLite / PostgreSQL')
-        self.assertEqual(aggregate['needs'], ['dispatch-scope', 'database-partitions'])
+        self.assertEqual(aggregate['needs'], ['dispatch-scope', 'database-partitions', 'database-integration'])
         self.assertEqual(aggregate['if'], FULL_MATRIX_AGGREGATE_IF)
         gate = aggregate['steps'][0]
         self.assertEqual(gate['env']['PARTITIONS_RESULT'], '${{ needs.database-partitions.result }}')
-        for state in ('success', 'failure', 'cancelled', 'skipped', ''):
-            result = subprocess.run(['/bin/bash', '-e', '-c', gate['run']],
-                                    env={'PARTITIONS_RESULT': state, 'PATH': '/usr/bin:/bin'}, timeout=5)
-            self.assertEqual(result.returncode == 0, state == 'success')
+        self.assertEqual(gate['env']['INTEGRATION_RESULT'], '${{ needs.database-integration.result }}')
+        for partitions_state in ('success', 'failure', 'cancelled', 'skipped', ''):
+            for integration_state in ('success', 'failure', 'cancelled', 'skipped', ''):
+                result = subprocess.run(['/bin/bash', '-e', '-c', gate['run']], env={
+                    'PARTITIONS_RESULT': partitions_state, 'INTEGRATION_RESULT': integration_state,
+                    'PATH': '/usr/bin:/bin'}, timeout=5)
+                self.assertEqual(result.returncode == 0, partitions_state == integration_state == 'success')
         full = next(step for step in partitions['steps'] if step.get('run') == 'python3 scripts/ci/linux_isolation.py full-suite')
         self.assertEqual(full['env']['BOARDROOM_CI_TEST_PARTITION'], '${{ matrix.partition }}')
         self.assertEqual(full['env']['AGENT_STUDIO_PG_TEST_URL'], ci.PG_URL)
-        runs = [step.get('run', '') for step in partitions['steps']]
+        partition_runs = [step.get('run', '') for step in partitions['steps']]
+        runs = [step.get('run', '') for step in integration['steps']]
         for command in ('npm run e2e', 'npm run e2e:tasks', 'npm run e2e:memory', 'node scripts/e2e-install.mjs'):
+            self.assertNotIn(command, partition_runs)
             self.assertEqual(runs.count(command), 2, command)
-        self.assertIn('python3 scripts/ci/linux_isolation.py pg-native', runs)
+            self.assertEqual(
+                {step['env']['AGENT_STUDIO_DB_DRIVER'] for step in integration['steps'] if step.get('run') == command},
+                {'sqlite', 'postgres'})
+        for command in ('python3 scripts/ci/linux_isolation.py pg-native',
+                        'python3 scripts/ci/linux_isolation.py sqlite',
+                        'node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts'):
+            self.assertNotIn(command, partition_runs)
+            self.assertEqual(runs.count(command), 1)
+        for diagnostic in ('tests/maintenance-postgres.test.ts', 'tests/m1-postgres-coordination.test.ts'):
+            self.assertEqual(sum(diagnostic in cmd for cmd in runs), 1)
+            self.assertFalse(any(diagnostic in cmd for cmd in partition_runs))
+        for job in (partitions, integration):
+            self.assertTrue(any(
+                step.get('run') == 'node scripts/ci/verify-pg-fixture.mjs'
+                and step['env']['BOARDROOM_CI_POSTGRES_CONTAINER_ID'] == '${{ job.services.postgres.id }}'
+                for step in job['steps']))
+            self.assertTrue(any('scripts/verify-ci-pg16-client.sh' in step.get('run', '') for step in job['steps']))
         self.assertIn('tests/maintenance-postgres-restart.test.ts', ci.command_for('pg-native'))
         self.assertIn('tests/maintenance-postgres-catalog-guard-native.test.ts', ci.command_for('pg-native'))
         self.assertIn('node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts', runs)
@@ -771,7 +796,7 @@ class PgNativeEntryContracts(unittest.TestCase):
         workflow = WholeSuitePartitionContracts().workflow()
         if workflow is None:
             self.skipTest('云端 CI 已移除，workflow PG 步骤顺序断言的验证对象不存在')
-        steps = workflow['jobs']['database-partitions']['steps']
+        steps = workflow['jobs']['database-integration']['steps']
         pg = next(index for index, step in enumerate(steps) if step.get('run') == 'python3 scripts/ci/linux_isolation.py pg-native')
         cleanup = next(index for index, step in enumerate(steps) if step.get('run') == 'python3 scripts/ci/linux_isolation.py cleanup')
         evidence = next(index for index, step in enumerate(steps) if step.get('with', {}).get('path') == '.agent-output/linux-ci-isolation/')

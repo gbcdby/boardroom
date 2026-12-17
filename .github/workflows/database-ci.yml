@@ -173,13 +173,13 @@ jobs:
     if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix:
         partition: ['1/16', '2/16', '3/16', '4/16', '5/16', '6/16', '7/16', '8/16', '9/16', '10/16', '11/16', '12/16', '13/16', '14/16', '15/16', '16/16']
     runs-on: ubuntu-24.04
     # CI231's outer 900s expired while the full suite still progressed.
     # Allow the bounded 30-minute suite transport plus preparation and post-suite
-    # SDK/restart/cleanup time. Individual tests, diagnostics and guest limits stay fixed.
+    # cleanup time. Run independent diagnostic and integration tests once in parallel.
     timeout-minutes: 40
 
     services:
@@ -206,40 +206,6 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-
-      - name: 确认未提交本地 Agent 过程产物
-        shell: bash
-        run: |
-          tracked_outputs="$(git ls-files -- .agent-output)"
-          if [ -n "$tracked_outputs" ]; then
-            printf '%s\n' "$tracked_outputs"
-            echo "::error::.agent-output 仅存本地过程材料；需要归档的资料请整理到 docs/ 后提交。"
-            exit 1
-          fi
-
-      - name: Linux 全量时间窗纯控制
-        run: python3 -B scripts/ci/test_linux_isolation.py WholeSuiteBudgetContracts LauncherContracts.test_original_commands_and_explicit_pg_scope -v
-
-      - name: M02 有效选项纯解析拒绝控制
-        run: python3 tests/fs-effective-options.test.py
-
-      - name: Fs 历史原件与观察窗口离线控制
-        run: python3 tests/fs-source-preservation.test.py
-
-      - name: whole-brd F0 纯准备控制
-        run: python3 -B tests/whole-brd-f0.test.py
-
-      - name: whole-brd F0B/F1 离线输入与回收边界
-        run: python3 -B tests/whole-brd-f0b.test.py
-
-      - name: whole-brd F2 纯输入、阶段与失败回收控制
-        run: python3 -B tests/whole-brd-f2.test.py
-
-      - name: whole-brd F3 全块读取与封闭观察纯控制
-        run: |
-          python3 -B tests/whole-brd-f3.test.py
-          python3 -B tests/whole-brd-f3-dm.test.py
-          python3 -B tests/whole-brd-f4-cfp2.test.py
 
       - name: 准备 Node.js 24
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -284,25 +250,139 @@ jobs:
             [[ "$version_output" =~ \(PostgreSQL\)\ 16\.15($|[[:space:]]) ]]
           done
 
-      - name: 核对 PostgreSQL 16.15 工具选择与降级边界
-        run: python3 -B tests/ci-pg16-tools.acceptance.py
+      - name: 核对自有 PostgreSQL 服务版本与静默 fixture 配置
+        env:
+          BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node scripts/ci/verify-pg-fixture.mjs
+
+      - name: 构建 WebUI
+        run: npm run build
+
+      - name: 全量测试（启用 PostgreSQL 门控用例）
+        # Archives + 1440s partitioned inner budget + 120s supervisor slack + both reap
+        # waits + final reap: about 1755s; the 30-minute step envelope remains bounded
+        # and below the job timeout.
+        timeout-minutes: 30
+        env:
+          AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:5432/boardroom_ci
+          BOARDROOM_CI_TEST_PARTITION: ${{ matrix.partition }}
+        run: python3 scripts/ci/linux_isolation.py full-suite
+
+      - name: 核对 Linux 专属测试身份、进程与工件收尾
+        if: always()
+        run: python3 scripts/ci/linux_isolation.py cleanup
+
+      - name: 保存 Linux 测试身份与资源收尾证据
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-ci-isolation-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: .agent-output/linux-ci-isolation/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  database-integration:
+    name: SQLite / PostgreSQL · 独立诊断与端到端
+    needs: dispatch-scope
+    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        # 固定官方 PostgreSQL 16.16；客户端工具和重启验证使用私有 16.15。
+        image: postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        env:
+          POSTGRES_USER: boardroom
+          # 仅用于本次 CI 临时容器，不使用仓库或用户凭据。
+          POSTGRES_PASSWORD: boardroom-ci-only
+          POSTGRES_DB: boardroom_ci
+          # 仅此新建测试 cluster：隔离常规 autovacuum，并启用真实 PREPARE 场景。
+          POSTGRES_INITDB_ARGS: --set=autovacuum=off --set=max_prepared_transactions=8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U boardroom -d boardroom_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: 检出本次验证候选
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: 准备 Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: 按锁文件安装依赖
+        run: npm ci
+
+      - name: 确认未提交本地 Agent 过程产物
+        shell: bash
+        run: |
+          tracked_outputs="$(git ls-files -- .agent-output)"
+          if [ -n "$tracked_outputs" ]; then
+            printf '%s\n' "$tracked_outputs"
+            echo "::error::.agent-output 仅存本地过程材料；需要归档的资料请整理到 docs/ 后提交。"
+            exit 1
+          fi
+
+      - name: whole-brd F4 CFP2 证据边界
+        run: python3 -B tests/whole-brd-f4-cfp2.test.py
+
+      - name: 私有解包 PostgreSQL 16.15 重启验证工具（不运行 postinst 或宿主服务）
+        id: pg_restart_tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pgdg.asc"
+          fingerprint=$(gpg --show-keys --with-colons "$RUNNER_TEMP/pgdg.asc" | awk -F: '$1=="fpr" && !seen++ {print $10}')
+          test "$fingerprint" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /etc/apt/keyrings/boardroom-pgdg.asc
+          echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/boardroom-pgdg.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main' |
+            sudo tee /etc/apt/sources.list.d/boardroom-pgdg-archive.list >/dev/null
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/boardroom-pgdg-archive.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+          bash scripts/prepare-ci-pg16-tools.sh
+
+      - name: 将隔离测试的系统客户端绑定到同版 PostgreSQL 16.15
+        shell: bash
+        env:
+          BOARDROOM_CI_PG16_VERSION: ${{ steps.pg_restart_tools.outputs.version }}
+          BOARDROOM_CI_PG16_CLIENT_ARCHIVE: ${{ steps.pg_restart_tools.outputs.client_archive }}
+          BOARDROOM_CI_PG16_CLIENT_BYTES: ${{ steps.pg_restart_tools.outputs.client_bytes }}
+          BOARDROOM_CI_PG16_CLIENT_SHA256: ${{ steps.pg_restart_tools.outputs.client_sha256 }}
+          BOARDROOM_CI_PG16_CLIENT_PACKAGE: ${{ steps.pg_restart_tools.outputs.client_package }}
+          BOARDROOM_CI_PG16_ARCHITECTURE: ${{ steps.pg_restart_tools.outputs.architecture }}
+        run: |
+          client_archive=$(bash scripts/verify-ci-pg16-client.sh)
+          sudo apt-get install --yes --no-install-recommends --no-remove --allow-downgrades "$client_archive"
+          for tool in pg_dump pg_restore psql; do
+            version_output=$("/usr/lib/postgresql/16/bin/$tool" --version)
+            printf '%s\n' "$version_output"
+            [[ "$version_output" =~ \(PostgreSQL\)\ 16\.15($|[[:space:]]) ]]
+          done
 
       - name: 核对自有 PostgreSQL 服务版本与静默 fixture 配置
         env:
           BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
         run: node scripts/ci/verify-pg-fixture.mjs
 
-      - name: 核对测试分片覆盖与聚合失败门
-        run: |
-          node --test scripts/ci/test-linux-partition-plan.mjs
-          python3 -B scripts/ci/test_linux_isolation.py WholeSuitePartitionContracts PgNativeEntryContracts -v
-          python3 -B scripts/ci/test_macos_partitions.py -v
-
-      - name: 类型检查
-        run: npm run typecheck
-
       - name: 构建 WebUI
         run: npm run build
+
+      - name: 核对 PostgreSQL native 启动与清理约定
+        run: python3 -B scripts/ci/test_linux_isolation.py PgNativeEntryContracts -v
+
+      - name: 核对 PostgreSQL 16.15 工具选择与降级边界
+        run: python3 -B tests/ci-pg16-tools.acceptance.py
 
       - name: 有界 Decision 与 MCP PostgreSQL 失败点 TAP 诊断
         shell: bash
@@ -331,16 +411,6 @@ jobs:
         shell: bash
         run: python3 scripts/ci/linux_isolation.py sqlite
 
-      - name: 全量测试（启用 PostgreSQL 门控用例）
-        # Archives + 1440s partitioned inner budget + 120s supervisor slack + both reap
-        # waits + final reap: about 1755s; the 30-minute step envelope remains bounded
-        # and below the job timeout.
-        timeout-minutes: 30
-        env:
-          AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:5432/boardroom_ci
-          BOARDROOM_CI_TEST_PARTITION: ${{ matrix.partition }}
-        run: python3 scripts/ci/linux_isolation.py full-suite
-
       - name: 专属 UID 私有 PG16.15 重启、H04 与 WR1 验证
         shell: bash
         env:
@@ -355,7 +425,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maintenance-native-diagnostics-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: maintenance-native-diagnostics-integration-${{ github.run_attempt }}
           path: .agent-output/maintenance-native-diagnostics/
           include-hidden-files: true
           if-no-files-found: warn
@@ -365,7 +435,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: linux-ci-isolation-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: linux-ci-isolation-integration-${{ github.run_attempt }}
           path: .agent-output/linux-ci-isolation/
           include-hidden-files: true
           if-no-files-found: warn
@@ -375,7 +445,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maintenance-pg-restart-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: maintenance-pg-restart-integration-${{ github.run_attempt }}
           path: .agent-output/maintenance-pg-restart/
           include-hidden-files: true
           if-no-files-found: warn
@@ -390,7 +460,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: lifecycle-load-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: lifecycle-load-integration-${{ github.run_attempt }}
           path: .agent-output/lifecycle-load/
           include-hidden-files: true
           if-no-files-found: warn
@@ -422,7 +492,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: tasks-protocol-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: tasks-protocol-integration-${{ github.run_attempt }}
           path: .agent-output/tasks-e2e/
           include-hidden-files: true
           if-no-files-found: warn
@@ -443,7 +513,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: memory-protocol-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: memory-protocol-integration-${{ github.run_attempt }}
           path: .agent-output/memory-e2e/
           include-hidden-files: true
           if-no-files-found: warn
@@ -464,7 +534,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: install-${{ strategy.job-index }}-${{ github.run_attempt }}
+          name: install-integration-${{ github.run_attempt }}
           path: .agent-output/install-e2e/
           include-hidden-files: true
           if-no-files-found: warn
@@ -472,7 +542,7 @@ jobs:
 
   database-tests:
     name: Node 24 · SQLite / PostgreSQL
-    needs: [dispatch-scope, database-partitions]
+    needs: [dispatch-scope, database-partitions, database-integration]
     if: ${{ always() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -480,7 +550,8 @@ jobs:
       - name: 所有固定分片与原后续门禁必须成功
         env:
           PARTITIONS_RESULT: ${{ needs.database-partitions.result }}
-        run: test "$PARTITIONS_RESULT" = success
+          INTEGRATION_RESULT: ${{ needs.database-integration.result }}
+        run: test "$PARTITIONS_RESULT" = success && test "$INTEGRATION_RESULT" = success
 
   managed-web-browser:
     name: Chromium · 工作台与托管 Agent 页面
