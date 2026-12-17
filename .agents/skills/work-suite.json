@@ -1,6 +1,6 @@
 {
   "schema_version": "work-suite/v1",
-  "suite_version": "0.6.2",
+  "suite_version": "0.7.0",
   "result_contract": "work-result/v1",
   "independent_formal_skill": "worker-tla",
   "runtime_guarantees": "Defined by actual project tools, not this registry.",
@@ -12,7 +12,7 @@
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "1bd6c582dc3cf045651d39c22febf7eb8720bd18e4668f90d1a5973dde0354a5"
+          "sha256": "29b3c442bc74f66f1e8959758b5ac8aead9c1cf004d004087ca89acf587e631c"
         },
         {
           "path": "agents/openai.yaml",
@@ -101,7 +101,7 @@
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "5f41181f95365e7e7851cd2711439bcfef2cd562f2d82b47f9f0a11588024965"
+          "sha256": "dd51aa00001fd0112f22cf467d0325573c09d3def2524f03ee1c0d29db967ccd"
         },
         {
           "path": "agents/openai.yaml",
@@ -243,7 +243,7 @@
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "638a16bc5d0f7b2b8a6ad693b79dd0b3b5d63526cf979054dc62ebee0769cf4e"
+          "sha256": "5b695d32c879e82e14e59ab8b399a385105454ebd66b1353ff9f4f815bae2452"
         },
         {
           "path": "agents/openai.yaml",
@@ -270,7 +270,7 @@
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "d954a9fdf3344ded0ce98cc787278341db5047f878d1738ab25a114cc0d5bdf6"
+          "sha256": "3bf582357bfe58c2704650d9be8ce45ef82840c0ebc3efc2eeb94201cf82a3c9"
         },
         {
           "path": "agents/openai.yaml",
@@ -390,7 +390,7 @@
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "e0b3f33897cbb67274ab0e73f643d300efe358eb5ef43f3df988426393a5c70c"
+          "sha256": "ec8523ee6ed270d83dcb2df6630a52a7609e792ba1c848cbdbc58613137cffa8"
         },
         {
           "path": "agents/openai.yaml",
@@ -778,7 +778,7 @@
       "files": [
         {
           "path": "SKILL.md",
-          "sha256": "dc1e3c59e15ba5d5f784b989f3b8f0825e008e3bacf0af5ef798120638ee919d"
+          "sha256": "430086d915dae77095a7ed682f18da5ff69e1c1583ebe05e778441445746d594"
         },
         {
           "path": "agents/openai.yaml",
@@ -856,6 +856,42 @@
         {
           "path": "assets/icon.svg",
           "sha256": "72343cc4b66256ae7de8474c7cad14e711ad84a94c473732a44f96a56124c42d"
+        }
+      ]
+    },
+    {
+      "name": "handoff",
+      "path": ".agents/skills/handoff",
+      "invocation": "explicit-user",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "a45dad5a9c33e9fe170b8efc15dd5dd625472a7d99645531cabdb5f520db2b59",
+          "source_sha256": "b388d2b51d51e49835b41406162e2ed02390e3351104abf940c47022f6063aaa",
+          "transform": "add-disable-model-invocation"
+        },
+        {
+          "path": "agents/openai.yaml",
+          "sha256": "48377ed94d275abdfe1620c8cecd63adb09fe327d9d55eea1c46750e80a39286"
+        },
+        {
+          "path": "assets/handoff.template.md",
+          "sha256": "5c7008018c318e4328a6ee641997095b4114bb150deba90781dda16609bfd2fb"
+        }
+      ]
+    },
+    {
+      "name": "project-memory",
+      "path": ".agents/skills/project-memory",
+      "invocation": "implicit-or-explicit",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "62552699c114ec91f86acf91748001c5aff79d45406197af48810113d5aee20c"
+        },
+        {
+          "path": "agents/openai.yaml",
+          "sha256": "702e57bb84ef6bc226cee968b264c6d8d4667295b08f909d9b37980ab11fb932"
         }
       ]
     }

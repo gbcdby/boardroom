@@ -1,0 +1,5 @@
+interface:
+  display_name: "项目记忆"
+  short_description: "查阅项目长期知识，把可复用的发现连同来源写回现有文档"
+policy:
+  allow_implicit_invocation: true
