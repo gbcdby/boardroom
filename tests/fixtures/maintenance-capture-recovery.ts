@@ -52,7 +52,10 @@ export async function recoveryFixture(kind: "sqlite" | "postgres" = "sqlite",
     const postgresBootstrap: PostgresBootstrap | undefined = encoding ? {
       encoding, migrate: (driver, selectedMigrations) => migrateRecoveryPostgres(driver, encoding, selectedMigrations),
     } : undefined;
-    const f = await captureFixture(kind, postgresBootstrap ? { ...baseOptions, postgresBootstrap } : baseOptions);
+    const f = await captureFixture(kind, { ...baseOptions,
+      ...(postgresBootstrap ? { postgresBootstrap } : {}),
+      ...(onTemporaryDirectory ? { onTemporaryDirectory } : {}),
+    });
     created = f;
     directory = await mkdtemp(path.join(process.cwd(), ".agent-output-c2-copy-"));
     onTemporaryDirectory?.(directory);
