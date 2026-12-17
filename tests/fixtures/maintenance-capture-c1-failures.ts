@@ -10,21 +10,21 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import { captureFixture } from "./fixtures/maintenance-capture.ts";
-import { withSqliteSourceInventoryDiagnostics } from "./fixtures/maintenance-source-inventory-diagnostic.ts";
-import { ArtifactStore } from "../src/server/storage/maintenance/objects.ts";
-import { verifyJournalChain, verifySnapshotClosure } from "../src/server/storage/maintenance/journal.ts";
-import { digestJson } from "../src/server/storage/maintenance/canonical.ts";
-import { captureMaintenance } from "../src/server/storage/maintenance/capture.ts";
-import type { ContinueRequest, OperationMutex } from "../src/server/storage/maintenance/types.ts";
-import { MaintenanceFailure } from "../src/server/storage/maintenance/error.ts";
-import { readSourceFiles } from "../src/server/storage/maintenance/parse.ts";
-import { publishSnapshotBundle } from "../src/server/storage/maintenance/snapshot-bundle.ts";
-import { verifyRestoreBundle } from "../src/server/storage/maintenance/verify-bundle.ts";
-import { stageSnapshotReady } from "../src/server/storage/maintenance/snapshot-ready.ts";
-import { createPostgresMaintenanceAdapter } from "../src/server/storage/maintenance/postgres.ts";
-import { finishControllerOwner } from "./fixtures/maintenance-capture.ts";
-import type { ControllerOwner } from "../src/server/storage/maintenance/controller-owner.ts";
+import { captureFixture } from "./maintenance-capture.ts";
+import { withSqliteSourceInventoryDiagnostics } from "./maintenance-source-inventory-diagnostic.ts";
+import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
+import { verifyJournalChain, verifySnapshotClosure } from "../../src/server/storage/maintenance/journal.ts";
+import { digestJson } from "../../src/server/storage/maintenance/canonical.ts";
+import { captureMaintenance } from "../../src/server/storage/maintenance/capture.ts";
+import type { ContinueRequest, OperationMutex } from "../../src/server/storage/maintenance/types.ts";
+import { MaintenanceFailure } from "../../src/server/storage/maintenance/error.ts";
+import { readSourceFiles } from "../../src/server/storage/maintenance/parse.ts";
+import { publishSnapshotBundle } from "../../src/server/storage/maintenance/snapshot-bundle.ts";
+import { verifyRestoreBundle } from "../../src/server/storage/maintenance/verify-bundle.ts";
+import { stageSnapshotReady } from "../../src/server/storage/maintenance/snapshot-ready.ts";
+import { createPostgresMaintenanceAdapter } from "../../src/server/storage/maintenance/postgres.ts";
+import { finishControllerOwner } from "./maintenance-capture.ts";
+import type { ControllerOwner } from "../../src/server/storage/maintenance/controller-owner.ts";
 
 // The positive S fixture uses the actual Linux ordinary source-FD bridge. It is
 // explicit engineering evidence, not a Darwin or qualified-profile positive.
@@ -38,11 +38,11 @@ after(async () => {
 before(() => {
   if (!supported) return;
   const built = spawnSync(process.execPath,
-    [fileURLToPath(new URL("../scripts/build-maintenance-platform.mjs", import.meta.url)), "--source-files"],
+    [fileURLToPath(new URL("../../scripts/build-maintenance-platform.mjs", import.meta.url)), "--source-files"],
     { encoding: "utf8", timeout: 60_000 });
   assert.equal(built.status, 0, built.stderr);
 });
-for (const kind of ["sqlite", "postgres"] as const) {
+export function registerC1CommitFailures(kind: "sqlite" | "postgres"): void {
   const nativeTest = supported && (kind === "sqlite" || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": real COMMIT and close failures reject, then a fresh owner reads actual authority", async t => {
     for (const point of ["anchor-before", "commit-before", "commit-after", "source-close"] as const) await t.test(point, async child => {
@@ -125,6 +125,10 @@ for (const kind of ["sqlite", "postgres"] as const) {
       } finally { delete f.state.onOwner; child.mock.restoreAll(); await f.close(); }
     });
   });
+}
+
+export function registerC1CleanupFailures(kind: "sqlite" | "postgres"): void {
+  const nativeTest = supported && (kind === "sqlite" || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": successful callback cannot hide mutex or adapter close failure", async t => {
     for (const replay of [false, true]) for (const point of ["mutex-release", "adapter-close"] as const)
       await t.test((replay ? "replay " : "first ") + point, async () => {
@@ -161,6 +165,10 @@ for (const kind of ["sqlite", "postgres"] as const) {
         } finally { await f.close(); }
       });
   });
+}
+
+export function registerC1PrefixCases(kind: "sqlite" | "postgres"): void {
+  const nativeTest = supported && (kind === "sqlite" || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": unknown S close retains original owner across capture and enter", async () => {
     const f = await captureFixture(kind); let closes = 0, newOwners = 0, injected = 0;
     const failure = new Error("synthetic response loss after actual owned native close");
@@ -193,7 +201,6 @@ for (const kind of ["sqlite", "postgres"] as const) {
     }
   });
 
-
   nativeTest("#152 C1 " + kind + ": original planned prefixes preserve arbitrary original generation and frozen preview semantics", async t => {
     for (const legacy of [false, true]) await t.test(legacy ? "v1 planned observation" : "v2 planned observation", async () => {
       const f = await captureFixture(kind, { legacyPlanned: legacy, initialGeneration: 7, changeBusinessBeforeEnter: true });
@@ -217,6 +224,7 @@ for (const kind of ["sqlite", "postgres"] as const) {
       } finally { await f.close(); }
     });
   });
+
   nativeTest("#152 C1 " + kind + ": planned takeover and every successor after first Jq stay outside C1", async t => {
     for (const point of ["planned-takeover", "observation", "takeover", "cancel_intent"] as const) await t.test(point, async () => {
       const f = await captureFixture(kind);
@@ -230,5 +238,4 @@ for (const kind of ["sqlite", "postgres"] as const) {
       } finally { await f.close(); }
     });
   });
-
 }

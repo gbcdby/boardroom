@@ -48,8 +48,11 @@ test('bad or duplicate discovery and invalid scheduling costs fail closed', () =
 // Rebaseline all together when the test set changes.
 const MEASURED_CANDIDATE = '10bca94fc25f7a7bff0b2b91ccae47acacc286b7';
 const MEASURED_TREE = '85440a2d1631168a83378c55895733b73db8b856';
-const FULL_SUITE_SECONDS = 1200; // scheduling guard only; launcher uses 1440s for partitioned entries.
-const HEADROOM = 1.5;
+// These are predictive controls, not launcher time limits. The measured stress
+// model already includes the conservative margin recorded with its weights.
+const PARTITIONED_RUNTIME_MS = 1_440_000;
+const RATED_STRESS_CEILING_MS = 1_080_000;
+const RATED_RUNTIME_HEADROOM_FRACTION = .25;
 const SPLIT_FILES = [
   'tests/00-maintenance-capture.test.ts',
   'tests/memory-replay-zcapture-postgres-basics.test.ts',
@@ -58,22 +61,29 @@ const SPLIT_FILES = [
   'tests/zz-maintenance-service-postgres-cli.test.ts',
 ];
 
-test('real plan stays inside the full-suite budget and weights match the current candidate', () => {
+test('real measured stress plan reserves a quarter of the unchanged partition runtime budget', () => {
   const selection = linuxTestSelection('1/16');
   assert.equal(selection.estimatesSource.candidate, MEASURED_CANDIDATE, 'weights must be rebaselined on the current candidate');
   assert.equal(selection.estimatesSource.tree, MEASURED_TREE, 'weights tree drift invalidates current-candidate reconciliation');
   const selected = selection.plan.flatMap(shard => shard.entries);
   assert.deepEqual(selected.toSorted(), selection.entries.toSorted());
   assert.equal(new Set(selected).size, selection.entries.length);
-  // 1200 / 1.5 = 800s (not 700s); 700s is reserved for the split files below.
-  // This scheduling guard stays stricter than the launcher's partitioned 1440s budget.
-  const budgetMs = FULL_SUITE_SECONDS / HEADROOM * 1000;
-  assert.ok(Math.max(...selection.plan.map(shard => shard.estimatedMs)) <= budgetMs,
-    `max shard estimate exceeds ${budgetMs / 1000}s budget`);
-  for (const path of SPLIT_FILES) {
-    const shard = selection.plan.find(entry => entry.entries.includes(path));
-    assert.ok(shard, `${path} missing from real plan`);
-    assert.ok(shard.estimatedMs < 700_000, `${path} shard exceeds 700s budget`);
+  assert.ok(RATED_STRESS_CEILING_MS <= PARTITIONED_RUNTIME_MS * (1 - RATED_RUNTIME_HEADROOM_FRACTION));
+  assert.ok(Math.max(...selection.plan.map(shard => shard.estimatedMs)) <= RATED_STRESS_CEILING_MS,
+    `max shard estimate exceeds ${RATED_STRESS_CEILING_MS / 1000}s rated stress ceiling`);
+  for (const path of SPLIT_FILES) assert.ok(selection.entries.includes(path), `${path} missing from real plan`);
+  const provenance = selection.estimatesSource.rebaseline;
+  assert.match(provenance.samplesSha256, /^[0-9a-f]{64}$/);
+  assert.ok(provenance.completeObservedFiles > 400, 'stress model must retain broad measured coverage');
+  assert.deepEqual(provenance.runEvidence.map(run => run.run), [50104196283, 50084884341]);
+  for (const run of provenance.runEvidence) {
+    assert.match(run.candidate, /^[0-9a-f]{40}$/);
+    assert.deepEqual(run.artifacts.map(([shard]) => shard), Array.from({ length: 16 }, (_, index) => index + 1));
+    assert.equal(new Set(run.artifacts.map(([, id]) => id)).size, 16);
+    for (const [, id, digest] of run.artifacts) {
+      assert.ok(Number.isSafeInteger(id) && id > 0);
+      assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+    }
   }
 });
 
@@ -87,8 +97,25 @@ test('the three PostgreSQL recovery groups each occupy a different bounded shard
     assert.ok(entries.includes(file), `${file} missing from original test glob`);
     const shards = plan.filter(shard => shard.entries.includes(file));
     assert.equal(shards.length, 1, `${file} must be assigned exactly once`);
-    assert.ok(shards[0].estimatedMs < 700_000, `${file} shard exceeds 700s estimate`);
+    assert.ok(shards[0].estimatedMs <= RATED_STRESS_CEILING_MS, `${file} shard exceeds rated stress ceiling`);
     return shards[0].partition;
   });
   assert.equal(new Set(placements).size, files.length, 'do not serialize the slow groups in one shard');
+});
+
+test('C1 failure groups and full C2 SQLite occupy five different rated shards', () => {
+  const { entries, plan } = linuxTestSelection('1/16');
+  assert.ok(!entries.includes('tests/00-maintenance-capture-failures.test.ts'),
+    'retired combined file must not duplicate the C1 cases');
+  const files = ['sqlite', 'pg-commit', 'pg-cleanup', 'pg-prefix']
+    .map(group => `tests/00-maintenance-capture-failures-${group}.test.ts`)
+    .concat('tests/maintenance-capture-recovery.test.ts');
+  const placements = files.map(file => {
+    assert.ok(entries.includes(file), `${file} missing from original test glob`);
+    const shards = plan.filter(shard => shard.entries.includes(file));
+    assert.equal(shards.length, 1, `${file} must be assigned exactly once`);
+    assert.ok(shards[0].estimatedMs <= RATED_STRESS_CEILING_MS, `${file} shard exceeds rated stress ceiling`);
+    return shards[0].partition;
+  });
+  assert.equal(new Set(placements).size, files.length, 'do not serialize these heavy groups in one shard');
 });
