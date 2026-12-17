@@ -17,10 +17,15 @@ import { registerStorageSourceClient } from "../../src/server/storage/source-cli
 import { sqliteGuardTriggersForTables } from "../../src/server/storage/schema-guards.ts";
 import type { ContinueRequest, MaintenanceServiceOptions } from "../../src/server/storage/maintenance/types.ts";
 
+export type PostgresBootstrap = {
+  readonly encoding: "LATIN1" | "SQL_ASCII";
+  migrate(driver: PostgresDriver, selectedMigrations: Parameters<PostgresDriver["migrate"]>[0]): Promise<void>;
+};
+
 /** Only bootstraps a private source and persists P; never seeds a journal, phase, or DB anchor. */
 export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
   fixtureOptions: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; directory?: string; sessions?: boolean; drainClient?: boolean;
-    configSource?: "file" | "none"; controlFormat?: "v1" | "v2"; validLegacyConfig?: boolean; legacyBaseline?: boolean } = {}) {
+    configSource?: "file" | "none"; controlFormat?: "v1" | "v2"; validLegacyConfig?: boolean; legacyBaseline?: boolean; postgresBootstrap?: PostgresBootstrap } = {}) {
   // Use the checkout filesystem for durable positive fixtures. Some Linux runners mount /tmp
   // as tmpfs, which is intentionally outside the production filesystem support policy.
   const directory = await realpath(fixtureOptions.directory ?? await mkdtemp(path.join(path.dirname(process.cwd()), "br-enter-")));
@@ -90,10 +95,22 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
       assert(process.env.AGENT_STUDIO_PG_TEST_URL, "explicit private PostgreSQL test URL required");
       admin = new Client({ connectionString: process.env.AGENT_STUDIO_PG_TEST_URL }); admin.on("error", () => {}); await admin.connect();
       const name = `br_enter_${randomUUID().replaceAll("-", "")}`;
-      await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`); database = name;
+      const bootstrap = fixtureOptions.postgresBootstrap;
+      const encoding = bootstrap?.encoding ?? "UTF8";
+      assert(["UTF8", "LATIN1", "SQL_ASCII"].includes(encoding));
+      await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0 ENCODING '${encoding}' LC_COLLATE 'C' LC_CTYPE 'C'`); database = name;
       const url = new URL(process.env.AGENT_STUDIO_PG_TEST_URL); url.pathname = `/${database}`; sourceUrl = url.toString();
       const driver = new PostgresDriver({ connectionString: sourceUrl });
-      try { await driver.connect(); if (!fixtureOptions.legacyBaseline) { await driver.exec("CREATE TABLE enter_observation(value TEXT)"); await driver.exec("INSERT INTO enter_observation VALUES('original business bytes')"); } await driver.migrate(fixtureOptions.legacyBaseline ? migrations.filter(migration => migration.version <= 21) : migrations); }
+      try {
+        await driver.connect();
+        if (!fixtureOptions.legacyBaseline) {
+          await driver.exec("CREATE TABLE enter_observation(value TEXT)");
+          await driver.exec("INSERT INTO enter_observation VALUES('original business bytes')");
+        }
+        const selectedMigrations = fixtureOptions.legacyBaseline ? migrations.filter(migration => migration.version <= 21) : migrations;
+        if (bootstrap) await bootstrap.migrate(driver, selectedMigrations);
+        else await driver.migrate(selectedMigrations);
+      }
       finally { await driver.close(); }
     }
     if (fixtureOptions.configSource !== "none")

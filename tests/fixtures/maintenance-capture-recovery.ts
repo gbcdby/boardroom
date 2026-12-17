@@ -3,9 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { captureFixture } from "./maintenance-capture.ts";
-import type { PostgresDriver } from "../../src/server/db/drivers/postgres.ts";
+import type { PostgresBootstrap } from "./maintenance-enter.ts";
 import { checksumOf, migrationSql } from "../../src/server/db/migrate.ts";
-import { migrations } from "../../src/server/db/migrations/index.ts";
 import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
 import { verifyJournalChain } from "../../src/server/storage/maintenance/journal.ts";
 import { parseJournal } from "../../src/server/storage/maintenance/parse.ts";
@@ -27,54 +26,37 @@ type RecoveryOptions = NonNullable<Parameters<typeof captureFixture>[1]>
  * transmit its exact bytes as in the existing non-UTF8 source-audit fixtures.
  * This bootstrap driver is closed by enterFixture's original finally. Every
  * later source/client/maintenance connection keeps the production UTF8 setting. */
-export async function migrateRecoveryPostgres(driver: PostgresDriver, encoding: "LATIN1" | "SQL_ASCII"): Promise<void> {
+async function migrateRecoveryPostgres(driver: Parameters<PostgresBootstrap["migrate"]>[0],
+  encoding: PostgresBootstrap["encoding"], selectedMigrations: Parameters<PostgresBootstrap["migrate"]>[1]): Promise<void> {
   if (encoding === "LATIN1") await driver.query("SET client_encoding='SQL_ASCII'");
   assert.equal((await driver.query("SHOW server_encoding"))[0]!.server_encoding, encoding);
   assert.equal((await driver.query("SHOW client_encoding"))[0]!.client_encoding, encoding === "LATIN1" ? "SQL_ASCII" : "UTF8");
-  await driver.migrate(migrations);
+  await driver.migrate(selectedMigrations);
   const ledger = await driver.query("SELECT version::text AS version,name,checksum FROM schema_migrations ORDER BY schema_migrations.version");
-  assert.deepEqual(ledger, migrations.map(migration => ({ version: String(migration.version), name: migration.name,
+  assert.deepEqual(ledger, selectedMigrations.map(migration => ({ version: String(migration.version), name: migration.name,
     checksum: checksumOf(migrationSql(migration, "postgres")) })));
-}
-
-function relocateFixture(code: string, original: URL): string {
-  return code.replace(/^((?:import|export) [^\n]*? from )"(\.[^"\n]+)"/gm,
-    (_, prefix: string, relative: string) => prefix + JSON.stringify(new URL(relative, original).href))
-    .replace(/new URL\("(\.[^"\n]+)", import\.meta\.url\)/g,
-      (_, relative: string) => "new URL(" + JSON.stringify(new URL(relative, original).href) + ")");
 }
 
 /** Actual DB/adapter/mutex/transactions/backup. The inherited S/P profile alone
  * is synthetic engineering evidence; this fixture never qualifies production. */
 export async function recoveryFixture(kind: "sqlite" | "postgres" = "sqlite",
   options: RecoveryOptions = {}) {
-  let directory: string | undefined, inputDirectory: string | undefined;
+  let directory: string | undefined;
   let created: Awaited<ReturnType<typeof captureFixture>> | undefined;
   try {
-    let fixtureFactory = captureFixture, delegates = new URL("./maintenance-capture.ts", import.meta.url).href;
+    const delegates = new URL("./maintenance-capture.ts", import.meta.url).href;
     const { postgresEncoding, onTemporaryDirectory, ...baseOptions } = options;
-    if (kind === "postgres" && postgresEncoding && postgresEncoding !== "UTF8") {
-      assert(["LATIN1", "SQL_ASCII"].includes(postgresEncoding));
-      // Fixed database encoding and the private bootstrap session only. The
-      // complete original migration bytes/checksums, later UTF8 connections,
-      // registration/drain/native raw readers and C/D implementations stay intact.
-      inputDirectory = await mkdtemp(path.join(process.cwd(), ".agent-output-c2-input-"));
-      onTemporaryDirectory?.(inputDirectory);
-      const entry = new URL("./maintenance-enter.ts", import.meta.url), capture = new URL("./maintenance-capture.ts", import.meta.url);
-      let entryCode = await readFile(entry, "utf8");
-      assert.equal(entryCode.split("ENCODING 'UTF8'").length, 2);
-      assert.equal(entryCode.split("await driver.migrate(migrations);").length, 2);
-      entryCode = 'import { migrateRecoveryPostgres } from ' + JSON.stringify(import.meta.url) + ';\n' + entryCode
-        .replace("await driver.migrate(migrations);", "await migrateRecoveryPostgres(driver, " + JSON.stringify(postgresEncoding) + ");");
-      entryCode = relocateFixture(entryCode.replace("ENCODING 'UTF8'", "ENCODING '" + postgresEncoding + "'"), entry);
-      const entryPath = path.join(inputDirectory, "maintenance-enter.ts"); await writeFile(entryPath, entryCode, { mode: 0o600 });
-      const captureCode = relocateFixture((await readFile(capture, "utf8"))
-        .replace('from "./maintenance-enter.ts"', "from " + JSON.stringify(pathToFileURL(entryPath).href)), capture);
-      const capturePath = path.join(inputDirectory, "maintenance-capture.ts"); await writeFile(capturePath, captureCode, { mode: 0o600 });
-      delegates = pathToFileURL(capturePath).href;
-      fixtureFactory = (await import(delegates) as typeof import("./maintenance-capture.ts")).captureFixture;
-    }
-    const f = await fixtureFactory(kind, baseOptions); created = f;
+    const encoding = kind === "postgres" && postgresEncoding !== "UTF8" ? postgresEncoding : undefined;
+    // Do not rewrite the fixture source: keep the same legacy migration cutoff and
+    // mirror the selected catalog into the single private bootstrap connection.
+    const postgresBootstrap: PostgresBootstrap | undefined = encoding ? {
+      encoding, migrate: (driver, selectedMigrations) => migrateRecoveryPostgres(driver, encoding, selectedMigrations),
+    } : undefined;
+    const f = await captureFixture(kind, { ...baseOptions,
+      ...(postgresBootstrap ? { postgresBootstrap } : {}),
+      ...(onTemporaryDirectory ? { onTemporaryDirectory } : {}),
+    });
+    created = f;
     directory = await mkdtemp(path.join(process.cwd(), ".agent-output-c2-copy-"));
     onTemporaryDirectory?.(directory);
     const source = fileURLToPath(new URL("../../src/server/storage/maintenance/capture.ts", import.meta.url));
@@ -153,15 +135,14 @@ export async function recoveryFixture(kind: "sqlite" | "postgres" = "sqlite",
         });
       } finally { try { await mutex?.release(); } finally { await adapter.close(); } }
     };
-    const dir = directory, inputs = inputDirectory;
+    const dir = directory;
     return { ...f, recovery, events, advanceRequest, captureSnapshot: module.captureSnapshotMaintenance,
       async close() { try { await f.close(); } finally {
-        await rm(dir, { recursive: true, force: true }); if (inputs) await rm(inputs, { recursive: true, force: true });
+        await rm(dir, { recursive: true, force: true });
       } } };
   } catch (error) {
     try { await created?.close(); } finally {
       if (directory) await rm(directory, { recursive: true, force: true });
-      if (inputDirectory) await rm(inputDirectory, { recursive: true, force: true });
     }
     throw error;
   }

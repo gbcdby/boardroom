@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, utimesSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { enterFixture } from "./maintenance-enter.ts";
+import { enterFixture, type PostgresBootstrap } from "./maintenance-enter.ts";
 import { sourceFilesFixture } from "./maintenance-source-files.ts";
 import { attachPreviewModules, enterMaintenance } from "./maintenance-preview-graph.ts";
 import * as ownerModule from "../../src/server/storage/maintenance/controller-owner.ts";
@@ -69,7 +69,7 @@ function absoluteImports(code: string, source: string): string {
 export async function captureFixture(kind: "sqlite" | "postgres" = "sqlite",
   options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; sessions?: boolean;
     legacyPlanned?: boolean; initialGeneration?: number; changeBusinessBeforeEnter?: boolean; validLegacyConfig?: boolean;
-    legacyBaseline?: boolean } = {}) {
+    legacyBaseline?: boolean; postgresBootstrap?: PostgresBootstrap; onTemporaryDirectory?: (directory: string) => void } = {}) {
   // The real plan forbids destinations within the checkout. The existing S
   // test fixture is rooted in cwd, so create only that private fixture outside it.
   const previous = process.cwd(); let profile;
@@ -78,7 +78,9 @@ export async function captureFixture(kind: "sqlite" | "postgres" = "sqlite",
   let fixture: Awaited<ReturnType<typeof enterFixture>> | undefined, isolated: string | undefined;
   let capturePreview: Awaited<ReturnType<typeof attachPreviewModules>> | undefined;
   try {
-    fixture = await enterFixture(kind, { ...options, directory: profile.directory, drainClient: true });
+    const { onTemporaryDirectory, ...enterOptions } = options;
+    onTemporaryDirectory?.(profile.directory);
+    fixture = await enterFixture(kind, { ...enterOptions, directory: profile.directory, drainClient: true });
     if (options.changeBusinessBeforeEnter)
       await fixture.exec("UPDATE enter_observation SET value='changed after preview while admission is still open'");
     if (options.initialGeneration !== undefined) {
