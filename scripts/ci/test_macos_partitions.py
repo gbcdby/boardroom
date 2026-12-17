@@ -10,7 +10,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FULL_MATRIX = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix"
+FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)"
 FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} }}}}"
 FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({FULL_MATRIX}) }}}}"
 
@@ -39,7 +39,7 @@ class MacosPartitionContracts(unittest.TestCase):
             self.assertNotIn('macos-partitions', jobs)
             self.assertNotIn('macos-tests', jobs)
             self.assertEqual([key for key, job in jobs.items() if job.get('runs-on') == 'macos-26'], ['macos-native'])
-            self.assertEqual(jobs['macos-native']['if'], "${{ github.ref == 'refs/heads/main' && inputs.macos_native }}")
+            self.assertEqual(jobs['macos-native']['if'], "${{ github.event_name == 'workflow_dispatch' && inputs.macos_native }}")
             self.assertTrue(any(step.get('run') == 'npm run ci:local' for step in jobs['macos-native']['steps']))
             self.assertEqual(jobs['browser-dependencies']['if'], FULL_MATRIX_IF)
             self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)

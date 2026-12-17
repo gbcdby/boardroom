@@ -38,7 +38,7 @@ npm run ci:local:linux -- tests/maintenance-source-file-native.test.ts --test-na
 
 ## GitHub Actions 手动验收
 
-在 Actions 中选择「数据库与 SDK 集成验证」，用 `main` 手动运行。不修改分支保护，不设 PR、推送或周期触发，不使用账户凭据或付费模型。
+在 Actions 中选择「数据库与 SDK 集成验证」，用 `main` 手动运行。仓库所有者也可以将 [CI 控制 Issue #390](https://github.com/gbcdby/boardroom/issues/390) 标为「完成」关闭，执行 `main` 的完整 Linux 验收（不额外启动 macOS）；评论、编辑、其他 Issue 或其他操作者不分配 runner。再次请求前先确认没有在途运行，再重新打开并关闭一次。不修改分支保护，不设 PR、推送或周期触发，不使用账户凭据或付费模型。
 
 | 选择 | 覆盖 |
 | --- | --- |

@@ -14,24 +14,59 @@ on:
         required: false
         default: false
 
+  issues:
+    types: [closed]
+
 permissions:
   contents: read
 
 concurrency:
-  group: boardroom-manual-ci-${{ github.ref }}
+  # Unrelated Issue closures must not replace the queued authorized run.
+  group: >-
+    ${{ github.repository_id == '1428690613' &&
+        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
+        github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
+        github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
+        github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
+        github.triggering_actor == 'gbcdby')) &&
+        'boardroom-manual-ci-main' || format('boardroom-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
   dispatch-scope:
-    name: 核对手动触发分支
+    name: 核对触发身份与候选分支
+    # 不可信 Issue 的事件在 job 调度前跳过，不分配 runner。所有其它 job 依赖本门。
+    if: >-
+      ${{ github.repository_id == '1428690613' &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
+            github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
+            github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
+            github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
+            github.triggering_actor == 'gbcdby')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - run: test "$GITHUB_REF" = refs/heads/main
+      - name: 核对平台事件，不从 Issue 正文取指令
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) ;;
+            issues)
+              jq -e '.repository.id == 1428690613 and .action == "closed" and
+                .issue.id == 7078908726 and .issue.number == 390 and
+                .issue.state == "closed" and .issue.state_reason == "completed" and
+                .sender.id == 137158171 and .sender.login == "gbcdby"' "$GITHUB_EVENT_PATH" >/dev/null
+              ;;
+            *) exit 1 ;;
+          esac
+          printf 'event=%s source=%s run=%s\n' "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$GITHUB_RUN_ID"
 
   smoke:
     name: 代码检查与构建
-    if: ${{ github.ref == 'refs/heads/main' }}
+    needs: dispatch-scope
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -58,7 +93,8 @@ jobs:
 
   browser-dependencies:
     name: 浏览器同候选依赖准备
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix }}
+    needs: dispatch-scope
+    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     outputs:
@@ -133,7 +169,8 @@ jobs:
 
   database-partitions:
     name: Linux 全量 · ${{ matrix.partition }}
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix }}
+    needs: dispatch-scope
+    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -435,8 +472,8 @@ jobs:
 
   database-tests:
     name: Node 24 · SQLite / PostgreSQL
-    needs: database-partitions
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix) }}
+    needs: [dispatch-scope, database-partitions]
+    if: ${{ always() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -447,8 +484,8 @@ jobs:
 
   managed-web-browser:
     name: Chromium · 工作台与托管 Agent 页面
-    needs: browser-dependencies
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix) }}
+    needs: [dispatch-scope, browser-dependencies]
+    if: ${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # 与下方 Python 包版本一致；资源隐藏验收另在本 job 安装固定 Openbox。
@@ -653,7 +690,7 @@ jobs:
 
   docker-native:
     name: 固定 Node 容器运行原生测试
-    if: ${{ github.ref == 'refs/heads/main' }}
+    needs: dispatch-scope
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -693,7 +730,8 @@ jobs:
 
   macos-native:
     name: macOS · 原生 preflight
-    if: ${{ github.ref == 'refs/heads/main' && inputs.macos_native }}
+    needs: dispatch-scope
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_native }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
