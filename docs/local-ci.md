@@ -49,3 +49,7 @@ npm run ci:local:linux -- tests/maintenance-source-file-native.test.ts --test-na
 没有执行的选项不算通过。macOS 八分片依旧用本机 `ci:local:full`。真实 Claude/Codex 双宿主、认证和 ACP 端到端仍是独立验收；模拟或无凭据 CI 不替代。按同一候选、运行 ID、宿主和产物核对结果；取消、超时和跳过均不算通过。
 
 全量 Linux 分片与独立数据库验收并行。分片只跑原全量测试并保留各自的真实数据库环境、版本检查、诊断证据及收尾；固定 SQLite/PostgreSQL 诊断、私有 PostgreSQL 重启、SDK／任务／记忆／安装与负载验收放在独立验收作业，每项按原数据库组合只跑一遍。数据库汇总要求 16 个分片和独立验收全部成功；Chromium 继续独立执行。
+
+### 已结束的一次性 macOS 验收
+
+2026-12-17 的 [#152 一次性进程审计](https://github.com/gbcdby/boardroom/actions/runs/50057150279) 已结束，临时 workflow 不再保留。实际候选 `3fb190c70f00c355b04e4a065ca756a1557601ca` / tree `30c2bb607028f53dc6e5decbc6939cbebe280725`，macOS 26.7.3 arm64。未知进程占用阻断和重复原生读取者归属两项均通过，0 失败、0 跳过。原始日志和 [产物](https://github.com/gbcdby/boardroom/actions/runs/50057150279/artifacts/17119545741) 保持原样，产物按原保留期限过期。该结果不替代其他候选或 macOS 全量分片；以后原生预检使用上面的 `macos_native`。
