@@ -52,4 +52,4 @@ npm run ci:local:linux -- tests/maintenance-source-file-native.test.ts --test-na
 
 ### 已结束的一次性 macOS 验收
 
-2026-12-17 的 [#152 一次性进程审计](https://github.com/gbcdby/boardroom/actions/runs/50057150279) 已结束，临时 workflow 不再保留。实际候选 `3fb190c70f00c355b04e4a065ca756a1557601ca` / tree `30c2bb607028f53dc6e5decbc6939cbebe280725`，macOS 26.7.3 arm64。未知进程占用阻断和重复原生读取者归属两项均通过，0 失败、0 跳过。原始日志和 [产物](https://github.com/gbcdby/boardroom/actions/runs/50057150279/artifacts/17119545741) 保持原样，产物按原保留期限过期。该结果不替代其他候选或 macOS 全量分片；以后原生预检使用上面的 `macos_native`。
+2026-12-17 的 [#152 一次性进程审计](https://github.com/gbcdby/boardroom/actions/runs/50057150279) 已结束，临时 workflow 不再保留。实际候选 `3fb190c70f00c355b04e4a065ca756a1557601ca` / tree `30c2bb607028f53dc6e5decbc6939cbebe280725`，macOS 26.7.3 arm64。未知进程占用阻断和重复原生读取者归属两项均通过，0 失败、0 跳过。原始日志和 [产物](https://github.com/gbcdby/boardroom/actions/runs/50057150279/artifacts/17119545741) 保持原样，产物 SHA-256 为 `38dd026fbc731b0ce0030ec90a913b81448496b6958563937663dbc31c3c6287`，按原保留设置于北京时间 2026-12-24 21:02 过期。该结果不替代其他候选或 macOS 全量分片；以后原生预检使用上面的 `macos_native`。
