@@ -76,3 +76,19 @@ test('real plan stays inside the full-suite budget and weights match the current
     assert.ok(shard.estimatedMs < 700_000, `${path} shard exceeds 700s budget`);
   }
 });
+
+test('the three PostgreSQL recovery groups each occupy a different bounded shard', () => {
+  const { entries, plan } = linuxTestSelection('1/16');
+  const files = ['commit', 'encoding', 'replay'].map(group =>
+    `tests/maintenance-capture-recovery-postgres-${group}.test.ts`);
+  assert.equal(entries.includes('tests/maintenance-capture-recovery-postgres.test.ts'), false,
+    'retired combined file must not run the same cases twice');
+  const placements = files.map(file => {
+    assert.ok(entries.includes(file), `${file} missing from original test glob`);
+    const shards = plan.filter(shard => shard.entries.includes(file));
+    assert.equal(shards.length, 1, `${file} must be assigned exactly once`);
+    assert.ok(shards[0].estimatedMs < 700_000, `${file} shard exceeds 700s estimate`);
+    return shards[0].partition;
+  });
+  assert.equal(new Set(placements).size, files.length, 'do not serialize the slow groups in one shard');
+});
