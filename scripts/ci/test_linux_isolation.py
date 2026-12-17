@@ -24,7 +24,7 @@ spec = importlib.util.spec_from_file_location('linux_isolation', Path(__file__).
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-FULL_MATRIX = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix"
+FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)"
 FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} }}}}"
 FULL_MATRIX_AGGREGATE_IF = f"${{{{ always() && ({FULL_MATRIX}) }}}}"
 FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({FULL_MATRIX}) }}}}"
@@ -537,7 +537,8 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         workflow = self.workflow()
         if workflow is None:
             self.skipTest('云端 CI 已移除，workflow 分片聚合门断言的验证对象不存在')
-        self.assertEqual(set(workflow['on']), {'workflow_dispatch'})
+        self.assertEqual(set(workflow['on']), {'workflow_dispatch', 'issues'})
+        self.assertEqual(workflow['on']['issues'], {'types': ['closed']})
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         self.assertFalse(workflow['on']['workflow_dispatch']['inputs']['macos_native']['default'])
         partitions = workflow['jobs']['database-partitions']
@@ -547,7 +548,7 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         self.assertEqual(workflow['jobs']['browser-dependencies']['if'], FULL_MATRIX_IF)
         self.assertEqual(workflow['jobs']['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
         self.assertEqual(aggregate['name'], 'Node 24 · SQLite / PostgreSQL')
-        self.assertEqual(aggregate['needs'], 'database-partitions')
+        self.assertEqual(aggregate['needs'], ['dispatch-scope', 'database-partitions'])
         self.assertEqual(aggregate['if'], FULL_MATRIX_AGGREGATE_IF)
         gate = aggregate['steps'][0]
         self.assertEqual(gate['env']['PARTITIONS_RESULT'], '${{ needs.database-partitions.result }}')

@@ -28,7 +28,7 @@ const document = workflowPresent ? parseDocument(readFileSync(workflowPath, "utf
 if (document) assert.deepEqual(document.errors, [], "CI workflow must remain valid YAML");
 const jobs = (document ? (document.toJS() as { jobs: Record<string, Job> }).jobs : {}) as Record<string, Job>;
 const artifactOutput = "${{ needs.browser-dependencies.outputs.browser_dependencies_id }}";
-const fullMatrixBrowserCheckIf = "${{ !cancelled() && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.full_matrix) }}";
+const fullMatrixBrowserCheckIf = "${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)) }}";
 
 function ancestors(jobId: string, found = new Set<string>()): Set<string> {
   const job = jobs[jobId];
@@ -76,7 +76,7 @@ test("the Chromium check stays eligible under the full-matrix condition and fail
   const browser = jobs["managed-web-browser"]!;
   assert.equal(browser.if, fullMatrixBrowserCheckIf, "full-matrix Chromium check must not be skipped when preparation fails");
   assert.ok(browser.if?.startsWith("${{ !cancelled() && "), "only cancellation may skip the triggered check");
-  assert.match(browser.if!, /github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main' && inputs\.full_matrix/);
+  assert.ok(browser.if?.includes("needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)"));
   assert.doesNotMatch(browser.if!, /pull_request|ci-full/);
   assert.doesNotMatch(browser.if!, /success\(\)|needs\.browser-dependencies\.result/, "preparation outcome must not gate the check");
   const gate = browser.steps[0];
