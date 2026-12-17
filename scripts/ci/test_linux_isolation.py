@@ -501,37 +501,60 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(marker.exists(), 'invalid selection must fail before Node runs tests')
 
-    def test_hosted_frontend_accepts_only_the_actual_partition_job(self):
+    def test_hosted_frontend_accepts_only_the_fixed_workflow_job_and_entry_pairs(self):
         workflow = self.workflow()
         if workflow is None:
-            self.skipTest('云端 CI 已移除，workflow 分片 job 断言的验证对象不存在')
-        executor = next(name for name, job in workflow['jobs'].items()
-                        if any(step.get('run') == 'python3 scripts/ci/linux_isolation.py full-suite'
-                               for step in job.get('steps', [])))
-        with tempfile.TemporaryDirectory(prefix='boardroom-partition-context-') as directory:
+            self.skipTest('云端 CI 已移除，workflow 隔离入口断言的验证对象不存在')
+        allowed = {'database-partitions': {'full-suite', 'cleanup'},
+                   'database-integration': {'sqlite', 'pg-native', 'cleanup'}}
+        command_prefix = 'python3 scripts/ci/linux_isolation.py '
+        actual = {}
+        for name, job in workflow['jobs'].items():
+            entries = {step['run'][len(command_prefix):]
+                       for step in job.get('steps', [])
+                       if step.get('run', '').startswith(command_prefix)}
+            if entries:
+                actual[name] = entries
+        self.assertEqual(actual, allowed)
+        with tempfile.TemporaryDirectory(prefix='boardroom-hosted-context-') as directory:
             root = Path(directory).resolve()
             source, temporary = root / 'source', root / 'runner-temp'
             source.mkdir()
             temporary.mkdir()
-            env = {'GITHUB_ACTIONS': 'true', 'GITHUB_JOB': executor,
+            env = {'GITHUB_ACTIONS': 'true', 'GITHUB_JOB': 'database-partitions',
                    'GITHUB_RUN_ID': '42', 'GITHUB_RUN_ATTEMPT': '3',
                    'GITHUB_WORKSPACE': str(source), 'RUNNER_TEMP': str(temporary)}
-            # Only identity inputs are simulated. The real hosted_context and
-            # path validation execute without accounts, sudo, or test children.
+            # Simulate only hosted identity; run real frontend context and path checks.
             with mock.patch.dict(ci.os.environ, env, clear=True), \
                  mock.patch.object(ci.sys, 'platform', 'linux'), \
                  mock.patch.object(ci.os, 'getuid', return_value=1001):
-                self.assertEqual(ci.hosted_context(), (source, temporary, '42', '3'))
-                for job in ('database-tests', 'managed-web-browser', '', 'database-partitions-other'):
-                    with self.subTest(job=job), mock.patch.dict(ci.os.environ, {'GITHUB_JOB': job}):
-                        with self.assertRaises(ci.IsolationError):
-                            ci.hosted_context()
+                for job in (*allowed, 'database-tests', 'managed-web-browser', '', 'database-integration-other'):
+                    for entry in ('full-suite', 'sqlite', 'pg-native', 'cleanup', 'unknown'):
+                        with self.subTest(job=job, entry=entry), mock.patch.dict(ci.os.environ, {'GITHUB_JOB': job}):
+                            if entry in allowed.get(job, ()):
+                                self.assertEqual(ci.hosted_context(entry), (source, temporary, '42', '3'))
+                            else:
+                                with self.assertRaises(ci.IsolationError):
+                                    ci.hosted_context(entry)
+                for change in ({'GITHUB_ACTIONS': 'false'}, {'GITHUB_RUN_ID': 'not-a-run'},
+                               {'GITHUB_RUN_ATTEMPT': '0'}, {'RUNNER_TEMP': str(root / 'absent')}):
+                    with self.subTest(change=change), mock.patch.dict(ci.os.environ, change):
+                        with self.assertRaises((ci.IsolationError, FileNotFoundError)):
+                            ci.hosted_context('full-suite')
                 with mock.patch.object(ci.os, 'getuid', return_value=0):
                     with self.assertRaises(ci.IsolationError):
-                        ci.hosted_context()
-                with mock.patch.dict(ci.os.environ, {'GITHUB_ACTIONS': 'false'}):
+                        ci.hosted_context('full-suite')
+                with mock.patch.object(ci.sys, 'platform', 'darwin'):
                     with self.assertRaises(ci.IsolationError):
-                        ci.hosted_context()
+                        ci.hosted_context('full-suite')
+
+    def test_child_job_identity_is_derived_from_the_fixed_entry(self):
+        for entry, job in (('full-suite', 'database-partitions'),
+                           ('sqlite', 'database-integration'), ('pg-native', 'database-integration')):
+            with self.subTest(entry=entry), mock.patch.dict(ci.os.environ, {'GITHUB_JOB': 'unrelated'}):
+                request = LauncherContracts().request(entry)
+                env = ci.child_environment(request, Path('/owned/stage'))
+                self.assertEqual(env['GITHUB_JOB'], job)
 
     def test_workflow_requires_every_partition_and_keeps_all_later_gates(self):
         workflow = self.workflow()
