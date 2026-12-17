@@ -24,7 +24,12 @@ import tarfile
 import tempfile
 import time
 
-ENTRIES = ('sqlite', 'full-suite', 'pg-native')
+ENTRY_HOSTED_JOBS = {
+    'sqlite': 'database-integration',
+    'full-suite': 'database-partitions',
+    'pg-native': 'database-integration',
+}
+ENTRIES = tuple(ENTRY_HOSTED_JOBS)
 FULL_SUITE_PARTITIONS = tuple(f'{index}/16' for index in range(1, 17))
 # CI231 reached 2041 passing top-level tests before the old outer 900s limit.
 # Keep the full-suite budget separate from supervisor setup and final receipts.
@@ -90,7 +95,7 @@ def child_environment(request, stage):
     env = {'PATH': request['node_dir'] + ':/usr/lib/postgresql/16/bin:' + SYSTEM_PATH,
            'HOME': str(stage / 'home'), 'TMPDIR': str(stage / 'tmp'),
            'npm_config_cache': str(stage / 'npm-cache'), 'LANG': 'C.UTF-8',
-           'CI': 'true', 'GITHUB_ACTIONS': 'true', 'GITHUB_JOB': 'database-partitions',
+           'CI': 'true', 'GITHUB_ACTIONS': 'true', 'GITHUB_JOB': ENTRY_HOSTED_JOBS[request['entry']],
            'GITHUB_SHA': request['head'], 'GITHUB_RUN_ID': request['run_id'],
            'GITHUB_RUN_ATTEMPT': request['attempt'], 'GITHUB_WORKSPACE': str(stage / WORKSPACE)}
     partition = validated_partition(request['entry'], request.get('partition'))
@@ -970,10 +975,15 @@ def job_name(run_id, attempt, entry):
     return 'brci' + hashlib.sha256(f'{run_id}/{attempt}/database-tests/{entry}'.encode()).hexdigest()[:16]
 
 
-def hosted_context():
-    if not sys.platform.startswith('linux') or os.getuid() == 0 or os.environ.get('GITHUB_ACTIONS') != 'true' or \
-       os.environ.get('GITHUB_JOB') != 'database-partitions':
-        raise IsolationError('This launcher requires the nonroot Linux GitHub Actions database-partitions job')
+def hosted_context(entry):
+    job = os.environ.get('GITHUB_JOB')
+    # Only the job that owns an entry may launch it. Both runner jobs need
+    # their existing finally/always cleanup even if the entry did not start.
+    allowed_job = (job in ENTRY_HOSTED_JOBS.values() if entry == 'cleanup'
+                   else job is not None and ENTRY_HOSTED_JOBS.get(entry) == job)
+    if not sys.platform.startswith('linux') or os.getuid() == 0 or \
+       os.environ.get('GITHUB_ACTIONS') != 'true' or not allowed_job:
+        raise IsolationError('This launcher requires the nonroot Linux GitHub Actions job for the fixed entry')
     run_id, attempt = os.environ.get('GITHUB_RUN_ID', ''), os.environ.get('GITHUB_RUN_ATTEMPT', '')
     if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not re.fullmatch(r'[1-9][0-9]{0,9}', attempt):
         raise IsolationError('Missing exact hosted run identity')
@@ -997,7 +1007,7 @@ def import_result(stage, source, entry):
 
 
 def frontend(entry):
-    source, temporary, run_id, attempt = hosted_context()
+    source, temporary, run_id, attempt = hosted_context(entry)
     validate_stage_parent()
     if entry == 'cleanup':
         errors = []
