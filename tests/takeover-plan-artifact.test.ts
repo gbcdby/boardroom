@@ -51,10 +51,10 @@ test("TP-02b: maintenance plan contract 与冻结 M2 durable contract 隔离（T
 });
 
 test("TP-03: 投影后的输入可直接驱动提交 A", async () => {
-  const { identityFixture } = await import("./helpers/identity-fixture.ts");
+  const { commitAP1Fixture } = await import("./helpers/commit-a-p1-fixture.ts");
   const { createRuntimeRepository } = await import("../src/server/runtime/repository.ts");
   const { createCommitAService } = await import("../src/server/identity/config-takeover-commit.ts");
-  const f = await identityFixture("sqlite");
+  const f = await commitAP1Fixture();
   try {
     const runtimes = createRuntimeRepository(f.db, { repos: f.repos });
     const project = await f.repos.projects.create({ name: "项目" });

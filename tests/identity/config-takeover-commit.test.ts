@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { identityFixture, identityEngines, identitySkip } from "../helpers/identity-fixture.ts";
+import { Client } from "pg";
+import { identityFixture, identityPgUrl, identitySkip } from "../helpers/identity-fixture.ts";
 import { createRuntimeRepository } from "../../src/server/runtime/repository.ts";
 import { createCommitAService, type CommitAInput } from "../../src/server/identity/config-takeover-commit.ts";
 import { validateAuthorityRows } from "../../src/server/identity/config-authority-values.ts";
 import { createHash } from "node:crypto";
 import { LegacyConfigMigrationRequiredError } from "../../src/server/db/errors.ts";
+import { commitAP1Fixture } from "../helpers/commit-a-p1-fixture.ts";
+import { commitProfileTakeoverInTx } from "../../src/server/storage/maintenance/profile-takeover-commit.ts";
+import { MaintenanceFailure } from "../../src/server/storage/maintenance/error.ts";
 import { canonicalJson } from "../../src/server/storage/maintenance/canonical.ts";
 
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
@@ -56,9 +60,9 @@ async function legacyFixture(f: Awaited<ReturnType<typeof identityFixture>>) {
     legacyBindingId: legacyBinding.id, memberId: legacyBinding.memberId, projectId: project.id, groupId: group.id };
 }
 
-for (const engine of identityEngines) {
-  test(`${engine} commit A：权威+回执+整批映射同事务写入，owner=profile`, { skip: identitySkip(engine) }, async () => {
-    const f = await identityFixture(engine);
+{
+  test(`sqlite commit A：权威+回执+整批映射同事务写入，owner=profile`, async () => {
+    const f = await commitAP1Fixture();
     try {
       const leg = await legacyFixture(f);
       const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
@@ -77,8 +81,8 @@ for (const engine of identityEngines) {
     } finally { await f.close(); }
   });
 
-  test(`${engine} commit A 幂等：同 activationId 重入不重复映射`, { skip: identitySkip(engine) }, async () => {
-    const f = await identityFixture(engine);
+  test(`sqlite commit A 幂等：同 activationId 重入不重复映射`, async () => {
+    const f = await commitAP1Fixture();
     try {
       const leg = await legacyFixture(f);
       const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
@@ -91,8 +95,8 @@ for (const engine of identityEngines) {
     } finally { await f.close(); }
   });
 
-  test(`${engine} commit A 后权威+回执可被纯值校验器读回为 profile`, { skip: identitySkip(engine) }, async () => {
-    const f = await identityFixture(engine);
+  test(`sqlite commit A 后权威+回执可被纯值校验器读回为 profile`, async () => {
+    const f = await commitAP1Fixture();
     try {
       const leg = await legacyFixture(f);
       const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
@@ -107,8 +111,8 @@ for (const engine of identityEngines) {
     } finally { await f.close(); }
   });
 
-  test(`${engine} commit A：非空 binding 映射落库且满足 v22 CHECK`, { skip: identitySkip(engine) }, async () => {
-    const f = await identityFixture(engine);
+  test(`sqlite commit A：非空 binding 映射落库且满足冻结 P1 外键检查`, async () => {
+    const f = await commitAP1Fixture();
     try {
       const leg = await legacyFixture(f);
       const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId, {
@@ -123,8 +127,8 @@ for (const engine of identityEngines) {
     } finally { await f.close(); }
   });
 
-  test(`${engine} commit A：payload 自带 ref 被拒（防覆盖 DB 推导 ref）`, { skip: identitySkip(engine) }, async () => {
-    const f = await identityFixture(engine);
+  test(`sqlite commit A：payload 自带 ref 被拒（防覆盖 DB 推导 ref）`, async () => {
+    const f = await commitAP1Fixture();
     try {
       const leg = await legacyFixture(f);
       const input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
@@ -141,8 +145,8 @@ for (const engine of identityEngines) {
 
 }
 
-for (const engine of identityEngines) test(`${engine} commit A：commitInTx 复用外层事务，回滚不留半接管`, { skip: identitySkip(engine) }, async () => {
-  const f = await identityFixture(engine);
+test(`sqlite commit A：commitInTx 复用外层事务，回滚不留半接管`, async () => {
+  const f = await commitAP1Fixture();
   try {
     const leg = await legacyFixture(f), input = makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId);
     const service = createCommitAService({ db: f.db });
@@ -161,4 +165,44 @@ for (const engine of identityEngines) test(`${engine} commit A：commitInTx 复�
     });
     assert.equal((await f.db.query("SELECT * FROM config_authority")).length, 1);
   } finally { await f.close(); }
+});
+
+
+test("PostgreSQL 的同事务提交 A 入口拒绝执行 SQLite 专用写入", { skip: identitySkip("postgres") }, async () => {
+  const f = await identityFixture("postgres");
+  const reader = new Client({ connectionString: identityPgUrl! });
+  try {
+    const leg = await legacyFixture(f);
+    const schema = (await f.db.query<{ schema: string }>("SELECT current_schema() AS schema"))[0]!.schema;
+    assert.match(schema, /^identity_[0-9a-f]{32}$/);
+    await f.db.exec("ALTER TABLE storage_source_clients ADD COLUMN writer_format_digest TEXT");
+    await f.db.exec("ALTER TABLE storage_maintenance ADD COLUMN profile_takeover_terminal_json TEXT");
+    await f.db.exec(`UPDATE storage_maintenance SET admission='sealed', fence_epoch=1, active_migration_id='migration',
+      plan_digest=?, control_root_json='{}', mutex_identity_json='{}', journal_record_ref=?, journal_digest=?, journal_sequence=1
+      WHERE singleton=1`, ["5".repeat(64), "journals/m/1-" + "1".repeat(64) + ".json", "1".repeat(64)]);
+    // The ordinary driver correctly rejects sealed sources, including ordinary reads.
+    // Inspect only this disposable schema using a PostgreSQL-enforced read-only transaction.
+    await reader.connect();
+    await reader.query("BEGIN READ ONLY");
+    await reader.query(`SET LOCAL search_path TO "${schema}"`);
+    const before = (await reader.query<Record<string, string | number | null>>("SELECT * FROM storage_maintenance")).rows[0]!;
+    assert.deepEqual((await reader.query("SELECT * FROM storage_source_clients")).rows, [],
+      "the PostgreSQL fixture must reach the dialect gate rather than reject a source-client mismatch");
+    const seenQueries: string[] = [];
+    await assert.rejects(commitProfileTakeoverInTx({
+      query: async (sql, params) => { seenQueries.push(sql); return (await reader.query(sql, [...(params ?? [])])).rows; },
+      exec: async () => assert.fail("不支持的 dialect 不得写入"),
+    }, "postgres", {
+      controlBefore: before, clientsBefore: [],
+      activation: { guardManifestDigest: "f".repeat(64), journalRecordRef: "journals/m/2-" + "f".repeat(64) + ".json",
+        journalDigest: "f".repeat(64), journalSequence: "2",
+        coordinator: { clientIdHex: "636f6f7264", writerFormatDigest: "a".repeat(64) } },
+      commitA: makeInput(leg.agentId, leg.runtimeId, leg.legacyBindingId),
+    }, () => "2026-12-17T00:00:00Z"), error => error instanceof MaintenanceFailure);
+    assert.deepEqual(seenQueries, ["SELECT * FROM storage_maintenance", "SELECT * FROM storage_source_clients"]);
+    assert.deepEqual((await reader.query("SELECT * FROM storage_maintenance")).rows, [before]);
+    for (const table of ["agent_profiles", "config_authority", "config_activation_receipts"]) {
+      assert.equal((await reader.query("SELECT * FROM " + table)).rows.length, 0);
+    }
+  } finally { try { await reader.end(); } finally { await f.close(); } }
 });
