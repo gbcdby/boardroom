@@ -257,9 +257,11 @@ pgTest("A11A PostgreSQL rechecks fresh sessions inside a window and consumes rea
   } finally { await f.close(nativeLockLossProven); }
 });
 
-pgTest("A11A PostgreSQL never reports facts success after a native owned close failure", { timeout: 30_000 }, async t => {
-  for (const [target, mode] of [["inventory", "rejected-promise"], ["inventory", "synchronous-throw"],
-    ["catalog-pin", "rejected-promise"], ["source-lock", "rejected-promise"]] as const) await t.test(`${target}: ${mode}`, async t => {
+// Each independent fixture gets the same 30s limit; do not share one
+// timer across four sequential setup/fault/cleanup cycles.
+for (const [target, mode] of [["inventory", "rejected-promise"], ["inventory", "synchronous-throw"],
+  ["catalog-pin", "rejected-promise"], ["source-lock", "rejected-promise"]] as const) {
+  pgTest(`A11A PostgreSQL never reports facts success after a native owned close failure: ${target}: ${mode}`, { timeout: 30_000 }, async t => {
     const f = await fixture(); const original = Client.prototype.end, query = Client.prototype.query;
     let attempted = false, consumed = false, selected: Client | undefined, closeFaultProven = false;
     try {
@@ -284,7 +286,7 @@ pgTest("A11A PostgreSQL never reports facts success after a native owned close f
       closeFaultProven = true;
     } finally { t.mock.restoreAll(); await f.close(closeFaultProven); }
   });
-});
+}
 
 pgTest("A11A PostgreSQL does not replace a real inventory permission denial with empty facts", async t => {
   const f = await fixture(), role = `sca11_denied_${randomUUID().replaceAll("-", "")}`;
