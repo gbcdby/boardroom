@@ -226,7 +226,7 @@ jobs:
           sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /etc/apt/keyrings/boardroom-pgdg.asc
           echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/boardroom-pgdg.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main' |
             sudo tee /etc/apt/sources.list.d/boardroom-pgdg-archive.list >/dev/null
-          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/boardroom-pgdg-archive.list -o Dir::Etc::sourceparts=-
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/boardroom-pgdg-archive.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
           bash scripts/prepare-ci-pg16-tools.sh
 
       - name: 将隔离测试的系统客户端绑定到同版 PostgreSQL 16.15
@@ -460,7 +460,7 @@ jobs:
         shell: bash
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
         env:
           POSTGRES_USER: boardroom
           POSTGRES_PASSWORD: boardroom-ci-only
@@ -638,7 +638,7 @@ jobs:
           path: |
             .agent-output/managed-web-e2e/
             .agent-output/webui-e2e/
-                        .agent-output/tasks-web-e2e/
+            .agent-output/tasks-web-e2e/
             .agent-output/resource-web-e2e/
             .agent-output/decision-web-e2e/
             .agent-output/mcp-catalog-web-e2e/
