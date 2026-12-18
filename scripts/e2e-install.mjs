@@ -1,26 +1,28 @@
 #!/usr/bin/env node
 /** 干净 CI 检出 npm ci 后：真实 npm start/prestart、HTTP/MCP、正常停止及同库重启。无模型。 */
-import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
+import { openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID, createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir, release } from "node:os";
 import path from "node:path";
 import net from "node:net";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { EXPECTED_MCP_TOOL_NAMES } from "../tests/helpers/mcp-contract.ts";
 
 const exec = promisify(execFile), root = path.resolve(import.meta.dirname, "..");
-const pgUrl = requireSdkPgUrl();
 const engine = "postgres";
+const output = path.join(root, ".agent-output/install-e2e/postgres.json");
+await publishSdkReport(output, { status: "RUNNING", engine });
+const pgUrl = await requireSdkPgUrlForReport(output);
 const directory = await mkdtemp(path.join(tmpdir(), "boardroom-install-"));
 const configPath = path.join(directory, "config.json"), dataDir = path.join(directory, "data");
-const output = path.join(root, ".agent-output/install-e2e");
-let database, child, client;
+let database, child, client, bootAttempts = 0, confirmedStops = 0;
 const report = { status: "FAIL", at: new Date().toISOString(), engine, node: process.version,
   os: { platform: process.platform, arch: process.arch, release: release() },
   scope: "real npm start / production HTTP and MCP SDK / owned temporary data / no model",
@@ -48,7 +50,12 @@ async function json(method, route, body, expected = 200) {
 async function start() {
   assert.equal(child, undefined);
   const startedAt = performance.now();
-  const processHandle = spawn("npm", ["start"], { cwd: root, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const token = randomUUID();
+  const receipt = path.join(directory, `pg-identity-${token}.json`);
+  const options = `--import=${pathToFileURL(path.join(root, "scripts/pg-sdk-install-proof.mjs")).href}`;
+  bootAttempts += 1;
+  const processHandle = spawn("npm", ["start"], { cwd: root,
+    env: { ...env, NODE_OPTIONS: options, BOARDROOM_SDK_PG_PROOF: JSON.stringify({ expected: database.expected, token, receipt }) }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   let text = "", launchError;
   processHandle.stdout.on("data", data => { text = (text + data).slice(-200000); });
   processHandle.stderr.on("data", data => { text = (text + data).slice(-200000); });
@@ -66,8 +73,12 @@ async function start() {
     assert.equal(settings.service.port, port);
     assert.equal(settings.storage.driver, engine);
     assert.match(text, /build:web/);
+    const proof = JSON.parse(await readFile(receipt, "utf8"));
+    assert.equal(proof.token, token, "npm PostgreSQL proof belongs to this boot");
+    assert.ok(Number.isSafeInteger(proof.pid) && proof.pid > 0);
+    assert.equal(proof.pgIdentityVerified, true);
     report.starts.push({ elapsedMs: Number((performance.now() - startedAt).toFixed(3)), port,
-      actualEntrypoint: "npm start (including prestart -> build:web)", startedAt: settings.configuration.startedAt });
+      actualEntrypoint: "npm start (including prestart -> build:web)", pgIdentityVerified: true, startedAt: settings.configuration.startedAt });
     return settings;
   }
   throw new Error("npm start did not expose the owned settings endpoint within 30 seconds");
@@ -90,6 +101,7 @@ async function stop() {
     try { await fetch(origin + "/api/health", { signal: AbortSignal.timeout(100) }); }
     catch {
       assert.match(owned.logs(), /收到退出信号/);
+      confirmedStops += 1;
       report.checks.push("owned npm process received shutdown and its listening endpoint closed"); return;
     }
     await delay(50);
@@ -141,16 +153,21 @@ try {
   assert.equal(digest(await readFile(configPath)), configDigest);
   report.checks.push("normal restart keeps the same project, members, message identity/order/author and configuration bytes");
   await stop(); report.status = "PASS";
-} catch (error) {
-  report.errors.push(String(error?.stack ?? error).replace(/postgres(?:ql)?:\/\/[^\s]+/g, "[redacted-postgres-url]"));
+} catch {
+  report.errors.push("npm start, application identity, or SDK protocol verification failed");
 } finally {
-  let stopped = false;
-  try { await client?.close(); } catch { report.status = "FAIL"; report.errors.push("SDK client cleanup failed"); }
-  try { await stop(); stopped = true; } catch { report.status = "FAIL"; report.errors.push("application shutdown failed; PostgreSQL schema cleanup deferred"); }
+  try { await client?.close(); } catch { report.errors.push("SDK client cleanup failed"); }
+  try { await stop(); } catch { report.errors.push("application shutdown failed"); }
+  const stopped = bootAttempts === confirmedStops;
+  if (!stopped) report.errors.push("application shutdown unconfirmed; fixture cleanup deferred");
   try { await database?.close({ dropSchema: stopped }); }
-  catch { report.status = "FAIL"; report.errors.push("owned PostgreSQL fixture cleanup failed"); }
-  await rm(directory, { recursive: true, force: true });
-  await mkdir(output, { recursive: true }); await writeFile(path.join(output, `${engine}.json`), JSON.stringify(report, null, 2));
+  catch { report.errors.push("owned PostgreSQL fixture cleanup failed"); }
+  if (stopped) {
+    try { await rm(directory, { recursive: true, force: true }); }
+    catch { report.errors.push("owned temporary directory cleanup failed"); }
+  }
+  if (report.errors.length) report.status = "FAIL";
+  await publishSdkReport(output, report);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 if (report.status !== "PASS") process.exitCode = 1;

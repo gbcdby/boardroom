@@ -1,7 +1,7 @@
 /** 真 HTTP + MCP SDK + Git + 数据库任务链。报告正文为协议夹具，不是 AC-REVIEW-04 模型证据。 */
-import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -13,8 +13,10 @@ import { startServer } from "../src/server/server.ts";
 import { createLogger } from "../src/server/logger.ts";
 
 const exec = promisify(execFile);
-const pgUrl = requireSdkPgUrl();
-let database;
+const target = `.agent-output/tasks-e2e/postgres.json`;
+await publishSdkReport(target, { status: "RUNNING", driver: "postgres" });
+const pgUrl = await requireSdkPgUrlForReport(target);
+let database, startupAttempted = false;
 const dir = await mkdtemp(path.join(tmpdir(), "boardroom-task-e2e-"));
 const repository = path.join(dir, "candidate");
 await mkdir(repository);
@@ -51,6 +53,8 @@ async function connect(name, groupId, role) {
   assert.equal(joined.ok, true, JSON.stringify(joined));
   return { call, joined };
 }
+let outcome = {};
+const failures = [];
 try {
   await git("init", "--quiet");
   await git("config", "user.name", "Boardroom protocol fixture");
@@ -63,7 +67,9 @@ try {
   const candidateCommit = await git("rev-parse", "HEAD");
   database = await openSdkPgFixture(pgUrl);
   Object.assign(config, database.config);
+  startupAttempted = true;
   server = await startServer({ config, logger: createLogger({ write: () => {} }) });
+  await assertSdkServerIdentity(server, database.expected);
   projectId = (await http("POST", "/api/projects", { name: `任务协议验收 ${Date.now()}` }, 201)).project.id;
   const groupId = (await http("POST", `/api/projects/${projectId}/groups`, { name: "任务协作" }, 201)).group.id;
   const worker = await connect(`执行者-${projectId}`, groupId);
@@ -301,19 +307,17 @@ try {
   });
   const applicationCommit = (await exec("git", ["rev-parse", "HEAD"], { cwd: process.cwd() })).stdout.trim();
   const applicationTree = (await exec("git", ["rev-parse", "HEAD^{tree}"], { cwd: process.cwd() })).stdout.trim();
-  const output = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelReview: "NOT_RUN", baseCommit, candidateCommit };
-  await mkdir(".agent-output/tasks-e2e", { recursive: true });
-  await writeFile(`.agent-output/tasks-e2e/${config.dbDriver}.json`, JSON.stringify(output, null, 2));
-  console.log(JSON.stringify(output, null, 2));
+  outcome = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelReview: "NOT_RUN", baseCommit, candidateCommit };
+} catch {
+  failures.push("SDK protocol or application verification failed");
 } finally {
-  const cleanup = [];
   for (const { client, transport } of clients.reverse()) {
-    await transport.terminateSession().catch(() => {});
-    await client.close().catch(error => cleanup.push(error));
+    try { await transport.terminateSession(); } catch { failures.push("SDK transport shutdown failed"); }
+    try { await client.close(); } catch { failures.push("SDK client shutdown failed"); }
   }
-  let stopped = false;
-  try { await server?.close(); stopped = true; } catch (error) { cleanup.push(error); }
-  try { await database?.close({ dropSchema: stopped }); } catch (error) { cleanup.push(error); }
-  await rm(dir, { recursive: true, force: true });
-  if (cleanup.length) throw new Error("SDK 夹具关闭或清理失败");
+  await cleanupSdkApplication({ startupAttempted, server, database, directory: dir }, failures);
+  const final = { ...outcome, status: failures.length ? "FAIL" : "PASS", driver: "postgres", checks, errors: failures };
+  await publishSdkReport(target, final);
+  console.log(JSON.stringify(final, null, 2));
+  if (failures.length) process.exitCode = 1;
 }

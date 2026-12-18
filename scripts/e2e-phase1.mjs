@@ -24,8 +24,8 @@
  *   7. 服务端重启 → 人消息保留；B 重连后补投积压（AC-CORE-08）
  *   8. 防自触发：A 发消息不唤醒自己且不会无限循环；连续 agent 消息超过上限后停止自动唤醒（AC-CORE-09）
  */
-import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -128,7 +128,7 @@ function nowMs() {
 // 主流程
 // ---------------------------------------------------------------------------
 const pgUrl = requireSdkPgUrl();
-let database;
+let database, startupAttempted = false;
 const dir = await mkdtemp(path.join(tmpdir(), "agent-studio-e2e-"));
 console.log(`\n=== 阶段 1 端到端验收（T8 #21）===\n数据目录：${dir}\n`);
 
@@ -148,7 +148,9 @@ let projectId, groupId, humanMemberId, memberA, memberB;
 try {
   database = await openSdkPgFixture(pgUrl);
   Object.assign(config, database.config);
+  startupAttempted = true;
   server = await startServer({ config, logger: silentLogger });
+  await assertSdkServerIdentity(server, database.expected);
   // =========================================================================
   // AC-CORE-01：服务端 localhost 启动、PostgreSQL 初始化、WebUI 可访问
   // =========================================================================
@@ -468,7 +470,7 @@ try {
     true, "两名 Agent 均为 MCP SDK 协议夹具；真实 Claude/Codex 宿主与模型未在本脚本执行");
 } catch (error) {
   if (!error?.assertion) {
-    console.error("\n未捕获异常：", error);
+    console.error("\nSDK protocol or application verification failed");
     failed += 1;
   }
 } finally {
@@ -480,12 +482,9 @@ try {
       await agents[key].transport.terminateSession().catch(() => {});
     } catch {}
   }
-  let stopped = false;
-  try { await server?.close(); stopped = true; }
-  catch { failed += 1; console.error("应用关闭失败；暂不清理 PostgreSQL schema"); }
-  try { await database?.close({ dropSchema: stopped }); }
-  catch { failed += 1; console.error("PostgreSQL 夹具清理失败"); }
-  await rm(dir, { recursive: true, force: true });
+  const cleanup = [];
+  await cleanupSdkApplication({ startupAttempted, server, database, directory: dir }, cleanup);
+  for (const failure of cleanup) { failed += 1; console.error(failure); }
 }
 
 // ---------------------------------------------------------------------------

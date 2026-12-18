@@ -1,7 +1,7 @@
 /** 真实 HTTP + MCP SDK + 数据库记忆链；固定摘要仅是协议夹具，不是模型验收。 */
-import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -15,8 +15,10 @@ import { createLogger } from "../src/server/logger.ts";
 import { DEFAULT_MEMORY_CONFIG } from "../src/server/config.ts";
 
 const exec = promisify(execFile), hash = value => createHash("sha256").update(value).digest("hex");
-const pgUrl = requireSdkPgUrl();
-let database;
+const target = `.agent-output/memory-e2e/postgres.json`;
+await publishSdkReport(target, { status: "RUNNING", driver: "postgres" });
+const pgUrl = await requireSdkPgUrlForReport(target);
+let database, startupAttempted = false;
 const dir = await mkdtemp(path.join(tmpdir(), "boardroom-memory-e2e-"));
 const config = { port: 0, dataDir: dir, configFile: null, heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
   memory: { ...DEFAULT_MEMORY_CONFIG, messageThreshold: 2 },
@@ -49,10 +51,14 @@ function evidence(markdown, label) {
     promptSha256: hash("explicitly synthetic protocol input"), outputSha256: hash(markdown),
     evidenceRef: "scripts/e2e-memory.mjs (synthetic output; no model execution)" };
 }
+let outcome = {};
+const failures = [];
 try {
   database = await openSdkPgFixture(pgUrl);
   Object.assign(config, database.config);
+  startupAttempted = true;
   server = await startServer({ config, logger: createLogger({ write() {} }) });
+  await assertSdkServerIdentity(server, database.expected);
   projectId = (await http("POST", "/api/projects", { name: `记忆协议 ${Date.now()}` }, 201)).project.id;
   const groupId = (await http("POST", `/api/projects/${projectId}/groups`, { name: "实际协作" }, 201)).group.id;
   const worker = await connect(`记忆本人-${projectId}`, groupId), other = await connect(`其他成员-${projectId}`, groupId);
@@ -129,19 +135,17 @@ try {
   checks.push("真实 MCP 投递触发 N 条消息总结，ACK 不丢来源");
   const applicationCommit = (await exec("git", ["rev-parse", "HEAD"])).stdout.trim();
   const applicationTree = (await exec("git", ["rev-parse", "HEAD^{tree}"])).stdout.trim();
-  const result = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelSummary: "NOT_RUN" };
-  await mkdir(".agent-output/memory-e2e", { recursive: true });
-  await writeFile(`.agent-output/memory-e2e/${config.dbDriver}.json`, JSON.stringify(result, null, 2));
-  console.log(JSON.stringify(result, null, 2));
+  outcome = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelSummary: "NOT_RUN" };
+} catch {
+  failures.push("SDK protocol or application verification failed");
 } finally {
-  const cleanup = [];
   for (const { client, transport } of clients.reverse()) {
-    await transport.terminateSession().catch(() => {});
-    await client.close().catch(error => cleanup.push(error));
+    try { await transport.terminateSession(); } catch { failures.push("SDK transport shutdown failed"); }
+    try { await client.close(); } catch { failures.push("SDK client shutdown failed"); }
   }
-  let stopped = false;
-  try { await server?.close(); stopped = true; } catch (error) { cleanup.push(error); }
-  try { await database?.close({ dropSchema: stopped }); } catch (error) { cleanup.push(error); }
-  await rm(dir, { recursive: true, force: true });
-  if (cleanup.length) throw new Error("SDK 夹具关闭或清理失败");
+  await cleanupSdkApplication({ startupAttempted, server, database, directory: dir }, failures);
+  const final = { ...outcome, status: failures.length ? "FAIL" : "PASS", driver: "postgres", checks, errors: failures };
+  await publishSdkReport(target, final);
+  console.log(JSON.stringify(final, null, 2));
+  if (failures.length) process.exitCode = 1;
 }

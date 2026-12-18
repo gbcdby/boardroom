@@ -466,6 +466,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: 验证 PostgreSQL SDK 夹具收尾合同
+        run: node --test scripts/ci/test-pg-sdk-lifecycle.mjs
+
       - name: PostgreSQL SDK 端到端验证
         env:
           AGENT_STUDIO_DB_DRIVER: postgres
