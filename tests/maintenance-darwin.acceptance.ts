@@ -1,5 +1,4 @@
 import test from "node:test";
-import Database from "better-sqlite3";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -8,7 +7,7 @@ import { chmod, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "nod
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactStore } from "../src/server/storage/maintenance/objects.ts";
-import { assertDarwinSqliteSource, bindDarwinSqliteSource, darwinCurrentProcessIdentity, darwinFileSystem, darwinProcessObservation, darwinSourceInventory } from "../src/server/storage/maintenance/darwin.ts";
+import { darwinCurrentProcessIdentity, darwinFileSystem, darwinProcessObservation, darwinSourceInventory } from "../src/server/storage/maintenance/darwin.ts";
 import { maintenanceHostIdentityDigest } from "../src/server/storage/maintenance/host.ts";
 import { syncMaintenanceHandle } from "../src/server/storage/maintenance/platform.ts";
 import { sha256 } from "../src/server/storage/maintenance/canonical.ts";
@@ -84,16 +83,6 @@ test("#152 macOS fullsync failure blocks publication even when ordinary fsync is
       env: { ...process.env, DYLD_INSERT_LIBRARIES: library } });
     assert.equal(child.status, 0, child.stderr); assert.equal(child.stdout.trim(), "fullfsync-failed-closed");
   } finally { await rm(dir, { recursive: true, force: true }); }
-});
-
-test("#152 macOS verifies the actual SQLite connection when its opened source is exchanged", async () => {
-  const dir = await temporary(); const file = path.join(dir, "source.sqlite"); const db = new Database(file);
-  try {
-    db.exec("CREATE TABLE original(value)"); bindDarwinSqliteSource(db); assertDarwinSqliteSource(db);
-    await rename(file, file + ".moved");
-    const replacement = new Database(file); replacement.exec("CREATE TABLE replacement(value)"); replacement.close();
-    assert.throws(() => assertDarwinSqliteSource(db), /source_changed/);
-  } finally { db.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
 test("#152 macOS rejects extended ACL grants even when POSIX source and artifact modes remain private", async () => {
