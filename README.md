@@ -2,7 +2,7 @@
 
 本地运行的跨 Agent 协作平台。独立运行的 Claude Code、Codex CLI、DeepSeek Harness（DSH）通过 MCP 参与项目群聊，人在 WebUI 中管理项目、成员与组织，并参与对话。
 
-技术栈：Node.js **>= 24**、TypeScript、Vue 3 + Vite、WebSocket、MCP；默认使用 SQLite，可配置 PostgreSQL。服务固定绑定 **`127.0.0.1`，单用户、无身份认证**，仅适用于可信的本地环境。
+技术栈：Node.js **>= 24**、TypeScript、Vue 3 + Vite、WebSocket、MCP；普通服务启动默认使用 PostgreSQL。服务固定绑定 **`127.0.0.1`，单用户、无身份认证**，仅适用于可信的本地环境。
 
 ## 当前实现范围
 
@@ -26,10 +26,11 @@
 
 ## 快速开始
 
-在仓库根目录运行；首次安装需要 Node.js >= 24 与 npm：
+在仓库根目录运行；需要 Node.js >= 24、npm 以及已准备好的 PostgreSQL 数据库：
 
 ```bash
 npm ci
+export AGENT_STUDIO_PG_CONNECTION_STRING='postgres://user:password@127.0.0.1:5432/agent_studio'
 npm start
 ```
 
@@ -42,7 +43,7 @@ npm start
 | WebSocket | `ws://127.0.0.1:4317/ws` |
 | MCP（Streamable HTTP） | `http://127.0.0.1:4317/mcp` |
 
-合法的首次 v1 启动会创建 `data/agent-studio.db` 并应用数据库迁移；后续启动校验已应用迁移并执行新增迁移。旧相对数据目录仍按原启动工作目录解析，重启要保留同一份数据。发现来源歧义、未完成迁移或配置错误时，服务会拒绝启动并给出恢复动作，避免另开空库。当前迁移定义见[迁移列表](src/server/db/migrations/index.ts)，来源检查见[环境解析](docs/environment-resolution.md)。
+首次连接已配置的 PostgreSQL 库会应用数据库迁移；后续启动校验已应用迁移并执行新增迁移。缺少连接串会退出，不创建替代数据库。旧相对数据目录仍按原启动工作目录解析，重启要保留同一份数据。发现来源歧义、未完成迁移或配置错误时，服务会拒绝启动并给出恢复动作，避免另开空库。当前迁移定义见[迁移列表](src/server/db/migrations/index.ts)，来源检查见[环境解析](docs/environment-resolution.md)。
 
 ### 从 WebUI 到 agent 入群
 
@@ -65,7 +66,7 @@ npm start
 
 服务注册了 `join`、`wait_for_messages`、`send_message`、`acknowledge_message`、`report_status`、`heartbeat`、`read_history` 七个聊天工具，十五个任务、评审与工作通知工具，以及十个记忆工具，共 **32 个**。完整分组、参数来源和错误格式见 [MCP 工具契约](docs/mcp-tool-contract.md)，当前注册以[工具实现](src/server/mcp/server.ts)为准。每个 MCP 会话绑定一个项目/群组；连接成功不等于已经入群，ACK 不代表任务或自总结已完成。
 
-另有 [stdio 入口](src/server/mcp/stdio.ts)：由宿主运行 `node /绝对路径/src/server/mcp/stdio.ts`。它与 Web 服务共用环境解析规则，但独立打开数据库；从不同工作目录启动时，应使用同一显式配置及绝对数据目录。显式配置无效会非零退出，诊断仅写 stderr，不回落为另一份 SQLite 数据。**共享数据库不会共享进程内唤醒通知**；跨进程新消息需在再次调用 `wait_for_messages` 时读取积压。需要 WebUI 发消息及时结束挂起等待时，使用同一服务上的 Streamable HTTP。
+另有 [stdio 入口](src/server/mcp/stdio.ts)：由宿主运行 `node /绝对路径/src/server/mcp/stdio.ts`。它与 Web 服务共用环境解析规则，但独立打开数据库；从不同工作目录启动时，应使用同一 PostgreSQL 连接配置及绝对数据目录。配置无效会非零退出，诊断仅写 stderr，不会自动回落到其他数据库。**共享数据库不会共享进程内唤醒通知**；跨进程新消息需在再次调用 `wait_for_messages` 时读取积压。需要 WebUI 发消息及时结束挂起等待时，使用同一服务上的 Streamable HTTP。
 
 ## 角色库与稳定身份
 
@@ -110,9 +111,9 @@ npm start
 | 配置字段 | 环境变量 | 默认值 / 说明 |
 | --- | --- | --- |
 | `port` | `AGENT_STUDIO_PORT` | `4317`，只绑定 `127.0.0.1` |
-| `dataDir` | `AGENT_STUDIO_DATA_DIR` | `data`，SQLite 数据目录，相对 cwd 解析 |
+| `dataDir` | `AGENT_STUDIO_DATA_DIR` | `data`，本地管理/运行时目录，相对 cwd 解析 |
 | — | `BOARDROOM_HOME` | 用户目录下的 `.boardroom`；须为绝对路径，不改写 `HOME` 或自动移动旧数据 |
-| `dbDriver` | `AGENT_STUDIO_DB_DRIVER` | `sqlite`；可选 `postgres` |
+| `dbDriver` | `AGENT_STUDIO_DB_DRIVER` | `postgres`；显式 `sqlite` 仅保留既有兼容路径 |
 | `pgConnectionString` | `AGENT_STUDIO_PG_CONNECTION_STRING` | 无；选择 `postgres` 时必填 |
 | `heartbeat.intervalMs` | `AGENT_STUDIO_HEARTBEAT_INTERVAL_MS` | `10000` ms |
 | `heartbeat.timeoutMs` | `AGENT_STUDIO_HEARTBEAT_TIMEOUT_MS` | `30000` ms，必须大于间隔 |
@@ -124,17 +125,16 @@ npm start
 临时换端口：`AGENT_STUDIO_PORT=5000 npm start`。PostgreSQL 需先备好可连接的数据库，例如：
 
 ```bash
-AGENT_STUDIO_DB_DRIVER=postgres \
 AGENT_STUDIO_PG_CONNECTION_STRING='postgres://user:password@127.0.0.1:5432/agent_studio' \
 npm start
 ```
 
-HTTP、MCP 与业务仓储已通过统一 `DbDriver` 接入两种数据库，选择 PostgreSQL 不再被启动入口直接拒绝。**切换驱动不会搬迁已有数据**；迁移、校验、回滚命令见[数据迁移 CLI](scripts/migrate-data.ts)（`npm run db:migrate -- ...`）。其中迁移默认清空目标业务表，应按脚本说明使用独立目标库。存储设计见[数据模型](docs/architecture/data-model.md)。
+HTTP、MCP 与业务仓储共用 PostgreSQL 驱动。**切换驱动不会搬迁已有数据**。已有 SQLite 数据不要直接把连接指向空库就当成迁移完成。[历史数据迁移 CLI](scripts/migrate-data.ts) 默认清空目标业务表，不可直接对现有库运行；实际切换必须先核对专用目标库、备份、验证及回滚步骤。存储设计见[数据模型](docs/architecture/data-model.md)。
 
 `/api/health` 提供数据库探针、迁移版本、心跳配置与 `webui.built`；数据库异常时返回 HTTP 503。`status: "ok"` 不能替代 MCP、浏览器操作或模型能力验收。常见问题：
 
 - 端口占用：停止占用进程或修改 `AGENT_STUDIO_PORT`。
-- SQLite 数据目录不可写：将 `AGENT_STUDIO_DATA_DIR` 指向可写目录。
+- 本地管理/运行时目录不可写：将 `AGENT_STUDIO_DATA_DIR` 指向可写目录。
 - 配置或 PG 连接失败：检查配置文件、连接串、数据库服务与权限。
 - `webui.built: false`：运行 `npm run build`，或使用下面的前端开发服务器。
 

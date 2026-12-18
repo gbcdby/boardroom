@@ -225,8 +225,14 @@ export async function resolveBoardroomEnvironment(options: ResolveEnvironmentOpt
   let config = options.config ?? parseConfigValues({ cwd, env, fileValues: values, configFile, filePathBase: fileBase,
     defaultDataDir: layout === 2 ? stateRoot : DEFAULT_DATA_DIR });
   const sourcePath = path.resolve(cwd, config.dataDir, "agent-studio.db");
-  config = { ...config, dataDir: pathValue(cwd, config.dataDir, "dataDir"), configFile };
-  const databaseDescriptor: DatabaseDescriptor = (config.dbDriver ?? "sqlite") === "sqlite"
+  const dbDriver = config.dbDriver ?? "sqlite"; // 仅保留既有内部手工配置对象的契约。
+  config = { ...config, dbDriver, dataDir: pathValue(cwd, config.dataDir, "dataDir"), configFile };
+  if (!options.config && dbDriver === "postgres" && env["AGENT_STUDIO_DB_DRIVER"] === undefined
+      && values["dbDriver"] === undefined && identityOf(sourcePath)) {
+    throw new ConfigError("旧数据目录已有数据库，不会将隐式默认变更当作数据迁移。", "legacy_migration_required",
+      "核对旧库和明确的 PostgreSQL 目标，完成备份与迁移验收后，再显式选择目标驱动。");
+  }
+  const databaseDescriptor: DatabaseDescriptor = dbDriver === "sqlite"
     ? { kind: "sqlite", dataDir: config.dataDir, sourcePath, sqlitePath: canonicalizePath(sourcePath), identity: identityOf(sourcePath) }
     : { kind: "postgres", connectionString: config.pgConnectionString ?? "" };
   if (databaseDescriptor.kind === "postgres" && !databaseDescriptor.connectionString.trim()) throw new ConfigError("PostgreSQL 缺少 AGENT_STUDIO_PG_CONNECTION_STRING。");
@@ -325,7 +331,7 @@ async function collectInventory(environment: Omit<ResolvedBoardroomEnvironment, 
       diagnostics.push({ code: "migration_incomplete", message: "已知旧启动目录存在未验证的新格式配置。", recoveryAction: "检查迁移记录与格式代际；显式完成恢复后再启动。" });
       continue;
     }
-    const config = parseConfigValues({ cwd: directory, env: {}, fileValues: values, configFile: file, filePathBase: directory, defaultDataDir: DEFAULT_DATA_DIR });
+    const config = parseConfigValues({ cwd: directory, env: {}, fileValues: values, configFile: file, filePathBase: directory, defaultDataDir: DEFAULT_DATA_DIR, legacySqliteDefault: true });
     const database: DatabaseDescriptor = config.dbDriver === "postgres" ? { kind: "postgres", connectionString: config.pgConnectionString! } : sqliteAt(config.dataDir);
     await add(database, 1, "known-legacy-config", canonicalizePath(file));
   }

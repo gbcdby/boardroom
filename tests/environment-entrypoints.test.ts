@@ -293,8 +293,25 @@ test("S4 HTTP: 既有源解析后被移动时启动拒绝，不能创建新的�
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test("无驱动配置或 PG 连接串时 HTTP/stdio 拒绝启动且不创建目录", { timeout: 20_000 }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "boardroom-no-default-dsn-"));
+  try {
+    for (const entry of [path.join(root, "src/server/index.ts"), stdioEntry]) {
+      const result = spawnSync(process.execPath, [entry], {
+        cwd: dir, env: cleanEnv({ BOARDROOM_HOME: path.join(dir, "home") }),
+        input: "", encoding: "utf8", timeout: 8000,
+      });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /AGENT_STUDIO_PG_CONNECTION_STRING/);
+      assert.doesNotMatch(result.stdout, /mcp_stdio_connected|server_started/);
+      assert.deepEqual(await readdir(dir), []);
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 const pgUrl = process.env["AGENT_STUDIO_PG_TEST_URL"] ?? process.env["AGENT_STUDIO_PG_CONNECTION_STRING"];
-test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用显式 PG 源与记忆，绝不创建 SQLite", {
+test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用默认 PG 源与记忆，绝不创建 SQLite", {
   skip: pgUrl ? false : "未配置真实 PostgreSQL；保留真实连接的 CI 门控，不以配置清单或 SQLite 代替 PASS", timeout: 30_000,
 }, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "boardroom-pg-entry-"));
@@ -315,7 +332,7 @@ test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用显式 PG 源与记忆，绝�
     }
     const httpCwd = path.join(dir, "http"); const stdioCwd = path.join(dir, "stdio"); await mkdir(httpCwd); await mkdir(stdioCwd);
     const config = path.join(dir, "pg.json");
-    await writeFile(config, JSON.stringify({ dataDir: path.join(dir, "management"), dbDriver: "postgres", pgConnectionString: url.href }));
+    await writeFile(config, JSON.stringify({ dataDir: path.join(dir, "management"), pgConnectionString: url.href }));
     const env = cleanEnv({ BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_CONFIG: config, AGENT_STUDIO_LOG_LEVEL: "error" });
     const expectedDatabase = { kind: "postgres" as const, connectionString: url.href };
     const httpObservation = await createMemoryReaderObservation(dir, "pg-http");
