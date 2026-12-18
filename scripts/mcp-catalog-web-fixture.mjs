@@ -23,7 +23,7 @@ export async function startMcpCatalogBrowserFixture() {
     inputSchema: { type: "object", properties: { query: { type: changed ? "integer" : "string" } } },
     annotations: { readOnlyHint: true, openWorldHint: true } });
   async function start(port) {
-    const config = await loadConfig({ cwd: directory, env: { AGENT_STUDIO_CONFIG: configFile, AGENT_STUDIO_DATA_DIR: path.join(directory, "data") } });
+    const config = await loadConfig({ cwd: directory, env: { AGENT_STUDIO_DB_DRIVER: "sqlite", AGENT_STUDIO_CONFIG: configFile, AGENT_STUDIO_DATA_DIR: path.join(directory, "data") } });
     return startServer({ config: { ...config, port }, logger: createLogger({ write() {} }), webRoot: path.resolve(import.meta.dirname, "../dist/web") });
   }
   async function close() {

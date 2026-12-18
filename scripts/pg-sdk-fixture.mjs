@@ -49,11 +49,23 @@ export async function openSdkPgFixture(raw) {
     } finally { await verify.end(); }
     return { config: { dbDriver: "postgres", pgConnectionString: url.href }, expected, close };
   } catch {
-    await close().catch(() => {});
-    throw new Error("SDK could not prepare its dedicated PostgreSQL schema");
+    const failure = new Error("SDK could not prepare its dedicated PostgreSQL schema");
+    try { await close(); }
+    catch (cleanup) {
+      // close() only emits fixed, redacted diagnostics; never retain the driver error.
+      throw new SdkFixtureSetupError([failure, cleanup]);
+    }
+    throw new SdkFixtureSetupError([failure]);
   }
 }
 
+class SdkFixtureSetupError extends AggregateError {}
+
+export function sdkFailureMessages(error, fallback) {
+  return error instanceof SdkFixtureSetupError
+    ? error.errors.map(item => item.message)
+    : [fallback];
+}
 
 export const SDK_PG_IDENTITY_SQL =
   'SELECT current_database() AS "database", current_user AS "role", current_schema() AS "schema"';
@@ -90,7 +102,7 @@ export async function cleanupSdkApplication({ startupAttempted, server, database
   if (!stopped) errors.push("application shutdown unconfirmed; fixture cleanup deferred");
   try { await database?.close({ dropSchema: stopped }); }
   catch { errors.push("dedicated PostgreSQL fixture close failed"); }
-  if (stopped) {
+  if (stopped && directory !== undefined) {
     try { await rm(directory, { recursive: true, force: true }); }
     catch { errors.push("temporary directory cleanup failed"); }
   }

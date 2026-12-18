@@ -10,7 +10,7 @@ test("S5-CONFIG-01/02：设置来自实际解析值，逐字段白名单不泄�
   const directory = await mkdtemp(path.join(tmpdir(), "boardroom-settings-"));
   try {
     await writeFile(path.join(directory, "config.json"), JSON.stringify({
-      port: 5555, dataDir: "./from-file", heartbeat: { intervalMs: 5000, timeoutMs: 20000 },
+      dbDriver: "sqlite", port: 5555, dataDir: "./from-file", heartbeat: { intervalMs: 5000, timeoutMs: 20000 },
       antiLoop: { maxConsecutiveAutoReplies: 4, maxWakesPerMinutePerMember: 15 },
       memory: { messageThreshold: 75, maxDocumentBytes: 16384 },
       pgConnectionString: "postgres://user:file-secret@internal-db:5432/data?token=file-query-secret",

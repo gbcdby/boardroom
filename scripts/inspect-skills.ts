@@ -1,6 +1,6 @@
 /** 可信本机只读诊断：不会连接业务 DB、导入版本、创建包库或执行任何包代码。 */
 import path from "node:path";
-import { resolveBoardroomEnvironment } from "../src/server/environment.ts";
+import { resolveSkillInspectionEnvironment } from "../src/server/environment.ts";
 import { inspectSkillCatalog } from "../src/server/skills/preview.ts";
 
 const help = `用法：node scripts/inspect-skills.ts [--package 绝对包目录] [--collection 绝对集合目录] [--work-suite 绝对仓库根]
@@ -18,7 +18,7 @@ async function main() {
     else if (option === "--collection") collectionRoots.push(value);
     else workSuites.push({ rootPath: value, manifestPath: path.join(value, ".agents/skills/work-suite.json") });
   }
-  const environment = await resolveBoardroomEnvironment();
+  const environment = await resolveSkillInspectionEnvironment();
   const report = await inspectSkillCatalog({ environment, inventory: { packageRoots, collectionRoots, workSuites } });
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   if (report.inventory.issues.length) process.exitCode = 1;

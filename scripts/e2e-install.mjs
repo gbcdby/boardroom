@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** 干净 CI 检出 npm ci 后：真实 npm start/prestart、HTTP/MCP、正常停止及同库重启。无模型。 */
-import { openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport, sdkProcessGroupAbsent } from "./pg-sdk-fixture.mjs";
+import { openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport, sdkFailureMessages, sdkProcessGroupAbsent } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -20,23 +20,13 @@ const engine = "postgres";
 const output = path.join(root, ".agent-output/install-e2e/postgres.json");
 await publishSdkReport(output, { status: "RUNNING", engine });
 const pgUrl = await requireSdkPgUrlForReport(output);
-const directory = await mkdtemp(path.join(tmpdir(), "boardroom-install-"));
-const configPath = path.join(directory, "config.json"), dataDir = path.join(directory, "data");
+let directory, configPath, dataDir, port, origin, env, portProbe;
 let database, child, client, bootAttempts = 0, confirmedStops = 0;
 const report = { status: "FAIL", at: new Date().toISOString(), engine, node: process.version,
   os: { platform: process.platform, arch: process.arch, release: release() },
   scope: "real npm start / production HTTP and MCP SDK / owned temporary data / no model",
   dependencyInstall: "npm ci is a separate clean-checkout CI prerequisite; this script does not claim to install dependencies",
   checks: [], starts: [], errors: [] };
-const probe = net.createServer();
-await new Promise((resolve, reject) => { probe.once("error", reject); probe.listen(0, "127.0.0.1", resolve); });
-const port = probe.address().port;
-await new Promise(resolve => probe.close(resolve));
-const origin = `http://127.0.0.1:${port}`;
-const env = { ...process.env, AGENT_STUDIO_CONFIG: configPath, AGENT_STUDIO_DATA_DIR: dataDir,
-  AGENT_STUDIO_PORT: String(port), AGENT_STUDIO_DB_DRIVER: engine, AGENT_STUDIO_LOG_LEVEL: "info" };
-delete env.AGENT_STUDIO_PG_CONNECTION_STRING;
-delete env.AGENT_STUDIO_PG_TEST_URL;
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 async function json(method, route, body, expected = 200) {
@@ -87,35 +77,60 @@ async function start() {
   }
   throw new Error("npm start did not expose the owned settings endpoint within 30 seconds");
 }
+async function closeWithin(closed, milliseconds) {
+  let timer;
+  try {
+    return await Promise.race([closed, new Promise(resolve => { timer = setTimeout(() => resolve(null), milliseconds); })]);
+  } finally { clearTimeout(timer); }
+}
+
+function signalOwnedSdkGroup(group, signal) {
+  if (!Number.isSafeInteger(group) || group < 2) throw new Error("invalid owned SDK process group");
+  try { process.kill(-group, signal); }
+  catch (error) { if (error?.code !== "ESRCH") throw new Error("could not signal owned SDK process group"); }
+}
+
 async function stop() {
   if (!child) return;
-  const owned = child; child = undefined;
-  // 仅向本脚本刚创建的独立进程组发退出信号，npm/shell/node 同时正常收尾。
-  try { process.kill(-owned.handle.pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-  let result;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    result = await Promise.race([owned.closed, delay(100).then(() => null)]);
-    if (result) break;
-  }
-  if (!result) {
-    try { process.kill(-owned.handle.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-    await owned.closed; throw new Error("graceful shutdown exceeded 10 seconds; owned process group was terminated");
-  }
-  // npm's close and the app's shutdown log are needed, but neither proves
-  // the bound application process group is gone. A failed/slow HTTP request
-  // must never be interpreted as permission to drop the fixture schema.
-  assert.equal(owned.provedGroup, owned.handle.pid, "shutdown could not bind the application process group");
-  const deadline = performance.now() + 5000;
-  while (!sdkProcessGroupAbsent(owned.provedGroup)) {
-    if (performance.now() >= deadline) throw new Error("owned application process group still exists");
-    await delay(50);
-  }
-  assert.match(owned.logs(), /收到退出信号/);
-  confirmedStops += 1;
-  report.checks.push("owned npm process closed and its verified application process group exited");
+  const owned = child;
+  // Retain ownership through the entire shutdown attempt. The finalizer must not
+  // signal a reused or unverified group if an earlier shutdown attempt failed.
+  return owned.stopping ??= (async () => {
+    const group = owned.handle.pid;
+    signalOwnedSdkGroup(group, "SIGTERM");
+    const result = await closeWithin(owned.closed, 10000);
+    if (!result) {
+      signalOwnedSdkGroup(group, "SIGKILL");
+      await closeWithin(owned.closed, 3000);
+      throw new Error("graceful shutdown exceeded 10 seconds; fixture cleanup remains deferred");
+    }
+    // npm close alone does not prove that the bound application group is gone.
+    assert.equal(owned.provedGroup, group, "shutdown could not bind the application process group");
+    const deadline = performance.now() + 5000;
+    while (!sdkProcessGroupAbsent(group)) {
+      if (performance.now() >= deadline) throw new Error("owned application process group still exists");
+      await delay(50);
+    }
+    assert.match(owned.logs(), /收到退出信号/);
+    confirmedStops += 1;
+    child = undefined;
+    report.checks.push("owned npm process closed and its verified application process group exited");
+  })();
 }
 
 try {
+  directory = await mkdtemp(path.join(tmpdir(), "boardroom-install-"));
+  configPath = path.join(directory, "config.json"); dataDir = path.join(directory, "data");
+  portProbe = net.createServer();
+  await new Promise((resolve, reject) => { portProbe.once("error", reject); portProbe.listen(0, "127.0.0.1", resolve); });
+  port = portProbe.address().port;
+  await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve()));
+  portProbe = undefined;
+  origin = `http://127.0.0.1:${port}`;
+  env = { ...process.env, AGENT_STUDIO_CONFIG: configPath, AGENT_STUDIO_DATA_DIR: dataDir,
+    AGENT_STUDIO_PORT: String(port), AGENT_STUDIO_DB_DRIVER: engine, AGENT_STUDIO_LOG_LEVEL: "info" };
+  delete env.AGENT_STUDIO_PG_CONNECTION_STRING;
+  delete env.AGENT_STUDIO_PG_TEST_URL;
   report.commit = (await exec("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
   report.tree = (await exec("git", ["rev-parse", "HEAD^{tree}"], { cwd: root })).stdout.trim();
   report.worktree = (await exec("git", ["status", "--porcelain"], { cwd: root })).stdout.trim();
@@ -159,16 +174,20 @@ try {
   assert.equal(digest(await readFile(configPath)), configDigest);
   report.checks.push("normal restart keeps the same project, members, message identity/order/author and configuration bytes");
   await stop(); report.status = "PASS";
-} catch {
-  report.errors.push("npm start, application identity, or SDK protocol verification failed");
+} catch (error) {
+  report.errors.push(...sdkFailureMessages(error, "npm start, application identity, or SDK protocol verification failed"));
 } finally {
+  if (portProbe?.listening) {
+    try { await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve())); }
+    catch { report.errors.push("owned setup probe cleanup failed"); }
+  }
   try { await client?.close(); } catch { report.errors.push("SDK client cleanup failed"); }
   try { await stop(); } catch { report.errors.push("application shutdown failed"); }
   const stopped = bootAttempts === confirmedStops;
   if (!stopped) report.errors.push("application shutdown unconfirmed; fixture cleanup deferred");
   try { await database?.close({ dropSchema: stopped }); }
   catch { report.errors.push("owned PostgreSQL fixture cleanup failed"); }
-  if (stopped) {
+  if (stopped && directory !== undefined) {
     try { await rm(directory, { recursive: true, force: true }); }
     catch { report.errors.push("owned temporary directory cleanup failed"); }
   }

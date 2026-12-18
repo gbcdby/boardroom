@@ -24,7 +24,7 @@
  *   7. 服务端重启 → 人消息保留；B 重连后补投积压（AC-CORE-08）
  *   8. 防自触发：A 发消息不唤醒自己且不会无限循环；连续 agent 消息超过上限后停止自动唤醒（AC-CORE-09）
  */
-import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, sdkFailureMessages, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -129,12 +129,10 @@ function nowMs() {
 // ---------------------------------------------------------------------------
 const pgUrl = requireSdkPgUrl();
 let database, startupAttempted = false;
-const dir = await mkdtemp(path.join(tmpdir(), "agent-studio-e2e-"));
-console.log(`\n=== 阶段 1 端到端验收（T8 #21）===\n数据目录：${dir}\n`);
+let dir;
 
 const config = {
   port: 0,
-  dataDir: dir,
   heartbeat: { intervalMs: 500, timeoutMs: 5000 },
   antiLoop: { maxConsecutiveAutoReplies: 6, maxWakesPerMinutePerMember: 20 },
   configFile: null,
@@ -146,6 +144,9 @@ let agents = {};
 let projectId, groupId, humanMemberId, memberA, memberB;
 
 try {
+  dir = await mkdtemp(path.join(tmpdir(), "agent-studio-e2e-"));
+  config.dataDir = dir;
+  console.log(`\n=== 阶段 1 端到端验收（T8 #21）===\n数据目录：${dir}\n`);
   database = await openSdkPgFixture(pgUrl);
   Object.assign(config, database.config);
   startupAttempted = true;
@@ -470,7 +471,7 @@ try {
     true, "两名 Agent 均为 MCP SDK 协议夹具；真实 Claude/Codex 宿主与模型未在本脚本执行");
 } catch (error) {
   if (!error?.assertion) {
-    console.error("\nSDK protocol or application verification failed");
+    for (const message of sdkFailureMessages(error, "SDK protocol or application verification failed")) console.error(message);
     failed += 1;
   }
 } finally {

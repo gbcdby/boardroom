@@ -1,5 +1,5 @@
 /** 真实 HTTP + MCP SDK + 数据库记忆链；固定摘要仅是协议夹具，不是模型验收。 */
-import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, sdkFailureMessages, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,8 +19,8 @@ const target = `.agent-output/memory-e2e/postgres.json`;
 await publishSdkReport(target, { status: "RUNNING", driver: "postgres" });
 const pgUrl = await requireSdkPgUrlForReport(target);
 let database, startupAttempted = false;
-const dir = await mkdtemp(path.join(tmpdir(), "boardroom-memory-e2e-"));
-const config = { port: 0, dataDir: dir, configFile: null, heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
+let dir;
+const config = { port: 0, configFile: null, heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
   memory: { ...DEFAULT_MEMORY_CONFIG, messageThreshold: 2 },
 
 };
@@ -54,6 +54,8 @@ function evidence(markdown, label) {
 let outcome = {};
 const failures = [];
 try {
+  dir = await mkdtemp(path.join(tmpdir(), "boardroom-memory-e2e-"));
+  config.dataDir = dir;
   database = await openSdkPgFixture(pgUrl);
   Object.assign(config, database.config);
   startupAttempted = true;
@@ -136,8 +138,8 @@ try {
   const applicationCommit = (await exec("git", ["rev-parse", "HEAD"])).stdout.trim();
   const applicationTree = (await exec("git", ["rev-parse", "HEAD^{tree}"])).stdout.trim();
   outcome = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelSummary: "NOT_RUN" };
-} catch {
-  failures.push("SDK protocol or application verification failed");
+} catch (error) {
+  failures.push(...sdkFailureMessages(error, "SDK protocol or application verification failed"));
 } finally {
   for (const { client, transport } of clients.reverse()) {
     try { await transport.terminateSession(); } catch { failures.push("SDK transport shutdown failed"); }

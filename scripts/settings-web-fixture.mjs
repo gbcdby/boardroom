@@ -16,7 +16,7 @@ export async function startSettingsBrowserFixture() {
   const configFile = path.join(directory, "config.json");
   const dataDirectory = path.join(directory, `项目资料-${"shared-notes-".repeat(8)}<img src=x onerror=globalThis.settingsXss=1>`);
   const fileValues = {
-    port: 4317, dataDir: "./unused-file-directory", heartbeat: { intervalMs: 5000, timeoutMs: 20000 },
+    dbDriver: "sqlite", port: 4317, dataDir: "./unused-file-directory", heartbeat: { intervalMs: 5000, timeoutMs: 20000 },
     antiLoop: { maxConsecutiveAutoReplies: 4, maxWakesPerMinutePerMember: 13 },
     memory: { messageThreshold: 75, maxDocumentBytes: 32768, maxInjectedBytes: 4096, summaryInputBytes: 32768, summaryAttemptTimeoutMs: 180000 },
     pgConnectionString: "postgres://fixture:encoded%2Fsecret-canary@private-db/data?token=query-canary",

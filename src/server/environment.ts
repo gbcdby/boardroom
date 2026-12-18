@@ -199,7 +199,19 @@ export function databaseForConnectedReader(database: DatabaseDescriptor): Databa
   return { ...database, identity };
 }
 
-export async function resolveBoardroomEnvironment(options: ResolveEnvironmentOptions = {}): Promise<ResolvedBoardroomEnvironment> {
+/** Existing compatibility entry for explicit management and internal callers; normal service startup is separate. */
+export function resolveBoardroomEnvironment(options: ResolveEnvironmentOptions = {}): Promise<ResolvedBoardroomEnvironment> {
+  return resolveEnvironment(options, "compatibility");
+}
+
+/** The ordinary HTTP / stdio service launch contract never falls back to a local database. */
+export function resolveStartupEnvironment(options: LoadConfigOptions = {}): Promise<ResolvedBoardroomEnvironment> {
+  return resolveEnvironment(options, "startup");
+}
+
+async function resolveEnvironment(
+  options: ResolveEnvironmentOptions, intent: "startup" | "compatibility",
+): Promise<ResolvedBoardroomEnvironment> {
   if (options.config?.environment) return options.config.environment;
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const env = options.config ? {} : options.env ?? process.env;
@@ -223,10 +235,21 @@ export async function resolveBoardroomEnvironment(options: ResolveEnvironmentOpt
   const fileBase = layout === 2 && configFile ? path.dirname(configFile) : cwd;
   const stateRoot = pathValue(fileBase, layout === 2 ? values["stateRoot"] ?? path.join(homeRoot, "state") : path.join(homeRoot, "state"), "stateRoot");
   let config = options.config ?? parseConfigValues({ cwd, env, fileValues: values, configFile, filePathBase: fileBase,
-    defaultDataDir: layout === 2 ? stateRoot : DEFAULT_DATA_DIR });
+    defaultDataDir: layout === 2 ? stateRoot : DEFAULT_DATA_DIR,
+    ...(intent === "compatibility" ? { legacySqliteDefault: true } : {}) });
   const sourcePath = path.resolve(cwd, config.dataDir, "agent-studio.db");
-  config = { ...config, dataDir: pathValue(cwd, config.dataDir, "dataDir"), configFile };
-  const databaseDescriptor: DatabaseDescriptor = (config.dbDriver ?? "sqlite") === "sqlite"
+  const dbDriver = config.dbDriver ?? "sqlite"; // 仅保留既有内部手工配置对象的契约。
+  config = { ...config, dbDriver, dataDir: pathValue(cwd, config.dataDir, "dataDir"), configFile };
+  // Selecting a configuration file or data directory does not select a driver.
+  const implicitPostgres = intent === "startup" && !options.config && dbDriver === "postgres"
+    && env["AGENT_STUDIO_DB_DRIVER"] === undefined && values["dbDriver"] === undefined;
+  function rejectImplicitPostgres(): never {
+    throw new ConfigError("已知位置已有旧数据库，不会将隐式默认变更当作数据迁移。", "legacy_migration_required",
+      "核对旧库和明确的 PostgreSQL 目标，完成备份与迁移验收后，再显式选择目标驱动。");
+  }
+  // A custom selected data directory is not necessarily one of the known legacy scan locations.
+  if (implicitPostgres && identityOf(sourcePath)) rejectImplicitPostgres();
+  const databaseDescriptor: DatabaseDescriptor = dbDriver === "sqlite"
     ? { kind: "sqlite", dataDir: config.dataDir, sourcePath, sqlitePath: canonicalizePath(sourcePath), identity: identityOf(sourcePath) }
     : { kind: "postgres", connectionString: config.pgConnectionString ?? "" };
   if (databaseDescriptor.kind === "postgres" && !databaseDescriptor.connectionString.trim()) throw new ConfigError("PostgreSQL 缺少 AGENT_STUDIO_PG_CONNECTION_STRING。");
@@ -256,6 +279,10 @@ export async function resolveBoardroomEnvironment(options: ResolveEnvironmentOpt
       : databaseDescriptor.kind === "postgres" || databaseDescriptor.identity ? "legacy_found" : "fresh",
     writable: layout === 1, paths, protectedPaths: [...new Set(protectedPaths)], diagnostics, config } as const;
   const inventory = await collectInventory(initial, options);
+  if (implicitPostgres && inventory.sources.some(source => source.database.kind === "sqlite")) {
+    // Preserve existing ambiguity or recovery diagnostics rather than making them sound selectable.
+    if (inventory.startupState !== "ambiguous" && inventory.startupState !== "recovery_required") rejectImplicitPostgres();
+  }
   const writable = layout === 1 && (inventory.startupState === "fresh" ||
     (inventory.startupState === "legacy_found" && inventory.selectedSourceId !== null));
   return { ...initial, startupState: inventory.startupState, diagnostics: inventory.diagnostics, writable, inventory };
@@ -263,7 +290,18 @@ export async function resolveBoardroomEnvironment(options: ResolveEnvironmentOpt
 
 /** 只读取已知位置配置、SQLite 文件头和元数据；从不连接数据库或创建目录。 */
 export async function inspectLegacyStorage(options: ResolveEnvironmentOptions = {}): Promise<LegacyStorageInventory> {
-  return (await resolveBoardroomEnvironment(options)).inventory;
+  return (await resolveEnvironment(options, "compatibility")).inventory;
+}
+
+export type SkillInspectionEnvironment = Pick<ResolvedBoardroomEnvironment, "layoutVersion" | "startupState">
+  & { readonly paths: Pick<ResolvedBoardroomEnvironment["paths"], "skills"> };
+
+/** Local skill preview needs path metadata, never the storage descriptor or a database connection. */
+export async function resolveSkillInspectionEnvironment(
+  options: LoadConfigOptions = {},
+): Promise<SkillInspectionEnvironment> {
+  const { layoutVersion, startupState, paths: { skills } } = await resolveEnvironment(options, "compatibility");
+  return { layoutVersion, startupState, paths: { skills } };
 }
 
 async function collectInventory(environment: Omit<ResolvedBoardroomEnvironment, "inventory">,
@@ -325,7 +363,7 @@ async function collectInventory(environment: Omit<ResolvedBoardroomEnvironment, 
       diagnostics.push({ code: "migration_incomplete", message: "已知旧启动目录存在未验证的新格式配置。", recoveryAction: "检查迁移记录与格式代际；显式完成恢复后再启动。" });
       continue;
     }
-    const config = parseConfigValues({ cwd: directory, env: {}, fileValues: values, configFile: file, filePathBase: directory, defaultDataDir: DEFAULT_DATA_DIR });
+    const config = parseConfigValues({ cwd: directory, env: {}, fileValues: values, configFile: file, filePathBase: directory, defaultDataDir: DEFAULT_DATA_DIR, legacySqliteDefault: true });
     const database: DatabaseDescriptor = config.dbDriver === "postgres" ? { kind: "postgres", connectionString: config.pgConnectionString! } : sqliteAt(config.dataDir);
     await add(database, 1, "known-legacy-config", canonicalizePath(file));
   }
