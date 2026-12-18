@@ -1,39 +1,33 @@
 #!/usr/bin/env node
 /** 干净 CI 检出 npm ci 后：真实 npm start/prestart、HTTP/MCP、正常停止及同库重启。无模型。 */
+import { openSdkPgFixture, beginSdkReport, requireSdkPgUrlForReport, sdkFailureMessages, sdkProcessGroupAbsent } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomUUID, createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir, release } from "node:os";
 import path from "node:path";
 import net from "node:net";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { Client as PgClient } from "pg";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { EXPECTED_MCP_TOOL_NAMES } from "../tests/helpers/mcp-contract.ts";
 
 const exec = promisify(execFile), root = path.resolve(import.meta.dirname, "..");
-const engine = process.env.AGENT_STUDIO_DB_DRIVER === "postgres" ? "postgres" : "sqlite";
-const directory = await mkdtemp(path.join(tmpdir(), "boardroom-install-"));
-const configPath = path.join(directory, "config.json"), dataDir = path.join(directory, "data");
-const output = path.join(root, ".agent-output/install-e2e");
-const schema = `install_${randomUUID().replaceAll("-", "")}`;
-let pg, schemaCreated = false, child, client;
+const engine = "postgres";
+const output = path.join(root, ".agent-output/install-e2e/postgres.json");
+const publish = await beginSdkReport(output, { engine });
+const pgUrl = await requireSdkPgUrlForReport(publish);
+let failureStage = "setup";
+let directory, configPath, dataDir, port, origin, env, portProbe;
+let database, child, client, bootAttempts = 0, confirmedStops = 0;
 const report = { status: "FAIL", at: new Date().toISOString(), engine, node: process.version,
   os: { platform: process.platform, arch: process.arch, release: release() },
   scope: "real npm start / production HTTP and MCP SDK / owned temporary data / no model",
   dependencyInstall: "npm ci is a separate clean-checkout CI prerequisite; this script does not claim to install dependencies",
   checks: [], starts: [], errors: [] };
-const probe = net.createServer();
-await new Promise((resolve, reject) => { probe.once("error", reject); probe.listen(0, "127.0.0.1", resolve); });
-const port = probe.address().port;
-await new Promise(resolve => probe.close(resolve));
-const origin = `http://127.0.0.1:${port}`;
-const env = { ...process.env, AGENT_STUDIO_CONFIG: configPath, AGENT_STUDIO_DATA_DIR: dataDir,
-  AGENT_STUDIO_PORT: String(port), AGENT_STUDIO_DB_DRIVER: engine, AGENT_STUDIO_LOG_LEVEL: "info" };
-if (engine === "sqlite") delete env.AGENT_STUDIO_PG_CONNECTION_STRING;
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 async function json(method, route, body, expected = 200) {
@@ -47,7 +41,12 @@ async function json(method, route, body, expected = 200) {
 async function start() {
   assert.equal(child, undefined);
   const startedAt = performance.now();
-  const processHandle = spawn("npm", ["start"], { cwd: root, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+  const token = randomUUID();
+  const receipt = path.join(directory, `pg-identity-${token}.json`);
+  const options = `--import=${pathToFileURL(path.join(root, "scripts/pg-sdk-install-proof.mjs")).href}`;
+  bootAttempts += 1;
+  const processHandle = spawn("npm", ["start"], { cwd: root,
+    env: { ...env, NODE_OPTIONS: options, BOARDROOM_SDK_PG_PROOF: JSON.stringify({ expected: database.expected, token, receipt }) }, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   let text = "", launchError;
   processHandle.stdout.on("data", data => { text = (text + data).slice(-200000); });
   processHandle.stderr.on("data", data => { text = (text + data).slice(-200000); });
@@ -65,57 +64,86 @@ async function start() {
     assert.equal(settings.service.port, port);
     assert.equal(settings.storage.driver, engine);
     assert.match(text, /build:web/);
+    const proof = JSON.parse(await readFile(receipt, "utf8"));
+    assert.equal(proof.token, token, "npm PostgreSQL proof belongs to this boot");
+    assert.ok(Number.isSafeInteger(proof.pid) && proof.pid > 0);
+    assert.equal(proof.pgIdentityVerified, true);
+    const group = (await exec("ps", ["-o", "pgid=", "-p", String(proof.pid)], { timeout: 2000 })).stdout.trim();
+    assert.match(group, /^[0-9]+$/);
+    assert.equal(Number(group), processHandle.pid, "verified application must belong to the owned npm process group");
+    child.provedGroup = Number(group);
     report.starts.push({ elapsedMs: Number((performance.now() - startedAt).toFixed(3)), port,
-      actualEntrypoint: "npm start (including prestart -> build:web)", startedAt: settings.configuration.startedAt });
+      actualEntrypoint: "npm start (including prestart -> build:web)", pgIdentityVerified: true, startedAt: settings.configuration.startedAt });
     return settings;
   }
   throw new Error("npm start did not expose the owned settings endpoint within 30 seconds");
 }
+async function closeWithin(closed, milliseconds) {
+  let timer;
+  try {
+    return await Promise.race([closed, new Promise(resolve => { timer = setTimeout(() => resolve(null), milliseconds); })]);
+  } finally { clearTimeout(timer); }
+}
+
+function signalOwnedSdkGroup(group, signal) {
+  if (!Number.isSafeInteger(group) || group < 2) throw new Error("invalid owned SDK process group");
+  try { process.kill(-group, signal); }
+  catch (error) { if (error?.code !== "ESRCH") throw new Error("could not signal owned SDK process group"); }
+}
+
 async function stop() {
   if (!child) return;
-  const owned = child; child = undefined;
-  // 仅向本脚本刚创建的独立进程组发退出信号，npm/shell/node 同时正常收尾。
-  try { process.kill(-owned.handle.pid, "SIGTERM"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-  let result;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    result = await Promise.race([owned.closed, delay(100).then(() => null)]);
-    if (result) break;
-  }
-  if (!result) {
-    try { process.kill(-owned.handle.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
-    await owned.closed; throw new Error("graceful shutdown exceeded 10 seconds; owned process group was terminated");
-  }
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try { await fetch(origin + "/api/health", { signal: AbortSignal.timeout(100) }); }
-    catch {
-      assert.match(owned.logs(), /收到退出信号/);
-      report.checks.push("owned npm process received shutdown and its listening endpoint closed"); return;
+  const owned = child;
+  // Retain ownership through the entire shutdown attempt. The finalizer must not
+  // signal a reused or unverified group if an earlier shutdown attempt failed.
+  return owned.stopping ??= (async () => {
+    const group = owned.handle.pid;
+    signalOwnedSdkGroup(group, "SIGTERM");
+    const result = await closeWithin(owned.closed, 10000);
+    if (!result) {
+      signalOwnedSdkGroup(group, "SIGKILL");
+      await closeWithin(owned.closed, 3000);
+      throw new Error("graceful shutdown exceeded 10 seconds; fixture cleanup remains deferred");
     }
-    await delay(50);
-  }
-  throw new Error("owned endpoint still listens after normal shutdown");
+    // npm close alone does not prove that the bound application group is gone.
+    assert.equal(owned.provedGroup, group, "shutdown could not bind the application process group");
+    const deadline = performance.now() + 5000;
+    while (!sdkProcessGroupAbsent(group)) {
+      if (performance.now() >= deadline) throw new Error("owned application process group still exists");
+      await delay(50);
+    }
+    assert.match(owned.logs(), /收到退出信号/);
+    confirmedStops += 1;
+    child = undefined;
+    report.checks.push("owned npm process closed and its verified application process group exited");
+  })();
 }
 
 try {
+  directory = await mkdtemp(path.join(tmpdir(), "boardroom-install-"));
+  configPath = path.join(directory, "config.json"); dataDir = path.join(directory, "data");
+  portProbe = net.createServer();
+  await new Promise((resolve, reject) => { portProbe.once("error", reject); portProbe.listen(0, "127.0.0.1", resolve); });
+  port = portProbe.address().port;
+  await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve()));
+  portProbe = undefined;
+  origin = `http://127.0.0.1:${port}`;
+  env = { ...process.env, AGENT_STUDIO_CONFIG: configPath, AGENT_STUDIO_DATA_DIR: dataDir,
+    AGENT_STUDIO_PORT: String(port), AGENT_STUDIO_DB_DRIVER: engine, AGENT_STUDIO_LOG_LEVEL: "info" };
+  delete env.AGENT_STUDIO_PG_CONNECTION_STRING;
+  delete env.AGENT_STUDIO_PG_TEST_URL;
   report.commit = (await exec("git", ["rev-parse", "HEAD"], { cwd: root })).stdout.trim();
   report.tree = (await exec("git", ["rev-parse", "HEAD^{tree}"], { cwd: root })).stdout.trim();
   report.worktree = (await exec("git", ["status", "--porcelain"], { cwd: root })).stdout.trim();
   report.scriptSha256 = digest(await readFile(new URL(import.meta.url)));
   report.npm = (await exec("npm", ["--version"], { cwd: root })).stdout.trim();
-  if (engine === "postgres") {
-    assert.ok(env.AGENT_STUDIO_PG_CONNECTION_STRING, "postgres requires a dedicated CI/test connection");
-    const address = new URL(env.AGENT_STUDIO_PG_CONNECTION_STRING);
-    pg = new PgClient({ connectionString: address.href }); await pg.connect();
-    await pg.query(`CREATE SCHEMA "${schema}"`); schemaCreated = true;
-    address.searchParams.set("options", `${address.searchParams.get("options") ?? ""} -c search_path=${schema}`.trim());
-    env.AGENT_STUDIO_PG_CONNECTION_STRING = address.href;
-    const check = new PgClient({ connectionString: address.href }); await check.connect();
-    try { assert.equal((await check.query("SELECT current_schema() AS schema")).rows[0].schema, schema); }
-    finally { await check.end(); }
-  }
+  database = await openSdkPgFixture(pgUrl);
+  env.AGENT_STUDIO_PG_CONNECTION_STRING = database.config.pgConnectionString;
   await writeFile(configPath, JSON.stringify({ port, dataDir, heartbeat: { intervalMs: 1000, timeoutMs: 30000 } }), { mode: 0o600 });
   const configDigest = digest(await readFile(configPath));
+  failureStage = "npm startup";
   await start(); await json("GET", "/api/health");
+  failureStage = "SDK protocol";
   const project = (await json("POST", "/api/projects", { name: "安装与重启验收" }, 201)).project;
   const member = (await json("POST", `/api/projects/${project.id}/members`, { kind: "human", displayName: "用户" }, 201)).member;
   const group = (await json("POST", `/api/projects/${project.id}/groups`, { name: "真实协议", participantMemberIds: [member.id] }, 201)).group;
@@ -140,7 +168,9 @@ try {
   const delivered = await waiting; assert.ok(delivered.messages.some(entry => entry.id === message.id));
   await call("acknowledge_message", { messageId: message.id });
   report.checks.push(`${report.toolNames.length} actual MCP tools match the independent contract, join, live HTTP message -> SDK wait -> durable ACK`);
+  failureStage = "shutdown";
   await client.close(); client = undefined; await stop();
+  failureStage = "same-data restart";
   await start();
   const history = (await json("GET", `/api/groups/${group.id}/messages`)).messages;
   const retained = history.find(entry => entry.id === message.id);
@@ -148,14 +178,27 @@ try {
   assert.equal((await json("GET", `/api/projects/${project.id}/members`)).members.length, 2);
   assert.equal(digest(await readFile(configPath)), configDigest);
   report.checks.push("normal restart keeps the same project, members, message identity/order/author and configuration bytes");
+  failureStage = "shutdown";
   await stop(); report.status = "PASS";
 } catch (error) {
-  report.errors.push(String(error?.stack ?? error).replace(/postgres(?:ql)?:\/\/[^\s]+/g, "[redacted-postgres-url]"));
+  report.errors.push(...sdkFailureMessages(error, "npm start, application identity, or SDK protocol verification failed", failureStage));
 } finally {
-  try { await client?.close(); await stop(); } catch (error) { report.status = "FAIL"; report.errors.push(String(error.message)); }
-  if (schemaCreated) { try { await pg.query(`DROP SCHEMA "${schema}" CASCADE`); } catch (error) { report.status = "FAIL"; report.errors.push("owned PostgreSQL schema cleanup failed"); } }
-  await pg?.end(); await rm(directory, { recursive: true, force: true });
-  await mkdir(output, { recursive: true }); await writeFile(path.join(output, `${engine}.json`), JSON.stringify(report, null, 2));
+  if (portProbe?.listening) {
+    try { await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve())); }
+    catch { report.errors.push("owned setup probe cleanup failed"); }
+  }
+  try { await client?.close(); } catch { report.errors.push("SDK client cleanup failed"); }
+  try { await stop(); } catch { report.errors.push("application shutdown failed"); }
+  const stopped = bootAttempts === confirmedStops;
+  if (!stopped) report.errors.push("application shutdown unconfirmed; fixture cleanup deferred");
+  try { await database?.close({ dropSchema: stopped }); }
+  catch { report.errors.push("owned PostgreSQL fixture cleanup failed"); }
+  if (stopped && directory !== undefined) {
+    try { await rm(directory, { recursive: true, force: true }); }
+    catch { report.errors.push("owned temporary directory cleanup failed"); }
+  }
+  if (report.errors.length) report.status = "FAIL";
+  await publish(report);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 if (report.status !== "PASS") process.exitCode = 1;
