@@ -24,6 +24,7 @@
  *   7. 服务端重启 → 人消息保留；B 重连后补投积压（AC-CORE-08）
  *   8. 防自触发：A 发消息不唤醒自己且不会无限循环；连续 agent 消息超过上限后停止自动唤醒（AC-CORE-09）
  */
+import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -126,6 +127,8 @@ function nowMs() {
 // ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
+const pgUrl = requireSdkPgUrl();
+let database;
 const dir = await mkdtemp(path.join(tmpdir(), "agent-studio-e2e-"));
 console.log(`\n=== 阶段 1 端到端验收（T8 #21）===\n数据目录：${dir}\n`);
 
@@ -135,21 +138,19 @@ const config = {
   heartbeat: { intervalMs: 500, timeoutMs: 5000 },
   antiLoop: { maxConsecutiveAutoReplies: 6, maxWakesPerMinutePerMember: 20 },
   configFile: null,
-  // #61：允许经环境变量切到 PostgreSQL 复跑 e2e（缺省仍为 SQLite）。
-  // dbDriver=postgres 时必须同时提供 AGENT_STUDIO_PG_CONNECTION_STRING。
-  dbDriver: process.env["AGENT_STUDIO_DB_DRIVER"] === "postgres" ? "postgres" : "sqlite",
-  ...(process.env["AGENT_STUDIO_PG_CONNECTION_STRING"]
-    ? { pgConnectionString: process.env["AGENT_STUDIO_PG_CONNECTION_STRING"] }
-    : {}),
+
 };
 
-let server = await startServer({ config, logger: silentLogger });
+let server;
 let agents = {};
 let projectId, groupId, humanMemberId, memberA, memberB;
 
 try {
+  database = await openSdkPgFixture(pgUrl);
+  Object.assign(config, database.config);
+  server = await startServer({ config, logger: silentLogger });
   // =========================================================================
-  // AC-CORE-01：服务端 localhost 启动、SQLite 初始化、WebUI 可访问
+  // AC-CORE-01：服务端 localhost 启动、PostgreSQL 初始化、WebUI 可访问
   // =========================================================================
   const health = await http(server.url, "GET", "/api/health");
   check("AC-CORE-01", "健康检查 200 且 status=ok", health.status === 200 && health.json?.status === "ok",
@@ -158,18 +159,8 @@ try {
   const webHtml = await web.text();
   check("AC-CORE-01", "WebUI 首页可访问（返回 HTML）", web.status === 200 && /<html|<!doctype/i.test(webHtml),
     `GET / → ${web.status}, ${webHtml.length} bytes`);
-  // #61：SQLite 下「数据库文件已初始化」= 本地 db 文件存在；PostgreSQL 下无本地文件，
-  // 健康报告 status=ok 已证明连接可达且迁移完成，等价视为已初始化。
-  const dbInitialized =
-    config.dbDriver === "postgres"
-      ? health.json?.status === "ok"
-      : (await import("node:fs")).existsSync(path.join(dir, "agent-studio.db"));
-  check(
-    "AC-CORE-01",
-    "数据库已初始化",
-    dbInitialized,
-    config.dbDriver === "postgres" ? "PostgreSQL 连接健康（status=ok）" : "data/agent-studio.db 存在",
-  );
+  check("AC-CORE-01", "数据库已初始化",
+    server.database.kind === "postgres" && health.json?.status === "ok", "PostgreSQL 连接健康");
   check("AC-CORE-01", "MCP Streamable HTTP 端点存在", typeof server.mcpUrl === "string" && server.mcpUrl.endsWith("/mcp"),
     server.mcpUrl);
 
@@ -489,9 +480,11 @@ try {
       await agents[key].transport.terminateSession().catch(() => {});
     } catch {}
   }
-  try {
-    await server.close();
-  } catch {}
+  let stopped = false;
+  try { await server?.close(); stopped = true; }
+  catch { failed += 1; console.error("应用关闭失败；暂不清理 PostgreSQL schema"); }
+  try { await database?.close({ dropSchema: stopped }); }
+  catch { failed += 1; console.error("PostgreSQL 夹具清理失败"); }
   await rm(dir, { recursive: true, force: true });
 }
 

@@ -1,4 +1,5 @@
 /** 真 HTTP + MCP SDK + Git + 数据库任务链。报告正文为协议夹具，不是 AC-REVIEW-04 模型证据。 */
+import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,14 +13,15 @@ import { startServer } from "../src/server/server.ts";
 import { createLogger } from "../src/server/logger.ts";
 
 const exec = promisify(execFile);
+const pgUrl = requireSdkPgUrl();
+let database;
 const dir = await mkdtemp(path.join(tmpdir(), "boardroom-task-e2e-"));
 const repository = path.join(dir, "candidate");
 await mkdir(repository);
 const git = async (...args) => (await exec("git", args, { cwd: repository, timeout: 10000 })).stdout.trim();
 const config = { port: 0, dataDir: path.join(dir, "data"), configFile: null,
   heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
-  dbDriver: process.env.AGENT_STUDIO_DB_DRIVER === "postgres" ? "postgres" : "sqlite",
-  ...(process.env.AGENT_STUDIO_PG_CONNECTION_STRING ? { pgConnectionString: process.env.AGENT_STUDIO_PG_CONNECTION_STRING } : {}),
+
 };
 const clients = [];
 const checks = [];
@@ -59,6 +61,8 @@ try {
   await writeFile(path.join(repository, "README.md"), "# Fixture\nTask candidate with a documented outcome.\n");
   await git("add", "README.md"); await git("commit", "--quiet", "-m", "candidate");
   const candidateCommit = await git("rev-parse", "HEAD");
+  database = await openSdkPgFixture(pgUrl);
+  Object.assign(config, database.config);
   server = await startServer({ config, logger: createLogger({ write: () => {} }) });
   projectId = (await http("POST", "/api/projects", { name: `任务协议验收 ${Date.now()}` }, 201)).project.id;
   const groupId = (await http("POST", `/api/projects/${projectId}/groups`, { name: "任务协作" }, 201)).group.id;
@@ -302,9 +306,14 @@ try {
   await writeFile(`.agent-output/tasks-e2e/${config.dbDriver}.json`, JSON.stringify(output, null, 2));
   console.log(JSON.stringify(output, null, 2));
 } finally {
+  const cleanup = [];
   for (const { client, transport } of clients.reverse()) {
-    await transport.terminateSession().catch(() => {}); await client.close();
+    await transport.terminateSession().catch(() => {});
+    await client.close().catch(error => cleanup.push(error));
   }
-  if (server) await server.close();
+  let stopped = false;
+  try { await server?.close(); stopped = true; } catch (error) { cleanup.push(error); }
+  try { await database?.close({ dropSchema: stopped }); } catch (error) { cleanup.push(error); }
   await rm(dir, { recursive: true, force: true });
+  if (cleanup.length) throw new Error("SDK 夹具关闭或清理失败");
 }

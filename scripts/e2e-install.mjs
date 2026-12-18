@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** 干净 CI 检出 npm ci 后：真实 npm start/prestart、HTTP/MCP、正常停止及同库重启。无模型。 */
+import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -9,18 +10,17 @@ import { tmpdir, release } from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { Client as PgClient } from "pg";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { EXPECTED_MCP_TOOL_NAMES } from "../tests/helpers/mcp-contract.ts";
 
 const exec = promisify(execFile), root = path.resolve(import.meta.dirname, "..");
-const engine = process.env.AGENT_STUDIO_DB_DRIVER === "postgres" ? "postgres" : "sqlite";
+const pgUrl = requireSdkPgUrl();
+const engine = "postgres";
 const directory = await mkdtemp(path.join(tmpdir(), "boardroom-install-"));
 const configPath = path.join(directory, "config.json"), dataDir = path.join(directory, "data");
 const output = path.join(root, ".agent-output/install-e2e");
-const schema = `install_${randomUUID().replaceAll("-", "")}`;
-let pg, schemaCreated = false, child, client;
+let database, child, client;
 const report = { status: "FAIL", at: new Date().toISOString(), engine, node: process.version,
   os: { platform: process.platform, arch: process.arch, release: release() },
   scope: "real npm start / production HTTP and MCP SDK / owned temporary data / no model",
@@ -33,7 +33,8 @@ await new Promise(resolve => probe.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
 const env = { ...process.env, AGENT_STUDIO_CONFIG: configPath, AGENT_STUDIO_DATA_DIR: dataDir,
   AGENT_STUDIO_PORT: String(port), AGENT_STUDIO_DB_DRIVER: engine, AGENT_STUDIO_LOG_LEVEL: "info" };
-if (engine === "sqlite") delete env.AGENT_STUDIO_PG_CONNECTION_STRING;
+delete env.AGENT_STUDIO_PG_CONNECTION_STRING;
+delete env.AGENT_STUDIO_PG_TEST_URL;
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 async function json(method, route, body, expected = 200) {
@@ -102,17 +103,8 @@ try {
   report.worktree = (await exec("git", ["status", "--porcelain"], { cwd: root })).stdout.trim();
   report.scriptSha256 = digest(await readFile(new URL(import.meta.url)));
   report.npm = (await exec("npm", ["--version"], { cwd: root })).stdout.trim();
-  if (engine === "postgres") {
-    assert.ok(env.AGENT_STUDIO_PG_CONNECTION_STRING, "postgres requires a dedicated CI/test connection");
-    const address = new URL(env.AGENT_STUDIO_PG_CONNECTION_STRING);
-    pg = new PgClient({ connectionString: address.href }); await pg.connect();
-    await pg.query(`CREATE SCHEMA "${schema}"`); schemaCreated = true;
-    address.searchParams.set("options", `${address.searchParams.get("options") ?? ""} -c search_path=${schema}`.trim());
-    env.AGENT_STUDIO_PG_CONNECTION_STRING = address.href;
-    const check = new PgClient({ connectionString: address.href }); await check.connect();
-    try { assert.equal((await check.query("SELECT current_schema() AS schema")).rows[0].schema, schema); }
-    finally { await check.end(); }
-  }
+  database = await openSdkPgFixture(pgUrl);
+  env.AGENT_STUDIO_PG_CONNECTION_STRING = database.config.pgConnectionString;
   await writeFile(configPath, JSON.stringify({ port, dataDir, heartbeat: { intervalMs: 1000, timeoutMs: 30000 } }), { mode: 0o600 });
   const configDigest = digest(await readFile(configPath));
   await start(); await json("GET", "/api/health");
@@ -152,9 +144,12 @@ try {
 } catch (error) {
   report.errors.push(String(error?.stack ?? error).replace(/postgres(?:ql)?:\/\/[^\s]+/g, "[redacted-postgres-url]"));
 } finally {
-  try { await client?.close(); await stop(); } catch (error) { report.status = "FAIL"; report.errors.push(String(error.message)); }
-  if (schemaCreated) { try { await pg.query(`DROP SCHEMA "${schema}" CASCADE`); } catch (error) { report.status = "FAIL"; report.errors.push("owned PostgreSQL schema cleanup failed"); } }
-  await pg?.end(); await rm(directory, { recursive: true, force: true });
+  let stopped = false;
+  try { await client?.close(); } catch { report.status = "FAIL"; report.errors.push("SDK client cleanup failed"); }
+  try { await stop(); stopped = true; } catch { report.status = "FAIL"; report.errors.push("application shutdown failed; PostgreSQL schema cleanup deferred"); }
+  try { await database?.close({ dropSchema: stopped }); }
+  catch { report.status = "FAIL"; report.errors.push("owned PostgreSQL fixture cleanup failed"); }
+  await rm(directory, { recursive: true, force: true });
   await mkdir(output, { recursive: true }); await writeFile(path.join(output, `${engine}.json`), JSON.stringify(report, null, 2));
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }

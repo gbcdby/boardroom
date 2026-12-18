@@ -1,4 +1,5 @@
 /** 真实 HTTP + MCP SDK + 数据库记忆链；固定摘要仅是协议夹具，不是模型验收。 */
+import { openSdkPgFixture, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,11 +15,12 @@ import { createLogger } from "../src/server/logger.ts";
 import { DEFAULT_MEMORY_CONFIG } from "../src/server/config.ts";
 
 const exec = promisify(execFile), hash = value => createHash("sha256").update(value).digest("hex");
+const pgUrl = requireSdkPgUrl();
+let database;
 const dir = await mkdtemp(path.join(tmpdir(), "boardroom-memory-e2e-"));
 const config = { port: 0, dataDir: dir, configFile: null, heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
   memory: { ...DEFAULT_MEMORY_CONFIG, messageThreshold: 2 },
-  dbDriver: process.env.AGENT_STUDIO_DB_DRIVER === "postgres" ? "postgres" : "sqlite",
-  ...(process.env.AGENT_STUDIO_PG_CONNECTION_STRING ? { pgConnectionString: process.env.AGENT_STUDIO_PG_CONNECTION_STRING } : {}),
+
 };
 const clients = [], checks = [];
 let server, projectId;
@@ -48,6 +50,8 @@ function evidence(markdown, label) {
     evidenceRef: "scripts/e2e-memory.mjs (synthetic output; no model execution)" };
 }
 try {
+  database = await openSdkPgFixture(pgUrl);
+  Object.assign(config, database.config);
   server = await startServer({ config, logger: createLogger({ write() {} }) });
   projectId = (await http("POST", "/api/projects", { name: `记忆协议 ${Date.now()}` }, 201)).project.id;
   const groupId = (await http("POST", `/api/projects/${projectId}/groups`, { name: "实际协作" }, 201)).group.id;
@@ -130,7 +134,14 @@ try {
   await writeFile(`.agent-output/memory-e2e/${config.dbDriver}.json`, JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));
 } finally {
-  for (const { client, transport } of clients.reverse()) { await transport.terminateSession().catch(() => {}); await client.close(); }
-  if (server) await server.close();
+  const cleanup = [];
+  for (const { client, transport } of clients.reverse()) {
+    await transport.terminateSession().catch(() => {});
+    await client.close().catch(error => cleanup.push(error));
+  }
+  let stopped = false;
+  try { await server?.close(); stopped = true; } catch (error) { cleanup.push(error); }
+  try { await database?.close({ dropSchema: stopped }); } catch (error) { cleanup.push(error); }
   await rm(dir, { recursive: true, force: true });
+  if (cleanup.length) throw new Error("SDK 夹具关闭或清理失败");
 }
