@@ -310,14 +310,34 @@ test("无驱动配置或 PG 连接串时 HTTP/stdio 拒绝启动且不创建目�
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-const pgUrl = process.env["AGENT_STUDIO_PG_TEST_URL"] ?? process.env["AGENT_STUDIO_PG_CONNECTION_STRING"];
+test("PG 端到端检查不会使用应用连接串作为测试连接串", { timeout: 25_000 }, () => {
+  for (const required of ["0", "1"]) {
+    const env = cleanEnv({ AGENT_STUDIO_PG_CONNECTION_STRING: "postgres://canary@127.0.0.1:1/not_a_test_db",
+      BOARDROOM_REQUIRE_PG_TESTS: required });
+    delete env["NODE_TEST_CONTEXT"];
+    const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap",
+      "--test-name-pattern=PostgreSQL: HTTP/stdio", import.meta.filename], {
+      env, encoding: "utf8", timeout: 10_000,
+    });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, required === "1" ? 1 : 0, output);
+    if (required === "1") assert.match(output, /必须配置专用 AGENT_STUDIO_PG_TEST_URL/);
+    else assert.match(output, /# SKIP .*AGENT_STUDIO_PG_TEST_URL/);
+    assert.doesNotMatch(output, /ECONNREFUSED|not_a_test_db/);
+  }
+});
+
+const pgUrl = process.env["AGENT_STUDIO_PG_TEST_URL"]?.trim();
+const requirePg = process.env["BOARDROOM_REQUIRE_PG_TESTS"] === "1";
 test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用默认 PG 源与记忆，绝不创建 SQLite", {
-  skip: pgUrl ? false : "未配置真实 PostgreSQL；保留真实连接的 CI 门控，不以配置清单或 SQLite 代替 PASS", timeout: 30_000,
+  skip: pgUrl || requirePg ? false : "未配置专用 AGENT_STUDIO_PG_TEST_URL，不借用应用数据库", timeout: 30_000,
 }, async t => {
+  assert.ok(pgUrl, "必须配置专用 AGENT_STUDIO_PG_TEST_URL");
   const dir = await mkdtemp(path.join(tmpdir(), "boardroom-pg-entry-"));
   const schema = `env_${randomUUID().replaceAll("-", "")}`;
-  const admin = new PgClient({ connectionString: pgUrl! }); await admin.connect();
-  const url = new URL(pgUrl!); url.searchParams.set("options", `-c search_path=${schema}`);
+  const admin = new PgClient({ connectionString: pgUrl }); await admin.connect();
+  const url = new URL(pgUrl); url.searchParams.set("options", `-c search_path=${schema}`);
   const db = createDbDriver({ dbDriver: "postgres", pgConnectionString: url.href });
   let stopHttp: (() => Promise<void>) | undefined;
   await withCleanup(async () => {
