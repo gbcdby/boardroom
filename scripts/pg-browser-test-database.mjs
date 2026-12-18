@@ -24,7 +24,7 @@ export async function openBrowserTestDatabase(env = process.env) {
     await admin.query(`CREATE SCHEMA "${schema}"`);
     created = true;
     url.searchParams.set("options", `-c search_path=${schema}`);
-    return { config: { dbDriver: "postgres", pgConnectionString: url.href }, close };
+    return { schema, config: { dbDriver: "postgres", pgConnectionString: url.href }, close };
   } catch {
     await close().catch(() => {});
     throw new Error("browser fixture could not prepare its dedicated PostgreSQL schema");
