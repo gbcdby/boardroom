@@ -371,6 +371,18 @@ def verify_child_bootstrap(request, stage):
     if not errors:
         # Exercise loaders and npm's env-node shebang under the real child identity.
         native = "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"
+        if request['entry'] == 'pg-native':
+            # Keep the staged addon ABI check without constructing a SQLite database.
+            # The locked driver's resolver handles both shipped prebuilds and local builds.
+            native = (
+                "const assert=require('node:assert/strict');const path=require('node:path');"
+                "assert.equal(typeof require('pg').Client,'function');"
+                "assert.equal(typeof require('better-sqlite3'),'function');"
+                "const root=path.dirname(require.resolve('better-sqlite3/package.json'));"
+                "const binding=require(path.join(root,'lib','binding.js'));"
+                "const addon=binding.getBinding();"
+                "assert.equal(typeof addon.Database,'function');console.log('native dependency loaded')"
+            )
         probes = [('node-version', [str(node), '--version']), ('native-dependency', [str(node), '-e', native])]
         if request['entry'] == 'full-suite':
             probes += [(name, [report['paths'][name]['path'], '--version']) for name in ('npm', 'pg_dump', 'pg_restore', 'psql')]

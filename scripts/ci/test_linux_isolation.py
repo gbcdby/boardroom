@@ -833,6 +833,63 @@ class PgNativeEntryContracts(unittest.TestCase):
         self.assertLess(install, controls, 'Actual bootstrap/YAML controls require the original prepared Node dependencies')
 
 
+    def bootstrap_probe_report(self, entry, returncode=0):
+        node = Path('/usr/bin/node')
+        tools = {name: {'available': True, 'path': '/private/bin/' + name}
+                 for name in (*ci.PG_PROGRAMS, 'npm')}
+        request = {'entry': entry, 'head': 'head', 'tree': 'tree', 'node': str(node),
+                   'node_sha256': 'node-digest', 'pg_tools': {}}
+        env = {'PATH': '/private/bin'}
+
+        def fake_run(argv, **kwargs):
+            # Never run Node or either database in these contracts.
+            return SimpleNamespace(returncode=returncode if argv[1] == '-e' else 0,
+                                   stdout='program (PostgreSQL) 16.15', stderr='')
+
+        with mock.patch.multiple(ci, bootstrap_targets=mock.DEFAULT, path_diagnostics=mock.DEFAULT,
+                                 child_environment=mock.DEFAULT, digest=mock.DEFAULT,
+                                 verify_pg_tools=mock.DEFAULT) as patches, \
+             mock.patch.object(ci.shutil, 'which', return_value=str(node)), \
+             mock.patch.object(ci.Path, 'resolve', return_value=node), \
+             mock.patch.object(ci.subprocess, 'run', side_effect=fake_run) as run:
+            patches['path_diagnostics'].return_value = {'paths': tools}
+            patches['child_environment'].return_value = env
+            patches['digest'].return_value = 'node-digest'
+            patches['verify_pg_tools'].return_value = {'verified': True}
+            report = ci.verify_child_bootstrap(request, Path('/private'))
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs['env'], env)
+                self.assertEqual(call.kwargs['cwd'], Path('/private') / ci.WORKSPACE)
+                self.assertEqual(call.kwargs['timeout'], 5)
+            return report, [call.args[0] for call in run.call_args_list]
+
+    def test_pg_native_loads_driver_and_addon_without_constructing_database(self):
+        report, argv = self.bootstrap_probe_report('pg-native')
+        self.assertEqual(report['status'], 'PASS')
+        self.assertEqual(argv[0], ['/usr/bin/node', '--version'])
+        self.assertEqual(argv[1][:2], ['/usr/bin/node', '-e'])
+        payload = argv[1][2]
+        for marker in ("require('pg').Client", "require('better-sqlite3')",
+                       "require.resolve('better-sqlite3/package.json')",
+                       "'lib','binding.js'", "binding.getBinding()", "typeof addon.Database"):
+            self.assertIn(marker, payload)
+        self.assertNotIn('new ', payload)
+        self.assertNotIn(':memory:', payload)
+        self.assertEqual(argv[2:], [['/private/bin/' + name, '--version'] for name in ci.PG_PROGRAMS])
+
+    def test_pg_native_probe_failure_blocks_bootstrap(self):
+        report, _ = self.bootstrap_probe_report('pg-native', returncode=1)
+        self.assertEqual(report['status'], 'BLOCKED')
+        self.assertEqual(report['errors'], ['probe_failed:native-dependency'])
+
+    def test_existing_entries_keep_original_open_close_probe_argv(self):
+        for entry in ('sqlite', 'full-suite'):
+            with self.subTest(entry=entry):
+                _, argv = self.bootstrap_probe_report(entry)
+                self.assertEqual(argv[1], ['/usr/bin/node', '-e',
+                    "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"])
+
+
 class LauncherContracts(unittest.TestCase):
     def request(self, entry='sqlite'):
         return {'entry': entry, 'node_dir': '/opt/node/bin', 'head': 'a' * 40,
