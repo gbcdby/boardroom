@@ -24,7 +24,8 @@
  *   7. 服务端重启 → 人消息保留；B 重连后补投积压（AC-CORE-08）
  *   8. 防自触发：A 发消息不唤醒自己且不会无限循环；连续 agent 消息超过上限后停止自动唤醒（AC-CORE-09）
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, sdkFailureMessages, requireSdkPgUrl } from "./pg-sdk-fixture.mjs";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -126,30 +127,33 @@ function nowMs() {
 // ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
-const dir = await mkdtemp(path.join(tmpdir(), "agent-studio-e2e-"));
-console.log(`\n=== 阶段 1 端到端验收（T8 #21）===\n数据目录：${dir}\n`);
+const pgUrl = requireSdkPgUrl();
+let database, startupAttempted = false;
+let dir;
 
 const config = {
   port: 0,
-  dataDir: dir,
   heartbeat: { intervalMs: 500, timeoutMs: 5000 },
   antiLoop: { maxConsecutiveAutoReplies: 6, maxWakesPerMinutePerMember: 20 },
   configFile: null,
-  // #61：允许经环境变量切到 PostgreSQL 复跑 e2e（缺省仍为 SQLite）。
-  // dbDriver=postgres 时必须同时提供 AGENT_STUDIO_PG_CONNECTION_STRING。
-  dbDriver: process.env["AGENT_STUDIO_DB_DRIVER"] === "postgres" ? "postgres" : "sqlite",
-  ...(process.env["AGENT_STUDIO_PG_CONNECTION_STRING"]
-    ? { pgConnectionString: process.env["AGENT_STUDIO_PG_CONNECTION_STRING"] }
-    : {}),
+
 };
 
-let server = await startServer({ config, logger: silentLogger });
+let server;
 let agents = {};
 let projectId, groupId, humanMemberId, memberA, memberB;
 
 try {
+  dir = await mkdtemp(path.join(tmpdir(), "agent-studio-e2e-"));
+  config.dataDir = dir;
+  console.log(`\n=== 阶段 1 端到端验收（T8 #21）===\n数据目录：${dir}\n`);
+  database = await openSdkPgFixture(pgUrl);
+  Object.assign(config, database.config);
+  startupAttempted = true;
+  server = await startServer({ config, logger: silentLogger });
+  await assertSdkServerIdentity(server, database.expected);
   // =========================================================================
-  // AC-CORE-01：服务端 localhost 启动、SQLite 初始化、WebUI 可访问
+  // AC-CORE-01：服务端 localhost 启动、PostgreSQL 初始化、WebUI 可访问
   // =========================================================================
   const health = await http(server.url, "GET", "/api/health");
   check("AC-CORE-01", "健康检查 200 且 status=ok", health.status === 200 && health.json?.status === "ok",
@@ -158,18 +162,8 @@ try {
   const webHtml = await web.text();
   check("AC-CORE-01", "WebUI 首页可访问（返回 HTML）", web.status === 200 && /<html|<!doctype/i.test(webHtml),
     `GET / → ${web.status}, ${webHtml.length} bytes`);
-  // #61：SQLite 下「数据库文件已初始化」= 本地 db 文件存在；PostgreSQL 下无本地文件，
-  // 健康报告 status=ok 已证明连接可达且迁移完成，等价视为已初始化。
-  const dbInitialized =
-    config.dbDriver === "postgres"
-      ? health.json?.status === "ok"
-      : (await import("node:fs")).existsSync(path.join(dir, "agent-studio.db"));
-  check(
-    "AC-CORE-01",
-    "数据库已初始化",
-    dbInitialized,
-    config.dbDriver === "postgres" ? "PostgreSQL 连接健康（status=ok）" : "data/agent-studio.db 存在",
-  );
+  check("AC-CORE-01", "数据库已初始化",
+    server.database.kind === "postgres" && health.json?.status === "ok", "PostgreSQL 连接健康");
   check("AC-CORE-01", "MCP Streamable HTTP 端点存在", typeof server.mcpUrl === "string" && server.mcpUrl.endsWith("/mcp"),
     server.mcpUrl);
 
@@ -477,7 +471,7 @@ try {
     true, "两名 Agent 均为 MCP SDK 协议夹具；真实 Claude/Codex 宿主与模型未在本脚本执行");
 } catch (error) {
   if (!error?.assertion) {
-    console.error("\n未捕获异常：", error);
+    for (const message of sdkFailureMessages(error, "SDK protocol or application verification failed")) console.error(message);
     failed += 1;
   }
 } finally {
@@ -489,10 +483,9 @@ try {
       await agents[key].transport.terminateSession().catch(() => {});
     } catch {}
   }
-  try {
-    await server.close();
-  } catch {}
-  await rm(dir, { recursive: true, force: true });
+  const cleanup = [];
+  await cleanupSdkApplication({ startupAttempted, server, database, directory: dir }, cleanup);
+  for (const failure of cleanup) { failed += 1; console.error(failure); }
 }
 
 // ---------------------------------------------------------------------------

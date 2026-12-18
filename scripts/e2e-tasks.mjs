@@ -1,6 +1,7 @@
 /** 真 HTTP + MCP SDK + Git + 数据库任务链。报告正文为协议夹具，不是 AC-REVIEW-04 模型证据。 */
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, sdkFailureMessages, beginSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -12,14 +13,16 @@ import { startServer } from "../src/server/server.ts";
 import { createLogger } from "../src/server/logger.ts";
 
 const exec = promisify(execFile);
-const dir = await mkdtemp(path.join(tmpdir(), "boardroom-task-e2e-"));
-const repository = path.join(dir, "candidate");
-await mkdir(repository);
+const target = `.agent-output/tasks-e2e/postgres.json`;
+const publish = await beginSdkReport(target, { driver: "postgres" });
+const pgUrl = await requireSdkPgUrlForReport(publish);
+let failureStage = "setup";
+let database, startupAttempted = false;
+let dir, repository;
 const git = async (...args) => (await exec("git", args, { cwd: repository, timeout: 10000 })).stdout.trim();
-const config = { port: 0, dataDir: path.join(dir, "data"), configFile: null,
+const config = { port: 0, configFile: null,
   heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
-  dbDriver: process.env.AGENT_STUDIO_DB_DRIVER === "postgres" ? "postgres" : "sqlite",
-  ...(process.env.AGENT_STUDIO_PG_CONNECTION_STRING ? { pgConnectionString: process.env.AGENT_STUDIO_PG_CONNECTION_STRING } : {}),
+
 };
 const clients = [];
 const checks = [];
@@ -49,7 +52,12 @@ async function connect(name, groupId, role) {
   assert.equal(joined.ok, true, JSON.stringify(joined));
   return { call, joined };
 }
+let outcome = {};
+const failures = [];
 try {
+  dir = await mkdtemp(path.join(tmpdir(), "boardroom-task-e2e-"));
+  repository = path.join(dir, "candidate"); await mkdir(repository);
+  config.dataDir = path.join(dir, "data");
   await git("init", "--quiet");
   await git("config", "user.name", "Boardroom protocol fixture");
   await git("config", "user.email", "protocol-fixture@example.invalid");
@@ -59,7 +67,13 @@ try {
   await writeFile(path.join(repository, "README.md"), "# Fixture\nTask candidate with a documented outcome.\n");
   await git("add", "README.md"); await git("commit", "--quiet", "-m", "candidate");
   const candidateCommit = await git("rev-parse", "HEAD");
+  database = await openSdkPgFixture(pgUrl);
+  Object.assign(config, database.config);
+  failureStage = "application identity";
+  startupAttempted = true;
   server = await startServer({ config, logger: createLogger({ write: () => {} }) });
+  await assertSdkServerIdentity(server, database.expected);
+  failureStage = "SDK protocol";
   projectId = (await http("POST", "/api/projects", { name: `任务协议验收 ${Date.now()}` }, 201)).project.id;
   const groupId = (await http("POST", `/api/projects/${projectId}/groups`, { name: "任务协作" }, 201)).group.id;
   const worker = await connect(`执行者-${projectId}`, groupId);
@@ -297,14 +311,17 @@ try {
   });
   const applicationCommit = (await exec("git", ["rev-parse", "HEAD"], { cwd: process.cwd() })).stdout.trim();
   const applicationTree = (await exec("git", ["rev-parse", "HEAD^{tree}"], { cwd: process.cwd() })).stdout.trim();
-  const output = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelReview: "NOT_RUN", baseCommit, candidateCommit };
-  await mkdir(".agent-output/tasks-e2e", { recursive: true });
-  await writeFile(`.agent-output/tasks-e2e/${config.dbDriver}.json`, JSON.stringify(output, null, 2));
-  console.log(JSON.stringify(output, null, 2));
+  outcome = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelReview: "NOT_RUN", baseCommit, candidateCommit };
+} catch (error) {
+  failures.push(...sdkFailureMessages(error, "SDK protocol or application verification failed", failureStage));
 } finally {
   for (const { client, transport } of clients.reverse()) {
-    await transport.terminateSession().catch(() => {}); await client.close();
+    try { await transport.terminateSession(); } catch { failures.push("SDK transport shutdown failed"); }
+    try { await client.close(); } catch { failures.push("SDK client shutdown failed"); }
   }
-  if (server) await server.close();
-  await rm(dir, { recursive: true, force: true });
+  await cleanupSdkApplication({ startupAttempted, server, database, directory: dir }, failures);
+  const final = { ...outcome, status: failures.length ? "FAIL" : "PASS", driver: "postgres", checks, errors: failures };
+  await publish(final);
+  console.log(JSON.stringify(final, null, 2));
+  if (failures.length) process.exitCode = 1;
 }
