@@ -40,7 +40,7 @@ class MacosPartitionContracts(unittest.TestCase):
             self.assertNotIn('macos-tests', jobs)
             self.assertEqual([key for key, job in jobs.items() if job.get('runs-on') == 'macos-26'], ['macos-native'])
             self.assertEqual(jobs['macos-native']['if'], "${{ github.event_name == 'workflow_dispatch' && inputs.macos_native }}")
-            self.assertTrue(any(step.get('run') == 'npm run ci:local -- --darwin-host-preflight' for step in jobs['macos-native']['steps']))
+            self.assertTrue(any(step.get('run') == 'npm run ci:local' for step in jobs['macos-native']['steps']))
             self.assertEqual(jobs['browser-dependencies']['if'], FULL_MATRIX_IF)
             self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
             self.assertEqual(jobs['database-partitions']['if'], FULL_MATRIX_IF)

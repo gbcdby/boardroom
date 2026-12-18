@@ -800,7 +800,7 @@ jobs:
           retention-days: 7
 
   macos-native:
-    name: macOS · 宿主原生预检（不含数据库验收）
+    name: macOS · 原生 preflight
     needs: dispatch-scope
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_native }}
     runs-on: macos-26
@@ -813,7 +813,7 @@ jobs:
         with:
           node-version: '24.22.3'
       - run: npm ci
-      - run: npm run ci:local -- --darwin-host-preflight
+      - run: npm run ci:local
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
