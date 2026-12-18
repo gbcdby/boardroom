@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+import { closeBrowserTestDatabase, openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
 /** 临时 SQLite 浏览器夹具。所有总结内容为 synthetic UI 通道样本，不执行模型。 */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -101,7 +101,7 @@ async function main() {
   let database;
   let closing;
   const close = (code = 0) => closing ??= (async () => {
-    try { await server?.close(); await database?.close(); } finally { await rm(directory, { recursive: true, force: true }); }
+    try { await closeBrowserTestDatabase(database, () => server?.close()); } finally { await rm(directory, { recursive: true, force: true }); }
   })().then(() => process.exit(code), () => process.exit(1));
   process.on("SIGTERM", () => { void close(); });
   process.on("SIGINT", () => { void close(); });

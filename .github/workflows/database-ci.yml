@@ -676,6 +676,10 @@ jobs:
               print(f'Playwright {version("playwright")} / {executable}')
           PY
 
+      - name: 验证浏览器 PostgreSQL 夹具清理边界
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: node --test scripts/ci/test-pg-browser-cleanup.mjs
+
       # 各脚本独立启动临时服务；准备成功后分别收证，任一失败仍使 job 失败。
       - name: 真实浏览器操作临时 PostgreSQL 服务
         if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}

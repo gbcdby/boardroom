@@ -13,7 +13,7 @@ import { createLogger } from "../src/server/logger.ts";
 import { digestJson } from "../src/server/mcp/capabilities/json.ts";
 import { discoveryTestServer } from "../tests/helpers/mcp-discovery-server.ts";
 
-import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+import { closeBrowserTestDatabase, openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
 
 export async function startMcpCatalogBrowserFixture() {
   const directory = await mkdtemp(path.join(tmpdir(), "boardroom-mcp-catalog-web-"));
@@ -31,7 +31,7 @@ export async function startMcpCatalogBrowserFixture() {
   async function close() {
     if (closed) return; closed = true;
     for (const release of holds) release(); holds.clear();
-    try { await server?.close(); await database?.close(); } finally { try { await upstream?.close(); } finally { await rm(directory, { recursive: true, force: true }); } }
+    try { await closeBrowserTestDatabase(database, () => server?.close()); } finally { try { await upstream?.close(); } finally { await rm(directory, { recursive: true, force: true }); } }
   }
   try {
     database = await openBrowserTestDatabase();

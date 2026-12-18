@@ -40,17 +40,21 @@ async function call(client, name, args) {
 async function close() {
   closing ??= (async () => {
     const failures = [];
-    async function attempt(operation) { try { await operation(); } catch (error) { failures.push(String(error)); } }
+    async function attempt(operation) { try { await operation(); return true; } catch (error) { failures.push(String(error)); return false; } }
     for (const socket of sockets) socket.terminate();
     for (const response of held) response.response.destroy();
     await attempt(async () => { if (proxy?.listening) { const done = new Promise(resolve => proxy.close(resolve)); proxy.closeAllConnections(); await done; } });
     await attempt(() => websocketServer ? new Promise(resolve => websocketServer.close(resolve)) : undefined);
     await attempt(() => httpTransport?.terminateSession());
     await attempt(() => httpClient?.close());
-    await attempt(() => stdioClient?.close());
-    await attempt(() => stdioTransport?.close());
-    await attempt(() => server?.close());
-    if (!failures.length) await attempt(() => database?.close());
+    const stdioClientClosed = await attempt(() => stdioClient?.close());
+    const stdioTransportClosed = await attempt(() => stdioTransport?.close());
+    const serverClosed = await attempt(() => server?.close());
+    const dropSchema = stdioClientClosed && stdioTransportClosed && serverClosed;
+    const receipt = database ? await database.close({ dropSchema }).catch(error => {
+      failures.push(String(error)); return null;
+    }) : null;
+    if (receipt?.schema === "deferred") failures.push("PostgreSQL schema cleanup deferred");
     await attempt(() => rm(root, { recursive: true, force: true }));
     send({ event: "closed", root, failures, stdioStderr });
     if (failures.length) process.exitCode = 1;

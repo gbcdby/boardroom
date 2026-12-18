@@ -8,7 +8,7 @@ import { startServer } from "../src/server/server.ts";
 import { createRepositories } from "../src/server/db/repositories.ts";
 import { createHostLauncher } from "../src/server/runtime/hosts/launcher.ts";
 
-import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+import { closeBrowserTestDatabase, openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
 
 const root = await mkdtemp(path.join(tmpdir(), "boardroom-managed-web-"));
 const workdir = path.join(root, "workdir");
@@ -23,7 +23,7 @@ let closing;
 
 function close(code = 0) {
   closing ??= (async () => {
-    try { await server?.close(); await database?.close(); }
+    try { await closeBrowserTestDatabase(database, () => server?.close()); }
     finally { await rm(root, { recursive: true, force: true }); }
   })().then(() => process.exit(code), () => process.exit(1));
   return closing;

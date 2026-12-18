@@ -12,7 +12,7 @@ import { createRepositories } from "../src/server/db/repositories.ts";
 import { createTaskService } from "../src/server/tasks/service.ts";
 import { actorForMember, ownerActor } from "../src/server/authz/actors.ts";
 
-import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+import { closeBrowserTestDatabase, openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
 
 const execFileAsync = promisify(execFile);
 const root = await mkdtemp(path.join(tmpdir(), "boardroom-tasks-web-"));
@@ -21,7 +21,7 @@ let server;
 let database;
 let closing;
 function close(code = 0) {
-  closing ??= (async () => { try { await server?.close(); await database?.close(); } finally { await rm(root, { recursive: true, force: true }); } })().then(() => process.exit(code), () => process.exit(1));
+  closing ??= (async () => { try { await closeBrowserTestDatabase(database, () => server?.close()); } finally { await rm(root, { recursive: true, force: true }); } })().then(() => process.exit(code), () => process.exit(1));
   return closing;
 }
 process.on("SIGTERM", () => { void close(); });

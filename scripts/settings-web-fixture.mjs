@@ -10,7 +10,7 @@ import { loadConfig } from "../src/server/config.ts";
 import { startServer } from "../src/server/server.ts";
 import { createLogger } from "../src/server/logger.ts";
 
-import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+import { closeBrowserTestDatabase, openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
 
 /** 独立导出真实服务生命周期，允许在无 Chromium 的环境验证夹具。 */
 export async function startSettingsBrowserFixture() {
@@ -34,7 +34,7 @@ export async function startSettingsBrowserFixture() {
   }
   async function close() {
     if (closed) return; closed = true;
-    try { await server?.close(); await database?.close(); } finally { await rm(directory, { recursive: true, force: true }); }
+    try { await closeBrowserTestDatabase(database, () => server?.close()); } finally { await rm(directory, { recursive: true, force: true }); }
   }
   try {
     database = await openBrowserTestDatabase();
