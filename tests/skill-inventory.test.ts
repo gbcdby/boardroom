@@ -30,13 +30,16 @@ async function fixture() {
   }, async close() { await rm(dir, { recursive: true, force: true }); } };
 }
 
-test("真实 work-suite 的 20 包逐文件核对，别名只扫描一次，调用限制和源树不变", async () => {
+test("真实 work-suite 的 22 包逐文件核对，别名只扫描一次，调用限制和源树不变", async () => {
   const sources = path.join(root, ".agents/skills"), before = await capture(sources);
   const result = await inspectLocalSkillPackages({ collectionRoots: [path.join(root, ".claude/skills"), sources],
     workSuites: [{ rootPath: root, manifestPath: path.join(sources, "work-suite.json") }] });
-  assert.deepEqual(result.issues, []); assert.equal(result.packages.length, 20);
+  assert.deepEqual(result.issues, []); assert.equal(result.packages.length, 22);
   assert.equal(result.readOnly, true); assert.equal(result.activationAllowed, false);
-  assert.deepEqual(result.packages.filter(p => p.invocationMode === "user-only").map(p => p.skillName).sort(), ["auto", "challenge", "guide", "setup", "steer"]);
+  assert.deepEqual(result.packages.filter(p => p.invocationMode === "user-only").map(p => p.skillName).sort(), ["auto", "challenge", "guide", "handoff", "setup", "steer"]);
+  const projectMemory = result.packages.find(pkg => pkg.skillName === "project-memory");
+  assert.ok(projectMemory);
+  assert.equal(projectMemory.invocationMode, "implicit-or-explicit");
   for (const pkg of result.packages) {
     assert.equal(pkg.manifests.length, 1); assert.equal(pkg.manifests[0]!.verified, true);
     assert.ok(pkg.sourceAliases.some(a => a.includes(".claude/skills")));

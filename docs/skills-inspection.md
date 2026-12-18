@@ -61,7 +61,7 @@ work-suite/v1 校验每个声明文件的实际 SHA-256、完整文件集合、�
 - `SKILL.md` 的 `boardroom.invocationMode`。
 - 经摘要核对的 work-suite `invocation` 声明。
 
-任一来源要求人工发起时结果为 `user-only`，允许自动的声明不能覆盖它。没有可靠识别到调用约束的第三方包保留 `unknown`。同摘要来源合并时仍保留严格的调用条件。当前 work-suite 的 `auto/challenge/guide/setup/steer` 五个入口保留用户专用限制。
+任一来源要求人工发起时结果为 `user-only`，允许自动的声明不能覆盖它。没有可靠识别到调用约束的第三方包保留 `unknown`。同摘要来源合并时仍保留严格的调用条件。当前 work-suite 的 `auto/challenge/guide/handoff/setup/steer` 六个入口仅由用户发起。另有 `project-memory` 的来源元数据允许隐式或显式调用，但目录预览不会激活它。
 
 所有锁条目的 `invocationEligible` 都是 `false`。勾选、目录预览、解析成功都不构成人工发起，不消费 nonce、不登记 invocation、不提供正文/脚本给 Agent，不批准运行、联网或写入工作区。`implicit-or-explicit` 只是来源元数据分类，也不是 Boardroom 的执行授权。
 

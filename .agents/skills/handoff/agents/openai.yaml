@@ -1,0 +1,5 @@
+interface:
+  display_name: "会话交接"
+  short_description: "为新会话整理可核对的进度、候选版本、已有证据和接续动作"
+policy:
+  allow_implicit_invocation: false
