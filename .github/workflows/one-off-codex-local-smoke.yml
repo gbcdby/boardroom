@@ -82,7 +82,7 @@ jobs:
           python3 - "$d/provider.sse" <<'PY'
           import json, sys
           events = [json.loads(x[6:]) for x in open(sys.argv[1]) if x.startswith('data: ') and x[6:].strip() != '[DONE]']
-          assert any(x.get('type') == 'response.completed' for x in events)
+          assert any(x.get('type') == 'response.completed' and x.get('response', {}).get('status') == 'completed' for x in events)
           assert any(x.get('type') == 'response.output_text.delta' and x.get('delta') for x in events)
           print('LOCAL_RESPONSES_PASS')
           PY
@@ -117,6 +117,7 @@ jobs:
           python3 - "$d/codex.jsonl" "$marker" <<'PY'
           import json, sys
           events = [json.loads(x) for x in open(sys.argv[1]) if x.strip()]
+          assert all(x.get('type') not in {'error', 'turn.failed'} for x in events)
           allowed = {'agent_message', 'reasoning'}
           items = [x.get('item', {}) for x in events if x.get('type', '').startswith('item.')]
           assert all(i.get('type') in allowed for i in items), [i.get('type') for i in items]
