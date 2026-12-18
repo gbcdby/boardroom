@@ -43,7 +43,7 @@ test("S4 管理命令: --data-dir 覆盖配置，dry-run 只读既有 SQLite 实
   }
   const actual = path.join(override, "source.sqlite"); await rename(path.join(override, "agent-studio.db"), actual);
   await symlink(actual, path.join(override, "agent-studio.db"));
-  const config = path.join(dir, "config.json"); await writeFile(config, JSON.stringify({ dataDir: selected }));
+  const config = path.join(dir, "config.json"); await writeFile(config, JSON.stringify({ dbDriver: "sqlite", dataDir: selected }));
   const guard = path.join(dir, "readonly-guard.mjs");
   await writeFile(guard, `import Database from ${JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve("better-sqlite3")).href)};
 const transaction = Database.prototype.transaction;
@@ -76,7 +76,7 @@ test("S4 管理 dry-run: 读取已提交的 WAL 内容，不把 immutable 主文
     const main = path.join(dataDir, "agent-studio.db");
     const before = await readFile(main);
     assert.ok((await readFile(`${main}-wal`)).length > 32);
-    const result = run("migrate-other-to-dsh.ts", dir, { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: dataDir }, ["--dry-run"]);
+    const result = run("migrate-other-to-dsh.ts", dir, { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: dataDir, AGENT_STUDIO_DB_DRIVER: "sqlite" }, ["--dry-run"]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /agents 改写（other→dsh）：2/);
     assert.deepEqual(await readFile(main), before);
@@ -85,7 +85,7 @@ test("S4 管理 dry-run: 读取已提交的 WAL 内容，不把 immutable 主文
 }));
 
 test("S4 管理命令: fresh/missing 源不能被 dry-run 初始化", async () => fixture(async dir => {
-  const result = run("migrate-other-to-dsh.ts", dir, { BOARDROOM_HOME: path.join(dir, "home") }, ["--dry-run"]);
+  const result = run("migrate-other-to-dsh.ts", dir, { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DB_DRIVER: "sqlite" }, ["--dry-run"]);
   assert.equal(result.status, 1); assert.match(result.stderr, /legacy_migration_required/);
   assert.deepEqual(await readdir(dir), []);
 }));

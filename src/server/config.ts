@@ -23,8 +23,8 @@ export const DEFAULT_CONFIG_FILE = "config.json";
 /** 持久化驱动种类（F1 #46）；与连接工厂的 DbDriver.kind 对应。 */
 export type DbDriverKind = "sqlite" | "postgres";
 
-/** F1 #46：默认持久化驱动。阶段 1 行为保持 SQLite，PG 需显式配置。 */
-export const DEFAULT_DB_DRIVER: DbDriverKind = "sqlite";
+/** F1 #46：默认持久化驱动；兼容 SQLite 必须在启动时显式选择。 */
+export const DEFAULT_DB_DRIVER: DbDriverKind = "postgres";
 
 /** 阶段 4 有效缺省；旧的手工 AppConfig 由 resolveMemoryConfig 补齐。 */
 export const DEFAULT_MEMORY_CONFIG: Readonly<MemoryConfig> = Object.freeze({
@@ -76,9 +76,8 @@ export interface AppConfig {
   /** 启动时解析的记忆限额；缺省兼容旧调用方。 */
   readonly memory?: MemoryConfig;
   /**
-   * 持久化驱动（F1 #46）。默认 `sqlite`，阶段 1 行为不变；
-   * 可切 `postgres`——驱动层已接入，但业务仓储在 M1（#54）迁移前仅支持 SQLite。
-   * 可选以兼容既有手工构造的配置对象；缺省即 {@link DEFAULT_DB_DRIVER}。
+   * 持久化驱动。普通启动配置默认 PostgreSQL；SQLite 仅保留既有兼容路径。
+   * 可选以兼容既有手工构造的内部配置对象。
    */
   readonly dbDriver?: DbDriverKind;
   /** PostgreSQL 连接串；仅当 dbDriver=postgres 时必须配置。 */
@@ -102,11 +101,11 @@ export interface LoadConfigOptions {
 type JsonObject = Record<string, unknown>;
 
 /**
- * 兼容入口；文件、路径、数据库选择全部委托给统一 resolver。
+ * 普通启动；文件、路径和数据库选择共用 resolver，默认 PostgreSQL。
  */
 export async function loadConfig(options: LoadConfigOptions = {}): Promise<AppConfig> {
-  const { resolveBoardroomEnvironment, assertEnvironmentWritable } = await import("./environment.ts");
-  const environment = await resolveBoardroomEnvironment(options);
+  const { resolveStartupEnvironment, assertEnvironmentWritable } = await import("./environment.ts");
+  const environment = await resolveStartupEnvironment(options);
   await assertEnvironmentWritable(environment);
   return { ...environment.config, environment };
 }
@@ -115,6 +114,8 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<AppCo
 export function parseConfigValues(input: {
   cwd: string; env: Record<string, string | undefined>; fileValues: JsonObject;
   configFile: string | null; filePathBase: string; defaultDataDir: string;
+  /** 仅用于读取历史配置证据；普通启动不能选旧默认值。 */
+  legacySqliteDefault?: true;
 }): AppConfig {
   const { cwd, env, fileValues, configFile } = input;
   const port = parsePort(pick(env["AGENT_STUDIO_PORT"], fileValues["port"], DEFAULT_PORT));
@@ -157,7 +158,8 @@ export function parseConfigValues(input: {
     ),
   );
 
-  const dbDriver = parseDbDriver(pick(env["AGENT_STUDIO_DB_DRIVER"], fileValues["dbDriver"], DEFAULT_DB_DRIVER));
+  const dbDriver = parseDbDriver(pick(env["AGENT_STUDIO_DB_DRIVER"], fileValues["dbDriver"],
+    input.legacySqliteDefault ? "sqlite" : DEFAULT_DB_DRIVER));
   const pgConnectionString = parsePgConnectionString(
     pick(env["AGENT_STUDIO_PG_CONNECTION_STRING"], fileValues["pgConnectionString"]),
     dbDriver,
@@ -220,7 +222,7 @@ function parsePgConnectionString(value: unknown, dbDriver: DbDriverKind): string
     throw new ConfigError(
       `dbDriver=postgres 但缺少 PG 连接串。` +
         `请设置 AGENT_STUDIO_PG_CONNECTION_STRING=postgres://user:password@host:port/database` +
-        `（或配置文件中的 pgConnectionString 字段）；如需继续使用本地 SQLite，请保持 dbDriver=sqlite。`,
+        `（或配置文件中的 pgConnectionString 字段）。`,
     );
   }
   return connectionString;

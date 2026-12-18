@@ -2,7 +2,7 @@
  * MCP stdio 入口：作为独立进程被宿主（Claude Code / Codex CLI）拉起。
  *
  * 只建立 stdio 传输，不监听端口、不读 WebUI 构建产物。
- * T2（#15）：工具直接读写 F2 的 SQLite（与 HTTP 服务共享同一数据目录），
+ * 工具与 HTTP 可使用同一显式配置中的数据库，
  * 因此 stdio 也需要打开数据库、执行迁移（幂等），并在退出时把本会话标记为断开。
  *
  * 配置统一从 loadConfig 读取；任何配置错误均在连接前终止，日志写 stderr（stdout 被
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
   const config = await loadConfig();
   const heartbeat = config.heartbeat;
 
-  // 打开持久化驱动并执行迁移（幂等）；stdio 与 HTTP 服务共享同一数据目录。
+  // 打开持久化驱动并执行迁移（幂等）；stdio 与 HTTP 可使用同一数据库。
   const environment = config.environment!;
   const clientId = randomUUID();
   const driver = createDbDriver(storageClientDriverOptions(environment, clientId));

@@ -181,7 +181,7 @@ test("S4 最终观察审计：原断言和 close 失败不跳过审计，删除�
 
 test("S4-AC01 helper：不同 cwd 的真实 ready 后读回规范 descriptor 的本人记忆", async () => fixture(async (file, dir) => {
   const legacy = path.join(dir, "legacy"); await mkdir(legacy); await symlink(file, path.join(legacy, "agent-studio.db"));
-  const configFile = path.join(dir, "explicit.json"); await writeFile(configFile, JSON.stringify({ dataDir: legacy }));
+  const configFile = path.join(dir, "explicit.json"); await writeFile(configFile, JSON.stringify({ dbDriver: "sqlite", dataDir: legacy }));
   const identity = await stat(file, { bigint: true });
   for (const name of ["http-cwd", "stdio-cwd"]) {
     const cwd = path.join(dir, name); await mkdir(cwd);
@@ -212,7 +212,7 @@ for (const change of ["move", "replace", "retarget"] as const) {
   test(`S4-AC01 helper：descriptor 解析后 ${change} 被真实子进程拒绝，不创建替代库`, async () => fixture(async (file, dir) => {
     const legacy = path.join(dir, "legacy"), cwd = path.join(dir, "other-cwd"); await mkdir(legacy); await mkdir(cwd);
     const source = path.join(legacy, "agent-studio.db"); await symlink(file, source);
-    const config = await loadConfig({ cwd, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: legacy } });
+    const config = await loadConfig({ cwd, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: legacy, AGENT_STUDIO_DB_DRIVER: "sqlite" } });
     const database = config.environment!.databaseDescriptor;
     const moved = path.join(dir, "moved.sqlite"); await rename(file, moved);
     if (change === "replace") await copyFile(moved, file);

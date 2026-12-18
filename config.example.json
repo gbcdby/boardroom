@@ -1,7 +1,7 @@
 {
   "port": 4317,
   "dataDir": "data",
-  "dbDriver": "sqlite",
+  "dbDriver": "postgres",
   "pgConnectionString": "",
   "heartbeat": {
     "intervalMs": 10000,

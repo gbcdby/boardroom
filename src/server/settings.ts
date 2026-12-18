@@ -1,5 +1,5 @@
 import type { EffectiveSettings } from "../shared/settings.ts";
-import { DEFAULT_DB_DRIVER, DEFAULT_MAX_CONSECUTIVE_AUTO_REPLIES, DEFAULT_MAX_WAKES_PER_MINUTE_PER_MEMBER,
+import { DEFAULT_MAX_CONSECUTIVE_AUTO_REPLIES, DEFAULT_MAX_WAKES_PER_MINUTE_PER_MEMBER,
   resolveMemoryConfig, type AppConfig } from "./config.ts";
 
 /** 仅从启动快照和真实监听地址构造白名单；不读文件、环境或数据库。 */
@@ -15,7 +15,7 @@ export function buildEffectiveSettings(input: {
   return {
     service: { host: address.host, port: address.port, httpBaseUrl,
       websocketUrl: `ws://${address.host}:${address.port}/ws`, mcpHttpUrl: `${httpBaseUrl}/mcp` },
-    storage: { driver: config.dbDriver ?? DEFAULT_DB_DRIVER, dataDirectory: config.dataDir,
+    storage: { driver: config.environment?.databaseDescriptor.kind ?? config.dbDriver ?? "sqlite", dataDirectory: config.dataDir,
       postgresConfigured: typeof config.pgConnectionString === "string" && config.pgConnectionString.length > 0 },
     heartbeat: { intervalMs: config.heartbeat.intervalMs, timeoutMs: config.heartbeat.timeoutMs },
     antiLoop: { maxConsecutiveAutoReplies: config.antiLoop?.maxConsecutiveAutoReplies ?? DEFAULT_MAX_CONSECUTIVE_AUTO_REPLIES,

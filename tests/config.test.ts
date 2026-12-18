@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile, realpath } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, realpath, readdir, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { loadConfig } from "../src/server/config.ts";
+
+const pgUrl = "postgres://tester@127.0.0.1:5432/boardroom_config_test";
+const pgEnv = { AGENT_STUDIO_PG_CONNECTION_STRING: pgUrl };
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "agent-studio-config-"));
@@ -14,10 +17,12 @@ async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-test("没有配置文件时使用默认值", async () => {
+test("未声明驱动时默认使用 PostgreSQL 与其余默认值", async () => {
   await withTempDir(async (dir) => {
-    const config = await loadConfig({ cwd: dir, env: {} });
+    const config = await loadConfig({ cwd: dir, env: pgEnv });
 
+    assert.equal(config.dbDriver, "postgres");
+    assert.equal(config.pgConnectionString, pgUrl);
     assert.equal(config.port, 4317);
     assert.equal(config.dataDir, path.join(await realpath(dir), "data"));
     assert.equal(config.heartbeat.intervalMs, 10_000);
@@ -39,7 +44,7 @@ test("配置文件覆盖默认值", async () => {
       }),
     );
 
-    const config = await loadConfig({ cwd: dir, env: {} });
+    const config = await loadConfig({ cwd: dir, env: pgEnv });
 
     assert.equal(config.port, 5555);
     assert.equal(config.dataDir, path.join(await realpath(dir), "var/data"));
@@ -63,6 +68,7 @@ test("环境变量覆盖配置文件", async () => {
     const config = await loadConfig({
       cwd: dir,
       env: {
+        ...pgEnv,
         AGENT_STUDIO_PORT: "6001",
         AGENT_STUDIO_DATA_DIR: "./from-env",
         AGENT_STUDIO_HEARTBEAT_INTERVAL_MS: "7000",
@@ -127,13 +133,14 @@ test("antiLoop 阈值可通过配置文件与环境变量覆盖", async () => {
       path.join(dir, "config.json"),
       JSON.stringify({ antiLoop: { maxConsecutiveAutoReplies: 3, maxWakesPerMinutePerMember: 5 } }),
     );
-    const fromFile = await loadConfig({ cwd: dir, env: {} });
+    const fromFile = await loadConfig({ cwd: dir, env: pgEnv });
     assert.equal(fromFile.antiLoop?.maxConsecutiveAutoReplies, 3);
     assert.equal(fromFile.antiLoop?.maxWakesPerMinutePerMember, 5);
 
     const fromEnv = await loadConfig({
       cwd: dir,
       env: {
+        ...pgEnv,
         AGENT_STUDIO_MAX_CONSECUTIVE_AUTO_REPLIES: "9",
         AGENT_STUDIO_MAX_WAKES_PER_MINUTE_PER_MEMBER: "42",
       },
@@ -145,20 +152,35 @@ test("antiLoop 阈值可通过配置文件与环境变量覆盖", async () => {
 
 test("antiLoop 阈值非正整数时报错", async () => {
   await withTempDir(async (dir) => {
-    await assert.rejects(loadConfig({ cwd: dir, env: { AGENT_STUDIO_MAX_CONSECUTIVE_AUTO_REPLIES: "0" } }), {
+    await assert.rejects(loadConfig({ cwd: dir, env: { ...pgEnv, AGENT_STUDIO_MAX_CONSECUTIVE_AUTO_REPLIES: "0" } }), {
       name: "ConfigError",
       message: /maxConsecutiveAutoReplies/,
     });
   });
 });
 
-// F1（#46）：持久化驱动配置项（dbDriver / PG 连接串）。默认 SQLite，阶段 1 行为不回归。
-
-test("dbDriver 默认为 sqlite，未配置时无 PG 连接串", async () => {
+test("默认 PostgreSQL 缺少连接串时拒绝，且不创建数据目录", async () => {
   await withTempDir(async (dir) => {
-    const config = await loadConfig({ cwd: dir, env: {} });
-    assert.equal(config.dbDriver, "sqlite");
-    assert.equal(config.pgConnectionString, undefined);
+    await assert.rejects(loadConfig({ cwd: dir, env: {} }), {
+      name: "ConfigError", message: /AGENT_STUDIO_PG_CONNECTION_STRING/,
+    });
+    assert.deepEqual(await readdir(dir), []);
+  });
+});
+
+test("PG 默认变更不能隐式跳过自定义目录中的既有库文件", async () => {
+  await withTempDir(async (dir) => {
+    const legacy = path.join(dir, "custom");
+    const config = path.join(dir, "config.json");
+    const reservedFile = path.join(legacy, "agent-studio.db");
+    await mkdir(legacy);
+    await writeFile(reservedFile, "existing file: do not open or replace");
+    await writeFile(config, JSON.stringify({ dataDir: legacy }));
+    await assert.rejects(loadConfig({ cwd: dir, env: { ...pgEnv, AGENT_STUDIO_CONFIG: config } }), {
+      name: "ConfigError", code: "legacy_migration_required",
+    });
+    assert.deepEqual(await readdir(legacy), ["agent-studio.db"]);
+    assert.equal(await readFile(reservedFile, "utf8"), "existing file: do not open or replace");
   });
 });
 
@@ -175,11 +197,10 @@ test("dbDriver 与 PG 连接串可通过配置文件和环境变量配置", asyn
     const fromEnv = await loadConfig({
       cwd: dir,
       env: {
-        AGENT_STUDIO_DB_DRIVER: "sqlite",
         AGENT_STUDIO_PG_CONNECTION_STRING: "postgres://env:env@127.0.0.1:5432/envdb",
       },
     });
-    assert.equal(fromEnv.dbDriver, "sqlite");
+    assert.equal(fromEnv.dbDriver, "postgres");
     assert.equal(fromEnv.pgConnectionString, "postgres://env:env@127.0.0.1:5432/envdb");
   });
 });
@@ -213,7 +234,7 @@ test("无效配置值不回显到错误消息，保留字段与修复指引", as
     ];
     for (const { field, value } of cases) {
       await writeFile(path.join(dir, "config.json"), JSON.stringify({ [field]: value }));
-      await assert.rejects(loadConfig({ cwd: dir, env: {} }), (error: Error) => {
+      await assert.rejects(loadConfig({ cwd: dir, env: field === "pgConnectionString" ? {} : pgEnv }), (error: Error) => {
         assert.equal(error.name, "ConfigError");
         assert.equal(error.message.includes(canary), false);
         assert.equal(error.message.includes(field), true);
