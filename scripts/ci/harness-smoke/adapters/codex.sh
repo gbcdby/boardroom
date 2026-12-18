@@ -87,7 +87,7 @@ def known_metadata_warning(item):
     # for the local model catalog notice, not any error or fallback route.
     expected = (f"Model metadata for `{model}` not found. Defaulting to fallback metadata; "
                 "this can degrade performance and cause issues.")
-    return item.get("severity") == "warning" and item.get("message") == expected
+    return item.get("type") == "error" and item.get("severity") == "warning" and item.get("message") == expected
 
 def finish(ok, **details):
     print(json.dumps({"adapter": "codex", "status": "pass" if ok else "fail",
@@ -122,7 +122,8 @@ if (not kinds or kinds[0] != "thread.started" or kinds[-1] != "turn.completed"
     finish(False, reason="invalid-thread-or-turn-lifecycle")
 start = kinds.index("turn.started")
 if any(n < start and event["type"].startswith("item.")
-       and not known_metadata_warning(event["item"]) for n, event in enumerate(events)):
+       and not (event["type"] == "item.completed" and known_metadata_warning(event["item"]))
+       for n, event in enumerate(events)):
     finish(False, reason="agent-item-outside-turn")
 turns = [events[-1]]
 messages = [e["item"].get("text") for e in events if e["type"] == "item.completed"

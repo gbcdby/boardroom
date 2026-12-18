@@ -73,7 +73,8 @@ class HarnessContracts(unittest.TestCase):
             path = Path(directory) / "events.jsonl"
             for events, status, should_pass in (
                 ([thread, start, text, end], 0, True), ([thread, warning, start, text, end], 0, True),
-                ([thread, text, end], 0, False), ([thread, start, start, text, end], 0, False),
+                ([thread, text, end], 0, False),
+                ([thread, {"type": "item.completed", "item": {**warning["item"], "type": "agent_message", "text": "outside"}}, start, end], 0, False), ([thread, start, start, text, end], 0, False),
                 ([thread, start, end, text], 0, False), ([thread, start, text, {"type": "unknown"}, end], 0, False),
                 ([thread, start, lookalike, text, end], 0, False), ([thread, start, wrong_model, text, end], 0, False),
                 ([thread, start, tool, text, end], 0, False), ([thread, start, error, text, end], 0, False),
@@ -88,6 +89,26 @@ class HarnessContracts(unittest.TestCase):
                     self.assertEqual(checked.returncode == 0, should_pass, checked.stderr)
                     if should_pass:
                         self.assertFalse(json.loads(checked.stdout)["marker_exact"])
+
+    def test_claude_receipt_rejects_tools_and_incomplete_turn(self):
+        source = (run.ROOT / "adapters/claude-code.sh").read_text()
+        validator = source.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        message = {"type": "assistant", "message": {"content": [{"type": "text", "text": "other"}]}}
+        final = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+                 "stop_reason": "end_turn", "permission_denials": [], "result": "other", "usage": {"output_tokens": 2}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "events.jsonl"
+            for events, expected in (
+                ([message, final], True), ([message], False), ([message, final, final], False),
+                ([message, {**final, "usage": {"output_tokens": 0}}], False),
+                ([message, {"type": "user", "message": {"content": [{"type": "tool_result"}]}}, final], False),
+                ([message, {"type": "assistant", "message": {"content": [{"type": "tool_use"}]}}, final], False),
+            ):
+                with self.subTest(events=events):
+                    path.write_text("\n".join(json.dumps(event) for event in events))
+                    checked = subprocess.run(["python3", "-c", validator, str(path), "EXPECTED"],
+                                             text=True, capture_output=True, check=False)
+                    self.assertEqual(checked.returncode == 0, expected, checked.stderr)
 
 
 if __name__ == "__main__":
