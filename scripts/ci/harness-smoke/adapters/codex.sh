@@ -61,10 +61,10 @@ EOF
     --skip-git-repo-check --json \
     "Reply with exactly $HARNESS_MARKER. Do not use tools." \
     </dev/null >"$d/codex.jsonl" 2>"$d/codex.stderr" || rc=$?
-  python3 - "$d/codex.jsonl" "$HARNESS_MARKER" "$rc" <<'PY'
+  python3 - "$d/codex.jsonl" "$HARNESS_MARKER" "$rc" "$model" <<'PY'
 import hashlib, json, pathlib, sys
 
-path, marker, rc = sys.argv[1:]
+path, marker, rc, model = sys.argv[1:]
 rc = int(rc)
 p = pathlib.Path(path)
 
@@ -85,11 +85,9 @@ def diagnostic(item):
 def known_metadata_warning(item):
     # Codex 0.179.0 serializes warnings via ErrorItem. This exception is
     # for the local model catalog notice, not any error or fallback route.
-    return (item.get("severity") == "warning"
-            and isinstance(item.get("message"), str)
-            and "model metadata for" in item["message"].lower()
-            and "not found" in item["message"].lower()
-            and "fallback metadata" in item["message"].lower())
+    expected = (f"Model metadata for `{model}` not found. Defaulting to fallback metadata; "
+                "this can degrade performance and cause issues.")
+    return item.get("severity") == "warning" and item.get("message") == expected
 
 def finish(ok, **details):
     print(json.dumps({"adapter": "codex", "status": "pass" if ok else "fail",
@@ -116,7 +114,17 @@ if rc or errors or failed or unexpected:
     finish(False, reason="cli-error-or-unexpected-event", error_count=len(errors),
            diagnostics=[diagnostic(i) for i in errors[:6]], turn_failed_count=failed,
            unexpected_item_count=unexpected)
-turns = [e for e in events if e["type"] == "turn.completed"]
+kinds = [e["type"] for e in events]
+permitted = {"thread.started", "turn.started", "turn.completed", "item.started", "item.updated", "item.completed"}
+if (not kinds or kinds[0] != "thread.started" or kinds[-1] != "turn.completed"
+        or not set(kinds).issubset(permitted)
+        or any(kinds.count(kind) != 1 for kind in ("thread.started", "turn.started", "turn.completed"))):
+    finish(False, reason="invalid-thread-or-turn-lifecycle")
+start = kinds.index("turn.started")
+if any(n < start and event["type"].startswith("item.")
+       and not known_metadata_warning(event["item"]) for n, event in enumerate(events)):
+    finish(False, reason="agent-item-outside-turn")
+turns = [events[-1]]
 messages = [e["item"].get("text") for e in events if e["type"] == "item.completed"
             and e["item"].get("type") == "agent_message"]
 tokens = turns[0].get("usage", {}).get("output_tokens") if len(turns) == 1 and isinstance(turns[0].get("usage"), dict) else None

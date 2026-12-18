@@ -61,20 +61,28 @@ class HarnessContracts(unittest.TestCase):
         text = {"type": "item.completed", "item": {"type": "agent_message", "text": "other text"}}
         end = {"type": "turn.completed", "usage": {"output_tokens": 2}}
         warning = {"type": "item.completed", "item": {"type": "error", "severity": "warning",
-                   "message": "Model metadata for qwen-local not found. Defaulting to fallback metadata."}}
+                   "message": "Model metadata for `qwen-local` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
+        thread, start = {"type": "thread.started"}, {"type": "turn.started"}
+        lookalike = {"type": "item.completed", "item": {"type": "error", "severity": "warning",
+                     "message": "Model metadata for qwen-local not found. Unexpected fallback metadata."}}
+        wrong_model = {"type": "item.completed", "item": {**warning["item"],
+                       "message": warning["item"]["message"].replace("qwen-local", "other-model")}}
         tool = {"type": "item.completed", "item": {"type": "command_execution"}}
         error = {"type": "item.completed", "item": {"type": "error", "message": "fallback model metadata not found"}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.jsonl"
             for events, status, should_pass in (
-                ([text, end], 0, True), ([warning, text, end], 0, True), ([text], 0, False),
-                ([tool, text, end], 0, False), ([error, text, end], 0, False), ([text, end], 1, False),
-                ([{"type": "turn.failed"}, text, end], 0, False),
+                ([thread, start, text, end], 0, True), ([thread, warning, start, text, end], 0, True),
+                ([thread, text, end], 0, False), ([thread, start, start, text, end], 0, False),
+                ([thread, start, end, text], 0, False), ([thread, start, text, {"type": "unknown"}, end], 0, False),
+                ([thread, start, lookalike, text, end], 0, False), ([thread, start, wrong_model, text, end], 0, False),
+                ([thread, start, tool, text, end], 0, False), ([thread, start, error, text, end], 0, False),
+                ([thread, start, text, end], 1, False), ([thread, start, {"type": "turn.failed"}, text, end], 0, False),
             ):
                 with self.subTest(events=events, status=status):
                     path.write_text("\n".join(json.dumps(e) for e in events))
                     checked = subprocess.run(
-                        ["python3", "-c", validator, str(path), "EXPECTED", str(status)],
+                        ["python3", "-c", validator, str(path), "EXPECTED", str(status), "qwen-local"],
                         text=True, capture_output=True, check=False,
                     )
                     self.assertEqual(checked.returncode == 0, should_pass, checked.stderr)

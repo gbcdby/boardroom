@@ -45,14 +45,24 @@ case "${1-}" in
     stderr=$(mktemp -- "$HARNESS_DIR/.claude-stderr.XXXXXXXX")
     trap 'rm -f -- "$stdout" "$stderr"' EXIT
     rc=0
-    timeout -k 5s 120s "${base_env[@]}" ANTHROPIC_BASE_URL="http://127.0.0.1:$HARNESS_PORT" ANTHROPIC_AUTH_TOKEN=local-smoke-only ANTHROPIC_MODEL="$HARNESS_MODEL" "$exe" -p --model "$HARNESS_MODEL" --output-format json --max-turns 1 --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources '' --no-session-persistence "Reply with only this exact marker: $HARNESS_MARKER" >"$stdout" 2>"$stderr" || rc=$?
+    timeout -k 5s 120s "${base_env[@]}" ANTHROPIC_BASE_URL="http://127.0.0.1:$HARNESS_PORT" ANTHROPIC_AUTH_TOKEN=local-smoke-only ANTHROPIC_MODEL="$HARNESS_MODEL" "$exe" -p --model "$HARNESS_MODEL" --output-format stream-json --verbose --max-turns 1 --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources '' --no-session-persistence "Reply with only this exact marker: $HARNESS_MARKER" >"$stdout" 2>"$stderr" || rc=$?
     if ((rc != 0)); then printf 'Claude: invocation failed (exit=%s; raw output withheld)\n' "$rc" >&2; exit "$rc"; fi
     python3 - "$stdout" "$HARNESS_MARKER" <<'PY'
 import json, sys
 try:
     with open(sys.argv[1], encoding='utf-8') as f:
-        value = json.load(f)
-    assert isinstance(value, dict) and value['type'] == 'result' and value['subtype'] == 'success'
+        events = [json.loads(line) for line in f if line.strip()]
+    assert all(isinstance(event, dict) for event in events)
+    turns = [event for event in events if event.get('type') == 'result']
+    assert len(turns) == 1 and turns[0] == events[-1]
+    value = turns[0]
+    assert value['subtype'] == 'success'
+    messages = [event['message'] for event in events if event.get('type') in ('assistant', 'user')]
+    content = [part for message in messages for part in message.get('content', []) if isinstance(part, dict)]
+    assert all(part.get('type') not in ('tool_use', 'tool_result', 'server_tool_use') for part in content)
+    assert any(part.get('type') == 'text' and isinstance(part.get('text'), str) and part['text'].strip() for part in content)
+    usage = value.get('usage', {})
+    assert type(usage.get('output_tokens')) is int and usage['output_tokens'] > 0
     assert value['is_error'] is False and type(value['num_turns']) is int and value['num_turns'] == 1
     assert value.get('stop_reason') in ('end_turn', 'stop_sequence') and value.get('permission_denials') == []
     assert isinstance(value['result'], str) and value['result'].strip()
