@@ -230,22 +230,24 @@ test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用默认 PG 源与记忆，绝�
     httpClosed = false;
     const exited = once(http, "close");
     const lines = createInterface({ input: http.stdout });
-    stopHttp = () => httpObservation.closeAndAudit(expectedDatabase, async () => {
-      try {
-        assert.equal(http.exitCode, null, "HTTP process must still be alive at shutdown");
-        assert.equal(http.signalCode, null);
-        assert.ok(http.kill("SIGTERM"), "HTTP process did not accept shutdown");
-        const [code, signal] = await Promise.race([exited, delay(5000, undefined, { ref: false }).then(() => { throw new Error("HTTP shutdown timeout"); })]);
-        assert.deepEqual({ code, signal }, { code: 0, signal: null });
-        httpClosed = true;
-      } finally {
-        lines.close();
-        if (http.exitCode === null && http.signalCode === null) {
-          http.kill("SIGKILL");
-          await Promise.race([exited.catch(() => undefined), delay(3000, undefined, { ref: false })]);
+    stopHttp = async () => {
+      await httpObservation.closeAndAudit(expectedDatabase, async () => {
+        try {
+          assert.equal(http.exitCode, null, "HTTP process must still be alive at shutdown");
+          assert.equal(http.signalCode, null);
+          assert.ok(http.kill("SIGTERM"), "HTTP process did not accept shutdown");
+          const [code, signal] = await Promise.race([exited, delay(5000, undefined, { ref: false }).then(() => { throw new Error("HTTP shutdown timeout"); })]);
+          assert.deepEqual({ code, signal }, { code: 0, signal: null });
+        } finally {
+          lines.close();
+          if (http.exitCode === null && http.signalCode === null) {
+            http.kill("SIGKILL");
+            await Promise.race([exited.catch(() => undefined), delay(3000, undefined, { ref: false })]);
+          }
         }
-      }
-    });
+      });
+      httpClosed = true;
+    };
     const firstReady = new Promise<{ url: string; database: string }>(resolve => {
       lines.on("line", line => {
         let record: { msg?: string; url?: string; database?: string };
@@ -304,7 +306,8 @@ test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用默认 PG 源与记忆，绝�
     if (seedDriver) { await seedDriver.close(); seederClosed = true; }
   }, async () => {
     if (!schemaCreated) return;
-    assert.ok(httpClosed && seederClosed && !stdioClosureUncertain, "Fixture closure uncertain; keep its owned PostgreSQL schema");
+    assert.ok(httpClosed && seederClosed && !stdioClosureUncertain,
+      JSON.stringify({ message: "Fixture closure uncertain; keep its owned PostgreSQL schema", httpClosed, seederClosed, stdioClosureUncertain }));
     await admin!.query(`DROP SCHEMA "${schema}" CASCADE`);
   }, () => admin?.end(), () => tempDir && rm(tempDir, { recursive: true, force: true }));
 });
