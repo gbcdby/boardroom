@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** 干净 CI 检出 npm ci 后：真实 npm start/prestart、HTTP/MCP、正常停止及同库重启。无模型。 */
-import { openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
+import { openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport, sdkProcessGroupAbsent } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -77,6 +77,10 @@ async function start() {
     assert.equal(proof.token, token, "npm PostgreSQL proof belongs to this boot");
     assert.ok(Number.isSafeInteger(proof.pid) && proof.pid > 0);
     assert.equal(proof.pgIdentityVerified, true);
+    const group = (await exec("ps", ["-o", "pgid=", "-p", String(proof.pid)], { timeout: 2000 })).stdout.trim();
+    assert.match(group, /^[0-9]+$/);
+    assert.equal(Number(group), processHandle.pid, "verified application must belong to the owned npm process group");
+    child.provedGroup = Number(group);
     report.starts.push({ elapsedMs: Number((performance.now() - startedAt).toFixed(3)), port,
       actualEntrypoint: "npm start (including prestart -> build:web)", pgIdentityVerified: true, startedAt: settings.configuration.startedAt });
     return settings;
@@ -97,16 +101,18 @@ async function stop() {
     try { process.kill(-owned.handle.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") throw error; }
     await owned.closed; throw new Error("graceful shutdown exceeded 10 seconds; owned process group was terminated");
   }
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try { await fetch(origin + "/api/health", { signal: AbortSignal.timeout(100) }); }
-    catch {
-      assert.match(owned.logs(), /收到退出信号/);
-      confirmedStops += 1;
-      report.checks.push("owned npm process received shutdown and its listening endpoint closed"); return;
-    }
+  // npm's close and the app's shutdown log are needed, but neither proves
+  // the bound application process group is gone. A failed/slow HTTP request
+  // must never be interpreted as permission to drop the fixture schema.
+  assert.equal(owned.provedGroup, owned.handle.pid, "shutdown could not bind the application process group");
+  const deadline = performance.now() + 5000;
+  while (!sdkProcessGroupAbsent(owned.provedGroup)) {
+    if (performance.now() >= deadline) throw new Error("owned application process group still exists");
     await delay(50);
   }
-  throw new Error("owned endpoint still listens after normal shutdown");
+  assert.match(owned.logs(), /收到退出信号/);
+  confirmedStops += 1;
+  report.checks.push("owned npm process closed and its verified application process group exited");
 }
 
 try {

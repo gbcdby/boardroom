@@ -96,3 +96,13 @@ export async function cleanupSdkApplication({ startupAttempted, server, database
   }
   return stopped;
 }
+
+// Signal 0 is an existence check only; failure is proof of absence solely on ESRCH.
+export function sdkProcessGroupAbsent(group, probe = process.kill) {
+  if (!Number.isSafeInteger(group) || group < 2) throw new Error("invalid owned SDK process group");
+  try { probe(-group, 0); return false; }
+  catch (error) {
+    if (error?.code === "ESRCH") return true;
+    throw new Error("could not verify owned SDK process group exit");
+  }
+}

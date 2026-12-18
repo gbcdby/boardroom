@@ -3,7 +3,7 @@ import test from "node:test";
 import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { assertSdkPgIdentity, cleanupSdkApplication, publishSdkReport, SDK_PG_IDENTITY_SQL } from "../pg-sdk-fixture.mjs";
+import { assertSdkPgIdentity, cleanupSdkApplication, publishSdkReport, SDK_PG_IDENTITY_SQL, sdkProcessGroupAbsent } from "../pg-sdk-fixture.mjs";
 
 test("SDK identity is verified on the supplied application connection", async () => {
   const expected = { schema: "dedicated", database: "test_only", role: "fixture" };
@@ -46,4 +46,16 @@ test("confirmed shutdown can drop schema; directory cleanup failure is not allow
     assert.deepEqual(JSON.parse(await readFile(report)), { status: "FAIL", errors });
     assert.deepEqual(await readdir(directory), ["result.json"]);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+
+test("only OS-confirmed absence of the owned process group permits cleanup", () => {
+  assert.equal(sdkProcessGroupAbsent(42, (target, signal) => {
+    assert.equal(target, -42); assert.equal(signal, 0);
+  }), false);
+  assert.equal(sdkProcessGroupAbsent(42, () => { throw { code: "ESRCH" }; }), true);
+  for (const code of ["EPERM", "EACCES", "ETIMEDOUT"]) {
+    assert.throws(() => sdkProcessGroupAbsent(42, () => { throw { code }; }), /could not verify/);
+  }
+  assert.throws(() => sdkProcessGroupAbsent(0, () => {}), /invalid owned/);
 });
