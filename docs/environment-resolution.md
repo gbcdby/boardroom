@@ -1,6 +1,6 @@
 # 环境解析与旧数据来源预检
 
-本文件说明当前兼容阶段的实际行为。统一入口是 [`resolveBoardroomEnvironment`](../src/server/environment.ts)，旧调用方仍可使用 [`loadConfig`](../src/server/config.ts)。HTTP、stdio、管理命令、托管运行时的管理目录和记忆读取辅助进程共用解析结果。
+本文件说明当前兼容阶段的实际行为。普通 HTTP 与 MCP stdio 通过 [`loadConfig`](../src/server/config.ts) 默认选择 PostgreSQL；已有管理和可信装配调用继续通过 [`resolveBoardroomEnvironment`](../src/server/environment.ts) 保持既有来源语义，不据此迁移旧数据。两者共用文件、路径及来源清单规则。
 
 当前阶段仍使用 v1 数据库及数据库内记忆正文。没有新增业务 schema、移动数据或启用 v2 存储；`~/.boardroom` 下的新目录多数是规划位置。相关需求与后续迁移合同见 [S4 #128](https://github.com/gbcdby/boardroom/issues/128)，本阶段实施范围见 [#132](https://github.com/gbcdby/boardroom/issues/132)。
 
@@ -80,11 +80,11 @@ node scripts/inspect-storage.ts --data-dir /absolute/old/data
 
 `--legacy-cwd` 可重复。该命令不建立业务库、目录或 SQLite 辅助文件；其验收要求文件摘要和目录列表保持不变。对 PostgreSQL 只返回配置证据，不声称已核实业务记录。
 
-历史宿主类型迁移预览也使用同一来源规则：
+历史宿主类型迁移预览也使用同一来源规则；仍要在配置文件中显式声明 `dbDriver: "sqlite"`，或在已有 SQLite 源的历史命令中明确选择驱动：
 
 ```sh
-node scripts/migrate-other-to-dsh.ts --dry-run
-node scripts/migrate-other-to-dsh.ts --data-dir /absolute/existing/data --dry-run
+AGENT_STUDIO_DB_DRIVER=sqlite node scripts/migrate-other-to-dsh.ts --dry-run
+AGENT_STUDIO_DB_DRIVER=sqlite node scripts/migrate-other-to-dsh.ts --data-dir /absolute/existing/data --dry-run
 ```
 
 `--data-dir` 覆盖数据目录，但不会把选中的 PostgreSQL 改成 SQLite；该历史管理命令目前只支持既有 SQLite。缺库、未激活格式、歧义或恢复状态会拒绝操作，不初始化空库或自动执行 schema 迁移。正常执行仍是显式的历史 host-type 改写，不是 v2 数据迁移。
@@ -93,11 +93,11 @@ node scripts/migrate-other-to-dsh.ts --data-dir /absolute/existing/data --dry-ru
 
 ### 只读迁移计划预览
 
-`inspect-storage` 只检查已知来源文件，不连接数据库。需要读取既有库的实际 schema、表计数和写者阻塞项时，可使用本地 `plan` 命令。先从清单取得所选来源的 `selectedSourceId`，再明确给出计划绑定的控制根和目标根：
+`inspect-storage` 只检查已知来源文件，不连接数据库。需要读取既有库的实际 schema、表计数和写者阻塞项时，可使用本地 `plan` 命令。先从清单取得所选来源的 `selectedSourceId`，再明确给出计划绑定的控制根和目标根。以下是显式选择旧 SQLite 来源的历史示例；PG 来源继续明确配置自己的连接与驱动：
 
 ```sh
 node scripts/inspect-storage.ts --data-dir /absolute/existing/data
-node scripts/storage-maintenance.ts plan \
+AGENT_STUDIO_DB_DRIVER=sqlite node scripts/storage-maintenance.ts plan \
   --data-dir /absolute/existing/data \
   --expected-source-id '<selectedSourceId>' \
   --control-root /absolute/existing/data/maintenance-control \
@@ -117,7 +117,7 @@ stdout 只包含一个安全 JSON 预览：`formatVersion`、`command: "plan"`�
 需要保留本次计划时，使用同一组参数显式调用 `persist-plan`：
 
 ```sh
-node scripts/storage-maintenance.ts persist-plan \
+AGENT_STUDIO_DB_DRIVER=sqlite node scripts/storage-maintenance.ts persist-plan \
   --data-dir /absolute/existing/data \
   --expected-source-id '<selectedSourceId>' \
   --control-root /absolute/existing/data/maintenance-control \

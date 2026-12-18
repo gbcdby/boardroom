@@ -1,4 +1,4 @@
-import type { ResolvedBoardroomEnvironment } from "../environment.ts";
+import type { SkillInspectionEnvironment } from "../environment.ts";
 import { selectLegacyConfigSnapshot } from "../identity/legacy-config-inspection.ts";
 import type { LegacyBindingInspection, LegacyConfigSnapshotRef } from "../../shared/legacy-config.ts";
 import type { LegacySkillServicePreview, SkillCatalogServicePreview, SkillKnownVersion, SkillSelectionSources, SkillSourceRevisions } from "../../shared/skills.ts";
@@ -6,7 +6,7 @@ import { canonical } from "./common.ts";
 import { inspectLocalSkillPackages, type InspectLocalSkillOptions } from "./inventory.ts";
 import { resolveSkills, skillPreviewConflict } from "./resolver.ts";
 
-export interface SkillCatalogPreviewInput { readonly environment: ResolvedBoardroomEnvironment; readonly inventory: InspectLocalSkillOptions }
+export interface SkillCatalogPreviewInput { readonly environment: SkillInspectionEnvironment; readonly inventory: InspectLocalSkillOptions }
 /** 不推定 skillsRoot 已存在，也不把工作区目录自动加入扫描或配置选择。 */
 export async function inspectSkillCatalog(input: SkillCatalogPreviewInput): Promise<SkillCatalogServicePreview> {
   return { schemaVersion: "skill-catalog-service-preview/v1", readOnly: true, activationAllowed: false,

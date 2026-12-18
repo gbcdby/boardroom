@@ -199,12 +199,18 @@ export function databaseForConnectedReader(database: DatabaseDescriptor): Databa
   return { ...database, identity };
 }
 
+/** Existing compatibility entry for explicit management and internal callers; normal service startup is separate. */
 export function resolveBoardroomEnvironment(options: ResolveEnvironmentOptions = {}): Promise<ResolvedBoardroomEnvironment> {
+  return resolveEnvironment(options, "compatibility");
+}
+
+/** The ordinary HTTP / stdio service launch contract never falls back to a local database. */
+export function resolveStartupEnvironment(options: LoadConfigOptions = {}): Promise<ResolvedBoardroomEnvironment> {
   return resolveEnvironment(options, "startup");
 }
 
 async function resolveEnvironment(
-  options: ResolveEnvironmentOptions, intent: "startup" | "inspect-legacy",
+  options: ResolveEnvironmentOptions, intent: "startup" | "compatibility",
 ): Promise<ResolvedBoardroomEnvironment> {
   if (options.config?.environment) return options.config.environment;
   const cwd = path.resolve(options.cwd ?? process.cwd());
@@ -230,7 +236,7 @@ async function resolveEnvironment(
   const stateRoot = pathValue(fileBase, layout === 2 ? values["stateRoot"] ?? path.join(homeRoot, "state") : path.join(homeRoot, "state"), "stateRoot");
   let config = options.config ?? parseConfigValues({ cwd, env, fileValues: values, configFile, filePathBase: fileBase,
     defaultDataDir: layout === 2 ? stateRoot : DEFAULT_DATA_DIR,
-    ...(intent === "inspect-legacy" ? { legacySqliteDefault: true } : {}) });
+    ...(intent === "compatibility" ? { legacySqliteDefault: true } : {}) });
   const sourcePath = path.resolve(cwd, config.dataDir, "agent-studio.db");
   const dbDriver = config.dbDriver ?? "sqlite"; // 仅保留既有内部手工配置对象的契约。
   config = { ...config, dbDriver, dataDir: pathValue(cwd, config.dataDir, "dataDir"), configFile };
@@ -284,7 +290,18 @@ async function resolveEnvironment(
 
 /** 只读取已知位置配置、SQLite 文件头和元数据；从不连接数据库或创建目录。 */
 export async function inspectLegacyStorage(options: ResolveEnvironmentOptions = {}): Promise<LegacyStorageInventory> {
-  return (await resolveEnvironment(options, "inspect-legacy")).inventory;
+  return (await resolveEnvironment(options, "compatibility")).inventory;
+}
+
+export type SkillInspectionEnvironment = Pick<ResolvedBoardroomEnvironment, "layoutVersion" | "startupState">
+  & { readonly paths: Pick<ResolvedBoardroomEnvironment["paths"], "skills"> };
+
+/** Local skill preview needs path metadata, never the storage descriptor or a database connection. */
+export async function resolveSkillInspectionEnvironment(
+  options: LoadConfigOptions = {},
+): Promise<SkillInspectionEnvironment> {
+  const { layoutVersion, startupState, paths: { skills } } = await resolveEnvironment(options, "compatibility");
+  return { layoutVersion, startupState, paths: { skills } };
 }
 
 async function collectInventory(environment: Omit<ResolvedBoardroomEnvironment, "inventory">,

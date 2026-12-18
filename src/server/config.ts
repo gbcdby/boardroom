@@ -101,11 +101,11 @@ export interface LoadConfigOptions {
 type JsonObject = Record<string, unknown>;
 
 /**
- * 兼容入口；文件、路径、数据库选择全部委托给统一 resolver。
+ * 普通启动；文件、路径和数据库选择共用 resolver，默认 PostgreSQL。
  */
 export async function loadConfig(options: LoadConfigOptions = {}): Promise<AppConfig> {
-  const { resolveBoardroomEnvironment, assertEnvironmentWritable } = await import("./environment.ts");
-  const environment = await resolveBoardroomEnvironment(options);
+  const { resolveStartupEnvironment, assertEnvironmentWritable } = await import("./environment.ts");
+  const environment = await resolveStartupEnvironment(options);
   await assertEnvironmentWritable(environment);
   return { ...environment.config, environment };
 }

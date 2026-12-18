@@ -9,6 +9,9 @@ import { databaseDriverOptions, inspectLegacyStorage, resolveBoardroomEnvironmen
 import { loadConfig } from "../src/server/config.ts";
 import { createDbDriver } from "../src/server/db/driver.ts";
 
+const metadataOnlyPg = { AGENT_STUDIO_PG_CONNECTION_STRING: "postgres://fixture@127.0.0.1:1/environment_values" };
+const legacySqlite = { AGENT_STUDIO_DB_DRIVER: "sqlite" };
+
 async function fixture<T>(run: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(path.join(tmpdir(), "boardroom-env-"));
   try { return await run(dir); } finally { await rm(dir, { recursive: true, force: true }); }
@@ -18,7 +21,7 @@ test("S4 resolver: 未激活布局保留 fresh v1 的 cwd/data，新路径仅 pl
   await fixture(async dir => {
     const cwd = path.join(dir, "cwd"); await mkdir(cwd);
     const homeRoot = path.join(dir, "boardroom");
-    const env = await resolveBoardroomEnvironment({ cwd, env: { BOARDROOM_HOME: homeRoot } });
+    const env = await resolveBoardroomEnvironment({ cwd, env: { ...legacySqlite, BOARDROOM_HOME: homeRoot } });
     assert.equal(env.layoutVersion, 1);
     assert.equal(env.startupState, "fresh");
     assert.equal(env.config.dataDir, path.join(await realpath(cwd), "data"));
@@ -42,7 +45,7 @@ test("S4 SQLite: 使用 DB symlink 的真实非默认文件名，连接前移动
     const actual = path.join(actualDir, "original.sqlite"); await rename(seeded, actual);
     const legacy = path.join(dir, "legacy"); await mkdir(legacy);
     const link = path.join(legacy, "agent-studio.db"); await symlink(actual, link);
-    const options = { cwd: dir, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: legacy } };
+    const options = { cwd: dir, env: { ...legacySqlite, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: legacy } };
     const resolved = await resolveBoardroomEnvironment(options);
     assert.equal(resolved.config.dataDir, await realpath(legacy));
     assert.equal(resolved.databaseDescriptor.kind, "sqlite");
@@ -107,7 +110,7 @@ test("S4 STD001: 硬链接主库与 WAL 可能分裂，来源预检拒绝选择�
       original.exec("INSERT INTO evidence VALUES('committed-only-in-original-wal')");
       assert.equal((await stat(originalFile)).nlink, 2);
       const beforeNames = await readdir(originalDir); const before = await Promise.all(beforeNames.map(name => readFile(path.join(originalDir, name))));
-      const options = { cwd: dir, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: aliasDir }, knownLegacyCwds: [originalCwd] };
+      const options = { cwd: dir, env: { ...legacySqlite, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: aliasDir }, knownLegacyCwds: [originalCwd] };
       const resolved = await resolveBoardroomEnvironment(options);
       assert.equal(resolved.startupState, "recovery_required");
       assert.equal(resolved.writable, false);
@@ -135,7 +138,7 @@ test("S4 STD001: 硬链接主库与 WAL 可能分裂，来源预检拒绝选择�
 test("S4 STD001: 解析后新增硬链接，descriptor 和旧驱动入口连接前均拒绝", async () => {
   await fixture(async dir => {
     const originalDir = path.join(dir, "original"); const originalFile = await seed(originalDir, "checkpointed");
-    const resolved = await resolveBoardroomEnvironment({ cwd: dir, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: originalDir } });
+    const resolved = await resolveBoardroomEnvironment({ cwd: dir, env: { ...legacySqlite, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: originalDir } });
     assert.equal(resolved.writable, true);
     const aliasDir = path.join(dir, "hardlink"); await mkdir(aliasDir);
     const aliasFile = path.join(aliasDir, "agent-studio.db"); await link(originalFile, aliasFile);
@@ -164,7 +167,7 @@ test("S4 STD001: 普通 symlink 仍共用真实 WAL，独立进程读到已提�
       await symlink(originalFile, aliasFile);
       original.exec("INSERT INTO evidence VALUES('committed-only-in-original-wal')");
       const resolved = await resolveBoardroomEnvironment({ cwd: dir,
-        env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: aliasDir }, knownLegacyCwds: [originalCwd] });
+        env: { ...legacySqlite, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: aliasDir }, knownLegacyCwds: [originalCwd] });
       assert.equal(resolved.writable, true);
       assert.equal(resolved.inventory.sources.length, 1);
       assert.equal((await stat(originalFile)).nlink, 1);
@@ -179,7 +182,7 @@ test("S4 STD001: 普通 symlink 仍共用真实 WAL，独立进程读到已提�
 test("S4 STD002: 仅真正缺失的 journal 目录可忽略，悬挂链接要求恢复且不建目录", async () => {
   await fixture(async dir => {
     const home = path.join(dir, "home"); const state = path.join(home, "state"); await mkdir(state, { recursive: true });
-    const options = { cwd: dir, env: { BOARDROOM_HOME: home } };
+    const options = { cwd: dir, env: { ...legacySqlite, BOARDROOM_HOME: home } };
     assert.equal((await resolveBoardroomEnvironment(options)).startupState, "fresh");
     const missingTarget = path.join(dir, "missing-journal-root"); const journal = path.join(state, "migrations");
     await symlink(missingTarget, journal, "dir");
@@ -203,7 +206,7 @@ test("S4 STD002: 真实不可读的 journal 目录仍严格拒绝", {
     const home = path.join(dir, "home"); const journal = path.join(home, "state/migrations"); await mkdir(journal, { recursive: true });
     await chmod(journal, 0);
     try {
-      await assert.rejects(loadConfig({ cwd: dir, env: { BOARDROOM_HOME: home } }), { code: "config_invalid" });
+      await assert.rejects(loadConfig({ cwd: dir, env: { ...metadataOnlyPg, BOARDROOM_HOME: home } }), { code: "config_invalid" });
       assert.deepEqual(await readdir(path.dirname(journal)), ["migrations"]);
       assert.deepEqual(await readdir(dir), ["home"]);
     } finally { await chmod(journal, 0o700); }
@@ -216,6 +219,7 @@ test("S4-AC02: 清单只读发现唯一旧库、多个不同旧库拒绝默开 f
     const old = path.join(dir, "known-old");
     const file = await seed(path.join(old, "data"), "old-project");
     const before = await readFile(file); const names = await readdir(path.dirname(file));
+    await writeFile(path.join(cwd, "config.json"), JSON.stringify({ dbDriver: "sqlite" }));
     const options = { cwd, env: { BOARDROOM_HOME: path.join(dir, "home") }, knownLegacyCwds: [path.relative(cwd, old)] };
     const one = await inspectLegacyStorage(options);
     assert.equal(one.startupState, "legacy_found");
@@ -242,7 +246,7 @@ test("S4-AC02: 新目标 metadata/journal 不足以激活，显式旧选择也�
     const home = path.join(dir, "home"); await mkdir(path.join(home, "state/migrations"), { recursive: true });
     const oldDir = path.join(dir, "old"); await seed(oldDir, "preserved");
     const config = path.join(dir, "explicit.json"); await writeFile(config, JSON.stringify({ dataDir: oldDir }));
-    const options = { cwd, env: { BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: config } };
+    const options = { cwd, env: { ...legacySqlite, BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: config } };
     await writeFile(path.join(home, "state/storage.json"), JSON.stringify({ layoutVersion: 2, storageId: "store-A" }));
     const metadata = await inspectLegacyStorage(options);
     assert.equal(metadata.startupState, "recovery_required");
@@ -267,13 +271,13 @@ test("S4-AC01: 显式配置 > 用户根 > 旧 cwd；v1 相对数据保持启动 
     await writeFile(path.join(home, "config.json"), JSON.stringify({ port: 4402, dataDir: "home-selected" }));
     const explicit = path.join(files, "explicit.json"); await writeFile(explicit, JSON.stringify({ port: 4403, dataDir: "old-relative" }));
     const homeBefore = process.env["HOME"];
-    const base = { cwd, env: { BOARDROOM_HOME: home } };
+    const base = { cwd, env: { ...metadataOnlyPg, BOARDROOM_HOME: home } };
     const fromHome = await loadConfig(base);
     assert.equal(fromHome.port, 4402); assert.equal(fromHome.dataDir, path.join(canonicalCwd, "home-selected"));
     await writeFile(path.join(cwd, "config.json"), "not selected JSON, must not override explicit selection");
-    const selected = await loadConfig({ cwd, env: { BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: explicit } });
+    const selected = await loadConfig({ cwd, env: { ...metadataOnlyPg, BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: explicit } });
     assert.equal(selected.port, 4403); assert.equal(selected.dataDir, path.join(canonicalCwd, "old-relative"));
-    const override = await loadConfig({ cwd, env: { BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: explicit,
+    const override = await loadConfig({ cwd, env: { ...metadataOnlyPg, BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: explicit,
       AGENT_STUDIO_DATA_DIR: "env-relative", AGENT_STUDIO_PORT: "4404" } });
     assert.equal(override.dataDir, path.join(canonicalCwd, "env-relative")); assert.equal(override.port, 4404);
     assert.equal(process.env["HOME"], homeBefore);
@@ -287,7 +291,7 @@ test("S4-AC01: v2 相对文件资源按配置目录，仅返回 planned，匹配
     const file = path.join(files, "config.json");
     await writeFile(file, JSON.stringify({ layoutVersion: 2, storageId: "store-A", dataDir: "db", stateRoot: "state",
       memoryRoot: "mem", skillsRoot: "skills", runtimeRoot: "runtime", workspacesRoot: "workspaces", artifactsRoot: "artifacts" }));
-    const options = { cwd, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_CONFIG: file } };
+    const options = { cwd, env: { ...metadataOnlyPg, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_CONFIG: file } };
     const resolved = await resolveBoardroomEnvironment(options);
     assert.equal(resolved.config.dataDir, path.join(canonicalFiles, "db"));
     for (const [key, relative] of [["stateRoot", "state"], ["memoryRoot", "mem"], ["skillsRoot", "skills"], ["runtimeRoot", "runtime"], ["workspacesRoot", "workspaces"], ["artifactsRoot", "artifacts"]] as const) {
@@ -309,7 +313,7 @@ test("S4-AC02: 显式已有旧源可以解开多个 legacy 源，新旧混存仍
   await fixture(async dir => {
     const old = path.join(dir, "old"); const cwd = path.join(dir, "cwd");
     await seed(old, "selected"); await seed(path.join(cwd, "data"), "other");
-    const options = { cwd, env: { BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: old } };
+    const options = { cwd, env: { ...legacySqlite, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_DATA_DIR: old } };
     const config = await loadConfig(options);
     assert.equal(config.dataDir, await realpath(old)); assert.equal(config.environment?.startupState, "legacy_found");
     assert.equal(config.environment?.inventory.sources.length, 2);
@@ -352,14 +356,14 @@ test("S4 恢复: 不完整 storageId 配置、损坏 metadata、只有完成 jou
     const options = { cwd: dir, env: { BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: config } };
     await writeFile(config, JSON.stringify({ storageId: "partial-format" }));
     assert.equal((await inspectLegacyStorage(options)).startupState, "recovery_required");
-    await assert.rejects(loadConfig(options), { code: "migration_incomplete" });
+    await assert.rejects(loadConfig({ ...options, env: { ...options.env, ...metadataOnlyPg } }), { code: "migration_incomplete" });
     await writeFile(config, "{}");
     await writeFile(path.join(home, "state/storage.json"), "{ broken metadata");
     assert.equal((await inspectLegacyStorage(options)).startupState, "recovery_required");
     await rm(path.join(home, "state/storage.json"));
     await writeFile(path.join(home, "state/migrations/done.json"), JSON.stringify({ phase: "completed" }));
     assert.equal((await inspectLegacyStorage(options)).startupState, "recovery_required");
-    await assert.rejects(loadConfig(options), { code: "migration_incomplete" });
+    await assert.rejects(loadConfig({ ...options, env: { ...options.env, ...metadataOnlyPg } }), { code: "migration_incomplete" });
     await rm(path.join(home, "state/migrations/done.json"));
     await mkdir(path.join(home, "state/migrations/unknown-format"));
     assert.equal((await inspectLegacyStorage(options)).startupState, "recovery_required");
@@ -375,7 +379,7 @@ test("S4 旧源: 真实文件别名去重；显式旧路径位于计划 state �
     assert.equal(inventory.startupState, "legacy_found"); assert.equal(inventory.sources.length, 1);
     assert.ok(inventory.sources[0]!.locations.length > 1);
     const home = path.join(dir, "legacy-home"); const old = path.join(home, "state"); await seed(old, "legacy-state-dir");
-    const config = await loadConfig({ cwd: dir, env: { BOARDROOM_HOME: home, AGENT_STUDIO_DATA_DIR: old } });
+    const config = await loadConfig({ cwd: dir, env: { ...legacySqlite, BOARDROOM_HOME: home, AGENT_STUDIO_DATA_DIR: old } });
     assert.equal(config.environment?.layoutVersion, 1); assert.equal(config.environment?.startupState, "legacy_found");
   });
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { inspectLegacyStorage, resolveBoardroomEnvironment } from "../src/server/environment.ts";
+import { inspectLegacyStorage, resolveStartupEnvironment } from "../src/server/environment.ts";
 
 // This marker exercises the read-only inventory only; no SQLite client is constructed.
 const legacyHeader = Buffer.from("SQLite format 3\0");
@@ -27,11 +27,11 @@ test("a selected config or directory does not silently switch an already discove
       { AGENT_STUDIO_CONFIG: config },
       { AGENT_STUDIO_DATA_DIR: freshData, AGENT_STUDIO_PG_CONNECTION_STRING: testDescriptor },
     ]) {
-      await assert.rejects(resolveBoardroomEnvironment({
+      await assert.rejects(resolveStartupEnvironment({
         cwd, knownLegacyCwds: [legacy], env: { BOARDROOM_HOME: home, ...select },
       }), { code: "legacy_migration_required" });
     }
-    const explicit = await resolveBoardroomEnvironment({ cwd, knownLegacyCwds: [legacy],
+    const explicit = await resolveStartupEnvironment({ cwd, knownLegacyCwds: [legacy],
       env: { BOARDROOM_HOME: home, AGENT_STUDIO_CONFIG: config, AGENT_STUDIO_DB_DRIVER: "postgres" } });
     assert.equal(explicit.databaseDescriptor.kind, "postgres");
     assert.ok(explicit.writable);
