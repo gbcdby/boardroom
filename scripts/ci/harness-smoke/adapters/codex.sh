@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+[[ $# == 1 ]] || { echo 'usage: codex.sh install|preflight|run' >&2; exit 2; }
+: "${HARNESS_DIR:?private absolute scratch directory required}"
+[[ $HARNESS_DIR = /* && $HARNESS_DIR != / && -O $HARNESS_DIR && ! -L $HARNESS_DIR && $(stat -c %a -- "$HARNESS_DIR") == 700 ]] || exit 2
+d="$HARNESS_DIR/codex"
+cli="$d/pkg/package/vendor/x86_64-unknown-linux-musl/bin/codex"
+integrity='4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA=='
+isolated() {
+  env -i PATH=/usr/bin:/bin HOME="$d/home" CODEX_HOME="$d/config" "$@"
+}
+
+case $1 in
+install)
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || exit 2
+  mkdir -m 700 -- "$d" "$d/pkg" "$d/home" "$d/config" "$d/work"
+  curl -fLSs --proto '=https' --proto-redir '=https' --max-time 90 -o "$d/codex.tgz" \
+    https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-x64.tgz
+  actual=$(openssl dgst -sha512 -binary "$d/codex.tgz" | openssl base64 -A)
+  [[ $actual == "$integrity" ]] || { echo 'Codex: archive pin mismatch' >&2; exit 1; }
+  tar -xzf "$d/codex.tgz" -C "$d/pkg"
+  cd "$d/work"
+  [[ $(isolated "$cli" --version) == "codex-cli 0.179.0" ]] || exit 1
+  printf '%s\n' '{"adapter":"codex","installed_version":"0.179.0"}'
+  ;;
+preflight)
+  cd "$d/work"
+  isolated timeout 30s "$cli" sandbox -P :read-only -- /bin/true
+  printf '%s\n' '{"adapter":"codex","readonly_preflight":true}'
+  ;;
+run)
+  : "${HARNESS_PORT:?}" "${HARNESS_MARKER:?}"
+  model="${HARNESS_MODEL:-qwen-local}"
+  [[ $HARNESS_PORT =~ ^[1-9][0-9]{0,4}$ ]] && (( HARNESS_PORT <= 65535 )) || exit 2
+  [[ $model =~ ^[a-zA-Z0-9._-]{1,80}$ && $HARNESS_MARKER =~ ^[a-zA-Z0-9_]{1,80}$ ]] || exit 2
+  (set -o noclobber; : >"$d/run-started") || exit 2
+  cat >"$d/config/config.toml" <<EOF
+model = "$model"
+model_provider = "loopback"
+approval_policy = "never"
+sandbox_mode = "read-only"
+web_search = "disabled"
+check_for_update_on_startup = false
+[analytics]
+enabled = false
+[features]
+shell_tool = false
+[model_providers.loopback]
+name = "Local Qwen"
+base_url = "http://127.0.0.1:$HARNESS_PORT/v1"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
+EOF
+  cd "$d/work"
+  rc=0
+  isolated timeout 180s "$cli" exec --sandbox read-only --ephemeral \
+    --skip-git-repo-check --json \
+    "Reply with exactly $HARNESS_MARKER. Do not use tools." \
+    </dev/null >"$d/codex.jsonl" 2>"$d/codex.stderr" || rc=$?
+  python3 - "$d/codex.jsonl" "$HARNESS_MARKER" "$rc" <<'PY'
+import hashlib, json, pathlib, sys
+
+path, marker, rc = sys.argv[1:]
+rc = int(rc)
+p = pathlib.Path(path)
+
+def diagnostic(item):
+    msg = item.get("message")
+    msg = msg if isinstance(msg, str) else ""
+    lower = msg.lower()
+    category = next((label for words, label in [
+        (("model metadata", "falling back", "fallback"), "possible-model-metadata"),
+        (("sandbox", "bwrap"), "sandbox"),
+        (("connection refused", "timed out", "http", "stream"), "transport"),
+        (("context window", "token limit"), "context-limit"),
+    ] if any(w in lower for w in words)), "unclassified")
+    return {"severity": "warning" if item.get("severity") == "warning" else "unspecified",
+            "category": category, "message_bytes": len(msg.encode()),
+            "message_sha256": hashlib.sha256(msg.encode()).hexdigest()}
+
+def known_metadata_warning(item):
+    # Codex 0.179.0 serializes warnings via ErrorItem. This exception is
+    # for the local model catalog notice, not any error or fallback route.
+    return (item.get("severity") == "warning"
+            and isinstance(item.get("message"), str)
+            and "model metadata for" in item["message"].lower()
+            and "not found" in item["message"].lower()
+            and "fallback metadata" in item["message"].lower())
+
+def finish(ok, **details):
+    print(json.dumps({"adapter": "codex", "status": "pass" if ok else "fail",
+                      "cli_exit": rc, **details}, sort_keys=True))
+    raise SystemExit(0 if ok else 1)
+
+if p.stat().st_size > 1024 * 1024:
+    finish(False, reason="event-stream-too-large")
+try:
+    events = [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+    if not all(isinstance(e, dict) and isinstance(e.get("type"), str) for e in events):
+        raise ValueError()
+except (UnicodeError, ValueError):
+    finish(False, reason="invalid-event-stream")
+items = [e.get("item") for e in events if e["type"].startswith("item.")]
+if not all(isinstance(i, dict) for i in items):
+    finish(False, reason="invalid-item")
+warnings = [i for i in items if i.get("type") == "error" and known_metadata_warning(i)]
+errors = [i for i in items if i.get("type") == "error" and not known_metadata_warning(i)]
+errors += [e for e in events if e["type"] == "error"]
+failed = sum(e["type"] == "turn.failed" for e in events)
+unexpected = sum(i.get("type") not in {"agent_message", "reasoning", "error"} for i in items)
+if rc or errors or failed or unexpected:
+    finish(False, reason="cli-error-or-unexpected-event", error_count=len(errors),
+           diagnostics=[diagnostic(i) for i in errors[:6]], turn_failed_count=failed,
+           unexpected_item_count=unexpected)
+turns = [e for e in events if e["type"] == "turn.completed"]
+messages = [e["item"].get("text") for e in events if e["type"] == "item.completed"
+            and e["item"].get("type") == "agent_message"]
+tokens = turns[0].get("usage", {}).get("output_tokens") if len(turns) == 1 and isinstance(turns[0].get("usage"), dict) else None
+if (type(tokens) is not int or tokens <= 0 or len(messages) != 1
+        or not isinstance(messages[0], str) or not messages[0].strip()):
+    finish(False, reason="missing-or-ambiguous-turn-evidence")
+finish(True, completed_turns=1, output_tokens=tokens, marker_exact=(messages[0].strip() == marker),
+       tool_items=0, known_catalog_warning_count=len(warnings))
+PY
+  ;;
+*) exit 2 ;;
+esac

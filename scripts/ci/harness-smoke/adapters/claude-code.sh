@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${HARNESS_DIR:?missing HARNESS_DIR}"
+[[ $HARNESS_DIR == /* ]] || exit 2
+for d in "$HARNESS_DIR" "$HARNESS_DIR/config" "$HARNESS_DIR/home" "$HARNESS_DIR/work"; do
+  [[ -d $d && ! -L $d && -O $d && $(stat -c %a -- "$d") == 700 ]] || { echo 'Claude: invalid private directory' >&2; exit 2; }
+done
+version=2.1.351
+asset=https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.351.tgz
+archive_hash='/P3ZLAFSDDfeEs2Uo3HSZ/g1RPOdNJ4Jl5n+aGNiFbvDyazzBlUj7AP+CX876oRwCgfTugSvRz5AG74gL7JdYg=='
+exe_hash='z9Znw8EeXYZ4vCIwppVTvTlBMy+xY7IB3KcYdYRECFA='
+exe="$HARNESS_DIR/claude"
+base_env=(env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$HARNESS_DIR/home" CLAUDE_CONFIG_DIR="$HARNESS_DIR/config" TMPDIR="$HARNESS_DIR/config" DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 DISABLE_NONESSENTIAL_MODEL_CALLS=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1)
+hash_b64() { openssl dgst "$1" -binary -- "$2" | openssl base64 -A; }
+preflight() {
+  [[ -x $exe && ! -L $exe && $(hash_b64 -sha256 "$exe") == "$exe_hash" ]] || { echo 'Claude: binary pin mismatch' >&2; exit 1; }
+  local got
+  got=$(cd "$HARNESS_DIR/work" && timeout -k 2s 15s "${base_env[@]}" "$exe" --version 2>/dev/null)
+  [[ $got == "$version" || $got == "$version (Claude Code)" ]] || { echo 'Claude: version mismatch' >&2; exit 1; }
+  printf 'claude-code version=%s pin=verified\n' "$version"
+}
+case "${1-}" in
+  install)
+    [[ $(uname -s):$(uname -m) == Linux:x86_64 ]] || { echo 'Claude: unsupported runner platform' >&2; exit 1; }
+    tmp=$(mktemp -d -- "$HARNESS_DIR/.claude-install.XXXXXXXX")
+    trap 'rm -rf -- "$tmp"' EXIT
+    curl --fail --silent --show-error --proto '=https' --connect-timeout 15 --max-time 150 --output "$tmp/package.tgz" "$asset"
+    [[ $(hash_b64 -sha512 "$tmp/package.tgz") == "$archive_hash" ]] || { echo 'Claude: archive pin mismatch' >&2; exit 1; }
+    tar -xOzf "$tmp/package.tgz" package/claude > "$tmp/claude"
+    [[ $(hash_b64 -sha256 "$tmp/claude") == "$exe_hash" ]] || { echo 'Claude: extracted binary pin mismatch' >&2; exit 1; }
+    chmod 700 -- "$tmp/claude"
+    mv -fT -- "$tmp/claude" "$exe"
+    ;;
+  preflight) preflight ;;
+  run)
+    preflight
+    : "${HARNESS_PORT:?missing HARNESS_PORT}" "${HARNESS_MODEL:?missing HARNESS_MODEL}" "${HARNESS_MARKER:?missing HARNESS_MARKER}"
+    [[ $HARNESS_PORT =~ ^[1-9][0-9]{0,4}$ && $HARNESS_PORT -le 65535 && $HARNESS_MODEL =~ ^[A-Za-z0-9._-]{1,64}$ && $HARNESS_MARKER =~ ^[A-Za-z0-9_\ -]{1,64}$ ]] || { echo 'Claude: invalid synthetic parameters' >&2; exit 2; }
+    cd -- "$HARNESS_DIR/work"
+    shopt -s dotglob nullglob
+    entries=(*)
+    ((${#entries[@]} == 0)) || { echo 'Claude: work directory not empty' >&2; exit 2; }
+    stdout=$(mktemp -- "$HARNESS_DIR/.claude-result.XXXXXXXX")
+    stderr=$(mktemp -- "$HARNESS_DIR/.claude-stderr.XXXXXXXX")
+    trap 'rm -f -- "$stdout" "$stderr"' EXIT
+    rc=0
+    timeout -k 5s 120s "${base_env[@]}" ANTHROPIC_BASE_URL="http://127.0.0.1:$HARNESS_PORT" ANTHROPIC_AUTH_TOKEN=local-smoke-only ANTHROPIC_MODEL="$HARNESS_MODEL" "$exe" -p --model "$HARNESS_MODEL" --output-format json --max-turns 1 --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources '' --no-session-persistence "Reply with only this exact marker: $HARNESS_MARKER" >"$stdout" 2>"$stderr" || rc=$?
+    if ((rc != 0)); then printf 'Claude: invocation failed (exit=%s; raw output withheld)\n' "$rc" >&2; exit "$rc"; fi
+    python3 - "$stdout" "$HARNESS_MARKER" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as f:
+        value = json.load(f)
+    assert isinstance(value, dict) and value['type'] == 'result' and value['subtype'] == 'success'
+    assert value['is_error'] is False and type(value['num_turns']) is int and value['num_turns'] == 1
+    assert value.get('stop_reason') in ('end_turn', 'stop_sequence') and value.get('permission_denials') == []
+    assert isinstance(value['result'], str) and value['result'].strip()
+except (OSError, ValueError, KeyError, AssertionError):
+    sys.exit('Claude: invalid or incomplete one-turn result (raw output withheld)')
+print('claude-code inference=completed turns=1 tools=disabled marker_match=' + ('yes' if value['result'].strip() == sys.argv[2] else 'no'))
+PY
+    ;;
+  *) echo 'usage: claude-code.sh install|preflight|run' >&2; exit 2 ;;
+esac

@@ -1,0 +1,104 @@
+name: Harness 免费本地模型验收
+
+on:
+  workflow_dispatch:
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ github.repository_id == '1428690613' && github.ref == 'refs/heads/main' &&
+        github.actor_id == '137158171' && github.triggering_actor == 'gbcdby' &&
+        github.run_attempt == '1' &&
+        (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'issues' && github.event.action == 'closed' &&
+         github.event.issue.state_reason == 'completed' && github.event.issue.number == 404 &&
+         format('{0}', github.event.issue.id) == '7094364392')) &&
+        'boardroom-harness-smoke-main' || format('boardroom-harness-ignored-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    # 仅仓库所有者手动触发；无关事件在分配 runner 前跳过。
+    if: >-
+      ${{ github.repository_id == '1428690613' && github.ref == 'refs/heads/main' &&
+          github.actor_id == '137158171' && github.triggering_actor == 'gbcdby' &&
+          github.run_attempt == '1' &&
+          (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'issues' && github.event.action == 'closed' &&
+           github.event.issue.state_reason == 'completed' && github.event.issue.number == 404 &&
+           format('{0}', github.event.issue.id) == '7094364392')) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.registry.outputs.matrix }}
+    steps:
+      - name: 核对平台身份和分支
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR_ID" = 137158171
+          test "$GITHUB_TRIGGERING_ACTOR" = gbcdby
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          if [[ "$GITHUB_EVENT_NAME" == issues ]]; then
+            jq -e '.repository.id == 1428690613 and .action == "closed" and
+              .issue.id == 7094364392 and .issue.number == 404 and
+              .issue.state == "closed" and .issue.state_reason == "completed" and
+              .sender.id == 137158171 and .sender.login == "gbcdby"' "$GITHUB_EVENT_PATH" >/dev/null
+          else
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          fi
+          printf 'source=%s run=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 验证注册和证据合同
+        id: registry
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/harness-smoke/test_contract.py
+          printf 'matrix=%s\n' "$(python3 scripts/ci/harness-smoke/run.py matrix)" >>"$GITHUB_OUTPUT"
+
+  smoke:
+    needs: plan
+    name: Harness / ${{ matrix.id }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: 运行各自的隔离合成回合
+        env:
+          HARNESS_ID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'image=%s version=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+          python3 scripts/ci/harness-smoke/run.py run "$HARNESS_ID"
+
+  result:
+    needs: [plan, smoke]
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    name: 核对所有已注册 Harness
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - name: 任何适用作业失败或跳过均不通过
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN_RESULT" = success
+          test "$SMOKE_RESULT" = success
+          echo 'HARNESS_SMOKE_MATRIX_PASS'
