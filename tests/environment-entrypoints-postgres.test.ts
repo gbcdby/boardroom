@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawnSync, fork } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -17,7 +20,7 @@ import type { JoinResult } from "../src/server/mcp/core.ts";
 import { createMemoryReaderObservation, withCleanup } from "./helpers/memory-reader-observer.ts";
 import { Client as PgClient } from "pg";
 
-import { root, stdioEntry, cleanEnv, closeHttpFixture, expectedMemory, assertStoredMemory } from "./helpers/entrypoint-observations.ts";
+import { root, stdioEntry, cleanEnv, expectedMemory, assertStoredMemory } from "./helpers/entrypoint-observations.ts";
 
 test("S4-AC01: stdio 显式缺失配置在 connect/migrate/建目录前失败", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "boardroom-entry-"));
@@ -117,6 +120,7 @@ const mkdir = fs.mkdirSync; fs.mkdirSync = (...args) => { fs.writeSync(3,'mkdir\
     const pg = path.join(dir, "pg.json"); await writeFile(pg, JSON.stringify({ dbDriver: "postgres", extra: secret }));
     const v2 = path.join(dir, "v2.json"); await writeFile(v2, JSON.stringify({ layoutVersion: 2, storageId: "unactivated", pgConnectionString: "postgres://tester@127.0.0.1:1/not_opened" }));
     const cases = [
+      {}, // No configured driver and no dedicated application DSN.
       { AGENT_STUDIO_CONFIG: path.join(dir, "missing.json") },
       { AGENT_STUDIO_CONFIG: broken }, { AGENT_STUDIO_CONFIG: pg },
       { BOARDROOM_HOME: "relative-home" }, { AGENT_STUDIO_CONFIG: v2 },
@@ -170,20 +174,41 @@ test("PG 端到端检查不会使用应用连接串作为测试连接串", { tim
   }
 });
 
+async function loopbackTestPort(): Promise<number> {
+  const portLease = createServer();
+  portLease.listen(0, "127.0.0.1");
+  await once(portLease, "listening");
+  const address = portLease.address();
+  assert.ok(address && typeof address !== "string");
+  await new Promise<void>((resolve, reject) => portLease.close(error => error ? reject(error) : resolve()));
+  return address.port;
+}
+
+const HTTP_ENTRY = path.join(root, "src/server/index.ts");
 const pgUrl = process.env["AGENT_STUDIO_PG_TEST_URL"]?.trim();
 const requirePg = process.env["BOARDROOM_REQUIRE_PG_TESTS"] === "1";
 test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用默认 PG 源与记忆，绝不创建 SQLite", {
   skip: pgUrl || requirePg ? false : "未配置专用 AGENT_STUDIO_PG_TEST_URL，不借用应用数据库", timeout: 30_000,
 }, async t => {
   assert.ok(pgUrl, "必须配置专用 AGENT_STUDIO_PG_TEST_URL");
-  const dir = await mkdtemp(path.join(tmpdir(), "boardroom-pg-entry-"));
   const schema = `env_${randomUUID().replaceAll("-", "")}`;
-  const admin = new PgClient({ connectionString: pgUrl }); await admin.connect();
-  const url = new URL(pgUrl); url.searchParams.set("options", `-c search_path=${schema}`);
-  const db = createDbDriver({ dbDriver: "postgres", pgConnectionString: url.href });
+  let tempDir: string | undefined;
+  let admin: PgClient | undefined;
+  let seedDriver: ReturnType<typeof createDbDriver> | undefined;
+  let schemaCreated = false;
+  let seederClosed = true;
+  let stdioClosureUncertain = false;
+  let httpClosed = true;
   let stopHttp: (() => Promise<void>) | undefined;
   await withCleanup(async () => {
+    const dir = tempDir = await mkdtemp(path.join(tmpdir(), "boardroom-pg-entry-"));
+    const url = new URL(pgUrl); url.searchParams.set("options", `-c search_path=${schema}`);
+    admin = new PgClient({ connectionString: pgUrl });
+    await admin.connect();
     await admin.query(`CREATE SCHEMA "${schema}"`);
+    schemaCreated = true;
+    const db = seedDriver = createDbDriver({ dbDriver: "postgres", pgConnectionString: url.href });
+    seederClosed = false;
     await db.connect(); await db.migrate(migrations);
     const repos = createRepositories(db);
     const fixtures: { projectId: string; groupId: string }[] = [];
@@ -194,26 +219,54 @@ test("S4-AC01 PostgreSQL: HTTP/stdio 跨 cwd 共用默认 PG 源与记忆，绝�
     }
     const httpCwd = path.join(dir, "http"); const stdioCwd = path.join(dir, "stdio"); await mkdir(httpCwd); await mkdir(stdioCwd);
     const config = path.join(dir, "pg.json");
-    await writeFile(config, JSON.stringify({ dataDir: path.join(dir, "management"), pgConnectionString: url.href }));
+    const port = await loopbackTestPort();
+    const httpUrl = `http://127.0.0.1:${port}`;
+    await writeFile(config, JSON.stringify({ dataDir: path.join(dir, "management"), port, pgConnectionString: url.href }));
     const env = cleanEnv({ BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_CONFIG: config, AGENT_STUDIO_LOG_LEVEL: "error" });
     const expectedDatabase = { kind: "postgres" as const, connectionString: url.href };
     const httpObservation = await createMemoryReaderObservation(dir, "pg-http");
-    const script = path.join(dir, "http.mjs"); const moduleUrl = (relative: string) => JSON.stringify(pathToFileURL(path.join(root, relative)).href);
-    await writeFile(script, `import { loadConfig } from ${moduleUrl("src/server/config.ts")};
-import { startServer } from ${moduleUrl("src/server/server.ts")};
-import { createLogger } from ${moduleUrl("src/server/logger.ts")};
-const server = await startServer({config:{...await loadConfig(),port:0},logger:createLogger({write:()=>{}})});
-process.send({url:server.url,mcpUrl:server.mcpUrl,kind:server.database.kind});
-process.on('message',async()=>{await server.close();process.disconnect();});`);
-    const http = fork(script, [], { cwd: httpCwd, env, execArgv: ["--import", httpObservation.preload], stdio: ["ignore", "ignore", "pipe", "ipc"] });
-    const exited = once(http, "exit");
-    stopHttp = () => httpObservation.closeAndAudit(expectedDatabase, () => closeHttpFixture(http, exited));
-    const [ready] = await Promise.race([once(http, "message"), exited.then(() => { throw new Error("PG HTTP fixture exited before ready"); })]) as [{ url: string; mcpUrl: string; kind: string }];
-    assert.equal(ready.kind, "postgres");
-    const projects = await (await fetch(`${ready.url}/api/projects`)).json() as { projects: { id: string }[] };
+    const http = spawn(process.execPath, ["--import", httpObservation.preload, HTTP_ENTRY],
+      { cwd: httpCwd, env: { ...env, AGENT_STUDIO_LOG_LEVEL: "info" }, stdio: ["ignore", "pipe", "ignore"] });
+    httpClosed = false;
+    const exited = once(http, "close");
+    const lines = createInterface({ input: http.stdout });
+    stopHttp = () => httpObservation.closeAndAudit(expectedDatabase, async () => {
+      try {
+        assert.equal(http.exitCode, null, "HTTP process must still be alive at shutdown");
+        assert.equal(http.signalCode, null);
+        assert.ok(http.kill("SIGTERM"), "HTTP process did not accept shutdown");
+        const [code, signal] = await Promise.race([exited, delay(5000, undefined, { ref: false }).then(() => { throw new Error("HTTP shutdown timeout"); })]);
+        assert.deepEqual({ code, signal }, { code: 0, signal: null });
+        httpClosed = true;
+      } finally {
+        lines.close();
+        if (http.exitCode === null && http.signalCode === null) {
+          http.kill("SIGKILL");
+          await Promise.race([exited.catch(() => undefined), delay(3000, undefined, { ref: false })]);
+        }
+      }
+    });
+    const firstReady = new Promise<{ url: string; database: string }>(resolve => {
+      lines.on("line", line => {
+        let record: { msg?: string; url?: string; database?: string };
+        try { record = JSON.parse(line); } catch { return; }
+        if (record?.msg === "服务已启动" && typeof record.url === "string" && typeof record.database === "string") {
+          resolve({ url: record.url, database: record.database });
+        }
+      });
+    });
+    const ready = await Promise.race([
+      firstReady,
+      exited.then(() => { throw new Error("PG HTTP process exited before ready"); }),
+      delay(8000, undefined, { ref: false }).then(() => { throw new Error("PG HTTP process startup timeout"); }),
+    ]);
+    assert.deepEqual(ready, { url: httpUrl, database: "postgres" });
+    const response = await fetch(`${ready.url}/api/projects`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    const projects = await response.json() as { projects: { id: string }[] };
     assert.deepEqual(projects.projects.map(p => p.id).sort(), fixtures.map(p => p.projectId).sort());
     for (const [i, fixture] of fixtures.entries()) {
-      const transport = new StreamableHTTPClientTransport(new URL(ready.mcpUrl));
+      const transport = new StreamableHTTPClientTransport(new URL("/mcp", ready.url));
       const client = new Client({ name: "PG HTTP", version: "1" });
       const stdioObservation = await createMemoryReaderObservation(dir, `pg-stdio-${i}`);
       const stdio = new StdioClientTransport({ command: process.execPath, args: ["--import", stdioObservation.preload, stdioEntry], cwd: stdioCwd, stderr: "ignore",
@@ -232,6 +285,7 @@ process.on('message',async()=>{await server.close();process.disconnect();});`);
           updatedBy: { kind: "agent", actorId: joined.memberId, agentId: joined.agentId, displayName: join.displayName }, source: "agent" });
         const stored = { ...fixture, agentId: joined.agentId, documentId, text };
         await assertStoredMemory(client, stored, fixtures[1 - i]!.projectId);
+        stdioClosureUncertain = true;
         await other.connect(stdio as unknown as Parameters<Client["connect"]>[0]);
         const observed = (await other.callTool({ name: "join", arguments: join })).structuredContent as unknown as JoinResult;
         assert.equal(observed.ok, true); assert.equal(observed.agentId, joined.agentId); assert.equal(observed.projectId, fixture.projectId);
@@ -239,10 +293,18 @@ process.on('message',async()=>{await server.close();process.disconnect();});`);
           injection: await stdioObservation.assertInjection(observed.context.memory, expectedMemory(stored), expectedDatabase) }));
         await assertStoredMemory(other, stored, fixtures[1 - i]!.projectId);
       }, () => transport.terminateSession(), () => client.close(),
-      () => stdioObservation.closeAndAudit(expectedDatabase, () => other.close(), () => stdio.close()));
+      async () => {
+        await stdioObservation.closeAndAudit(expectedDatabase, () => other.close(), () => stdio.close());
+        stdioClosureUncertain = false;
+      });
     }
     assert.deepEqual(await readdir(httpCwd), []); assert.deepEqual(await readdir(stdioCwd), []);
     assert.equal((await readdir(dir)).includes("management"), false);
-  }, () => stopHttp?.(), () => db.close(), () => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`),
-  () => admin.end(), () => rm(dir, { recursive: true, force: true }));
+  }, () => stopHttp?.(), async () => {
+    if (seedDriver) { await seedDriver.close(); seederClosed = true; }
+  }, async () => {
+    if (!schemaCreated) return;
+    assert.ok(httpClosed && seederClosed && !stdioClosureUncertain, "Fixture closure uncertain; keep its owned PostgreSQL schema");
+    await admin!.query(`DROP SCHEMA "${schema}" CASCADE`);
+  }, () => admin?.end(), () => tempDir && rm(tempDir, { recursive: true, force: true }));
 });

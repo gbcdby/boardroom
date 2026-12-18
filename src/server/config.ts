@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG_FILE = "config.json";
 /** 持久化驱动种类（F1 #46）；与连接工厂的 DbDriver.kind 对应。 */
 export type DbDriverKind = "sqlite" | "postgres";
 
-/** F1 #46：默认持久化驱动。阶段 1 行为保持 SQLite，PG 需显式配置。 */
+/** F1 #46：默认持久化驱动；兼容 SQLite 必须在启动时显式选择。 */
 export const DEFAULT_DB_DRIVER: DbDriverKind = "postgres";
 
 /** 阶段 4 有效缺省；旧的手工 AppConfig 由 resolveMemoryConfig 补齐。 */
