@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
 /** 临时 SQLite 浏览器夹具。所有总结内容为 synthetic UI 通道样本，不执行模型。 */
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -97,19 +98,21 @@ export async function seedMemoryBrowser(repos, service) {
 async function main() {
   const directory = await mkdtemp(path.join(tmpdir(), "boardroom-memory-web-"));
   let server;
+  let database;
   let closing;
   const close = (code = 0) => closing ??= (async () => {
-    try { await server?.close(); } finally { await rm(directory, { recursive: true, force: true }); }
+    try { await server?.close(); await database?.close(); } finally { await rm(directory, { recursive: true, force: true }); }
   })().then(() => process.exit(code), () => process.exit(1));
   process.on("SIGTERM", () => { void close(); });
   process.on("SIGINT", () => { void close(); });
   try {
-    server = await startServer({ config: { port: 0, dbDriver: "sqlite", dataDir: directory, heartbeat: { intervalMs: 1000, timeoutMs: 10000 }, configFile: null },
+    database = await openBrowserTestDatabase();
+    server = await startServer({ config: { port: 0, ...database.config, dataDir: directory, heartbeat: { intervalMs: 1000, timeoutMs: 10000 }, configFile: null },
       logger: createLogger({ write: () => {} }), webRoot: path.resolve(import.meta.dirname, "../dist/web") });
     const repos = createRepositories(server.database), runtime = getMemoryRuntime(server.database);
     const service = createMemoryService({ repos, config: runtime.config, injectionReader: runtime.reader, readVisibleMessages: async () => [] });
     const fixture = await seedMemoryBrowser(repos, service);
-    process.stdout.write(`${JSON.stringify({ url: server.url, ...fixture })}\n`);
+    process.stdout.write(`${JSON.stringify({ url: server.url, driver: server.database.kind, ...fixture })}\n`);
     const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
     for await (const line of input) {
       const command = JSON.parse(line);
@@ -118,7 +121,7 @@ async function main() {
     }
     await close();
   } catch (error) {
-    process.stderr.write(`memory_web_fixture_failed: ${error instanceof Error ? error.stack : "unknown"}\n`);
+    process.stderr.write(`memory_web_fixture_failed: ${error instanceof Error ? error.name : "unknown"}\n`);
     await close(1);
   }
 }

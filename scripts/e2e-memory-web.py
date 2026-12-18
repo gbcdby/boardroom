@@ -306,7 +306,7 @@ def main():
     output = args.artifacts.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-              "worktree": subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / real HTTP / temporary SQLite / synthetic summary content / no model invocation"}
+              "worktree": subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / real HTTP / temporary PostgreSQL / synthetic summary content / no model invocation"}
     fixture = None
     try:
         report["phase"] = "fixture_start"
@@ -318,6 +318,8 @@ def main():
         data = json.loads(line)
         parsed = urlsplit(data["url"])
         assert parsed.hostname == "127.0.0.1" and parsed.scheme == "http"
+        assert data["driver"] == "postgres", "运行时未使用 PostgreSQL"
+        report["databaseDriver"] = data["driver"]
         report["fixtureScope"] = data["evidenceScope"]
         with sync_playwright() as playwright:
             report["phase"] = "browser_start"
@@ -347,6 +349,8 @@ def main():
             fixture.stdin.close()
             try: fixture.wait(timeout=10)
             except subprocess.TimeoutExpired: fixture.terminate(); fixture.wait(timeout=5)
+            if fixture.returncode != 0 and report["status"] == "PASS":
+                report.update(status="FAIL", error="fixture_cleanup_failed")
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
         print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "PASS" else 1

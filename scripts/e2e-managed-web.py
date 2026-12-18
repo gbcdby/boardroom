@@ -261,6 +261,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ci", action="store_true", help="浏览器不可用也必须判定失败")
     parser.add_argument("--artifacts", type=Path, default=ROOT / ".agent-output/managed-web-e2e")
+    parser.add_argument("--chromium", type=Path, help="使用已有 Chromium；CI 默认用 Playwright 安装的版本")
     args = parser.parse_args()
     ci = args.ci or os.environ.get("CI", "").lower() == "true"
     artifacts = args.artifacts.resolve()
@@ -283,11 +284,13 @@ def main() -> int:
         fixture = json.loads(line)
         parsed = urlsplit(fixture["url"])
         assert parsed.scheme == "http" and parsed.hostname == "127.0.0.1" and parsed.port
+        assert fixture["driver"] == "postgres", "运行时未使用 PostgreSQL"
+        report["databaseDriver"] = fixture["driver"]
         assert fixture["hostScenario"] == "missing-configured-cli"
         report["hostScenario"] = fixture["hostScenario"]
         with sync_playwright() as playwright:
             try:
-                browser = playwright.chromium.launch(headless=True)
+                browser = playwright.chromium.launch(headless=True, **({"executable_path": str(args.chromium)} if args.chromium else {}))
             except PlaywrightError as error:
                 if not ci and re.search(r"Operation not permitted|Permission denied|Executable doesn't exist", str(error), re.I):
                     report.update(status="NOT_RUN_LOCAL", reason="browser_launch_environment_blocked", detail=str(error)[:2500])

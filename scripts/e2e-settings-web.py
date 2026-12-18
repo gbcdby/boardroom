@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生产 HTTP + 临时 SQLite + 真实 Chromium 的只读设置页验收。"""
+"""生产 HTTP + 临时 PostgreSQL + 真实 Chromium 的只读设置页验收。"""
 from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
@@ -33,7 +33,7 @@ def read_settings(page, origin):
     response = page.request.get(origin + "/api/settings")
     assert response.ok, (response.status, response.text())
     assert response.headers["cache-control"] == "no-store"
-    assert not re.search(r"secret-canary|query-canary|unknown-config-canary|environment-canary|private-db", response.text())
+    assert not re.search(r"secret-canary|query-canary|unknown-config-canary|environment-canary|settings-active-dsn-canary|private-db", response.text())
     return response.json()["settings"]
 
 
@@ -84,6 +84,7 @@ def exercise(page, context, fixture, process, output, report):
     actual = read_settings(page, origin)
     assert actual["service"]["httpBaseUrl"] == origin
     assert actual["service"]["port"] == urlsplit(origin).port
+    assert actual["storage"]["driver"] == "postgres"
     assert actual["storage"]["dataDirectory"] == fixture["dataDirectory"]
     assert actual["configuration"]["filePath"] == fixture["configFile"]
     assert actual["heartbeat"]["intervalMs"] == fixture["initial"]["heartbeatIntervalMs"]
@@ -108,7 +109,7 @@ def exercise(page, context, fixture, process, output, report):
             expect(page.locator(".settings-page").get_by_role("button", name=re.compile("保存|重启"))).to_have_count(0)
             expect(page.locator(".settings-page img, .settings-page script")).to_have_count(0)
             assert page.evaluate("() => typeof globalThis.settingsXss") == "undefined"
-            assert not re.search(r"secret-canary|query-canary|unknown-config-canary|environment-canary", page.locator("body").inner_text())
+            assert not re.search(r"secret-canary|query-canary|unknown-config-canary|environment-canary|settings-active-dsn-canary", page.locator("body").inner_text())
             if width == 390:
                 for test_id in ("settings-refresh", "settings-copy-mcp"):
                     assert page.get_by_test_id(test_id).bounding_box()["height"] >= 44
@@ -198,7 +199,8 @@ def exercise(page, context, fixture, process, output, report):
     refresh(page, origin)
     expect(row(page, "消息总结阈值")).to_contain_text(f"{fixture['initial']['messageThreshold']} 条")
     assert read_settings(page, origin) == actual
-    assert fixture_command(process, "restart")["url"] == origin
+    restarted = fixture_command(process, "restart")
+    assert restarted["url"] == origin and restarted["driver"] == "postgres"
     refresh(page, origin)
     expect(row(page, "消息总结阈值")).to_contain_text(f"{fixture['updated']['messageThreshold']} 条")
     expect(row(page, "心跳超时")).to_contain_text("24 秒")
@@ -226,7 +228,7 @@ def main():
     output = args.artifacts.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-              "worktree": subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / production HTTP / temporary SQLite / no model invocation"}
+              "worktree": subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / production HTTP / temporary PostgreSQL / no model invocation"}
     fixture = None
     try:
         report["phase"] = "fixture_start"
@@ -236,6 +238,8 @@ def main():
         line = fixture.stdout.readline()
         assert line, "设置临时服务未返回地址：" + fixture.stderr.read(3000)
         data = json.loads(line)
+        assert data["driver"] == "postgres", "运行时未使用 PostgreSQL"
+        report["databaseDriver"] = data["driver"]
         parsed = urlsplit(data["url"])
         assert parsed.hostname == "127.0.0.1" and parsed.scheme == "http"
         report["fixtureScope"] = data["scope"]
@@ -267,6 +271,8 @@ def main():
             fixture.stdin.close()
             try: fixture.wait(timeout=10)
             except subprocess.TimeoutExpired: fixture.terminate(); fixture.wait(timeout=5)
+            if fixture.returncode != 0 and report["status"] == "PASS":
+                report.update(status="FAIL", error="fixture_cleanup_failed")
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
         print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "PASS" else 1

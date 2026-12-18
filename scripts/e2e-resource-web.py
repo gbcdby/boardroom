@@ -69,6 +69,7 @@ class Fixture:
     def start(self):
         self.ready = self.receive(45)
         assert self.ready.get("event") == "ready", self.ready
+        assert self.ready["driver"] == "postgres", "运行时未使用 PostgreSQL"
         assert self.ready["stdioPid"] != self.ready["fixturePid"], self.ready
         return self.ready
 

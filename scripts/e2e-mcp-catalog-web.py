@@ -447,6 +447,7 @@ def main():
     fixture = desktop = None
     try:
         fixture = Fixture(output); report["fixture"] = fixture.data
+        assert fixture.data["driver"] == "postgres", "运行时未使用 PostgreSQL"
         report["phase"] = "browser_start"
         if args.native_desktop:
             binding = load_runtime_binding(args.runtime_binding); report["runtime"] = runtime_identity(binding)

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** 阶段 3 浏览器验收：独立 SQLite + 干净 Git 候选。合成报告仅验证 UI，绝不作为真实模型证据。 */
+/** 阶段 3 浏览器验收：独立 PostgreSQL + 干净 Git 候选。合成报告仅验证 UI，绝不作为真实模型证据。 */
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,13 +12,16 @@ import { createRepositories } from "../src/server/db/repositories.ts";
 import { createTaskService } from "../src/server/tasks/service.ts";
 import { actorForMember, ownerActor } from "../src/server/authz/actors.ts";
 
+import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+
 const execFileAsync = promisify(execFile);
 const root = await mkdtemp(path.join(tmpdir(), "boardroom-tasks-web-"));
 const repoPath = path.join(root, "candidate");
 let server;
+let database;
 let closing;
 function close(code = 0) {
-  closing ??= (async () => { try { await server?.close(); } finally { await rm(root, { recursive: true, force: true }); } })().then(() => process.exit(code), () => process.exit(1));
+  closing ??= (async () => { try { await server?.close(); await database?.close(); } finally { await rm(root, { recursive: true, force: true }); } })().then(() => process.exit(code), () => process.exit(1));
   return closing;
 }
 process.on("SIGTERM", () => { void close(); });
@@ -26,6 +29,7 @@ process.on("SIGINT", () => { void close(); });
 process.stdin.resume(); process.stdin.on("end", () => { void close(); });
 
 try {
+  database = await openBrowserTestDatabase();
   await mkdir(repoPath);
   const git = (...args) => execFileAsync("git", args, { cwd: repoPath });
   await git("init", "--quiet");
@@ -37,7 +41,7 @@ try {
   await git("add", "greeting.js");
   await git("-c", "user.name=Boardroom UI Fixture", "-c", "user.email=ui-fixture@example.invalid", "commit", "--quiet", "-m", "增加问候函数");
   server = await startServer({
-    config: { port: 0, dbDriver: "sqlite", dataDir: path.join(root, "data"), heartbeat: { intervalMs: 1000, timeoutMs: 10000 }, configFile: null },
+    config: { port: 0, ...database.config, dataDir: path.join(root, "data"), heartbeat: { intervalMs: 1000, timeoutMs: 10000 }, configFile: null },
     logger: createLogger({ write: () => {} }), webRoot: path.resolve(import.meta.dirname, "../dist/web"),
   });
   const repos = createRepositories(server.database);
@@ -117,8 +121,8 @@ try {
   }
   const second = records[1];
   await service.create({ actor: ownerActor(second.project.id) }, second.project.id, { title: "乙项目独立任务", body: "仅属于项目乙", assigneeMemberId: second.members[0].id });
-  process.stdout.write(`${JSON.stringify({ url: server.url, records, repoPath, fixedPoint, reviewTaskId: review.id, recoveryTasks, evidenceScope: "synthetic-ui-reports-not-model-acceptance" })}\n`);
+  process.stdout.write(`${JSON.stringify({ url: server.url, driver: server.database.kind, records, repoPath, fixedPoint, reviewTaskId: review.id, recoveryTasks, evidenceScope: "synthetic-ui-reports-not-model-acceptance" })}\n`);
 } catch (error) {
-  process.stderr.write(`tasks_web_fixture_failed: ${error instanceof Error ? error.stack : "unknown"}\n`);
+  process.stderr.write(`tasks_web_fixture_failed: ${error instanceof Error ? error.name : "unknown"}\n`);
   await close(1);
 }
