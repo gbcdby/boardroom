@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const outDir = path.join(root, ".agent-output", "local-ci");
-mkdirSync(outDir, { recursive: true });
 
 const argv = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -20,6 +19,14 @@ const jobs = Math.max(1, Number(option("jobs", 4)) || 4);
 const skipWeb = Boolean(option("no-web", false));
 const skipNative = Boolean(option("no-native", false));
 const skipLocalLimited = Boolean(option("skip-local-limited", false));
+const hostPreflightArgs = argv.filter(arg => arg === "--darwin-host-preflight" || arg.startsWith("--darwin-host-preflight="));
+const darwinHostPreflight = hostPreflightArgs.length !== 0;
+if (darwinHostPreflight && (argv.length !== 1 || argv[0] !== "--darwin-host-preflight"
+    || process.platform !== "darwin" || process.arch !== "arm64")) {
+  throw new Error("--darwin-host-preflight must be used alone on the accepted macOS arm64 host");
+}
+
+mkdirSync(outDir, { recursive: true });
 
 const results = [];
 const started = Date.now();
@@ -104,9 +111,21 @@ function preflight() {
   else if (skipNative) {
     skip("darwin maintenance acceptance", "--no-native was set");
     skip("darwin maintenance regression", "--no-native was set");
+  } else if (darwinHostPreflight) {
+    // Positive files only. The host guards/APFS/artifact checks do not open a
+    // database. Building the existing compatibility extension remains necessary
+    // for the unchanged production availability guard; it does not run SQLite.
+    run("Darwin host-only native acceptance", process.execPath,
+      ["--test", "--test-reporter=tap", "--test-timeout=60000", "--test-concurrency=1", "tests/maintenance-darwin.acceptance.ts"]);
+    run("Darwin host-only regression", process.execPath,
+      ["--test", "--test-reporter=tap", "--test-timeout=60000", "--test-concurrency=1",
+        "tests/maintenance-platform.test.ts", "tests/maintenance-objects.test.ts"]);
+    skip("legacy SQLite-only acceptance", "not part of the host-only preflight");
+    skip("Darwin PostgreSQL maintenance acceptance", "NOT_RUN: this entry has no PostgreSQL service");
   } else {
     run("darwin maintenance acceptance", process.execPath,
-      ["--test", "--test-reporter=tap", "--test-timeout=60000", "--test-concurrency=1", "tests/maintenance-darwin.acceptance.ts"]);
+      ["--test", "--test-reporter=tap", "--test-timeout=60000", "--test-concurrency=1",
+        "tests/maintenance-darwin.acceptance.ts", "tests/maintenance-darwin-legacy-sqlite.acceptance.ts"]);
     const regression = ["tests/db-host-migration.test.ts", "tests/native-management-admission.test.ts", "tests/storage-source-client.test.ts",
       "tests/maintenance-platform.test.ts", "tests/maintenance-objects.test.ts", "tests/maintenance-plan.test.ts"];
     run("darwin maintenance regression", process.execPath,
@@ -154,6 +173,7 @@ writeFileSync(path.join(outDir, "summary.json"), JSON.stringify({
   started, finished: stamp(), durationMs: Date.now() - started, mode, platform: process.platform,
   node: process.version, candidate: candidateIdentity(), host: hostEnvironment(),
   results, failed: failed.length,
+  ...(darwinHostPreflight ? { scope: "darwin-host-only", pgAcceptance: "NOT_RUN" } : {}),
   options: { jobs, skipWeb, skipNative, skipLocalLimited },
 }, null, 2));
 console.log(`\n本地 CI：${results.filter(result => result.status === 0).length}/${results.length - results.filter(result => result.skipped).length} 个可执行步骤通过，${results.filter(result => result.skipped).length} 个平台专属步骤跳过；日志 ${outDir}`);
