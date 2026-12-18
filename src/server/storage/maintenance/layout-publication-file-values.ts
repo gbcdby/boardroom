@@ -194,7 +194,8 @@ export function buildLayoutPublicationFileValues(value: unknown): LayoutPublicat
     const env: Record<string, string | undefined> = {};
     for (const [key, item] of Object.entries(original.environment)) if (item !== null) env[key] = item;
     const parsed = consume(() => parseConfigValues({ cwd: original.originalCwd, env, fileValues: file,
-      configFile: original.path, filePathBase: original.filePathBase, defaultDataDir: original.defaultDataDir }), stage);
+      configFile: original.path, filePathBase: original.filePathBase, defaultDataDir: original.defaultDataDir,
+      legacySqliteDefault: true }), stage);
     stage = "E1_NUMBER";
     checkNumbers(original, file, numbers, parsed);
     stage = "E1_CONFIG";

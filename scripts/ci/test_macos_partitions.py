@@ -55,6 +55,30 @@ class MacosPartitionContracts(unittest.TestCase):
         self.assertIn('test-process-observer.mjs', self.local_ci)
         self.assertNotIn('AGENT_STUDIO_PG_TEST_URL', self.local_ci)
 
+    def test_host_preflight_only_registers_host_checks_and_never_claims_postgres(self):
+        positive = self.local_ci.split('else if (darwinHostPreflight) {', 1)[1].split('  } else {', 1)[0]
+        self.assertIn('tests/maintenance-darwin.acceptance.ts', positive)
+        self.assertIn('tests/maintenance-platform.test.ts', positive)
+        self.assertIn('tests/maintenance-objects.test.ts', positive)
+        self.assertIn('"--test-timeout=60000"', positive)
+        self.assertNotIn('--test-name-pattern', positive)
+        self.assertNotIn('maintenance-darwin-legacy-sqlite.acceptance.ts', positive)
+        self.assertNotIn('maintenance-sqlite.test.ts', positive)
+        self.assertNotIn('maintenance-plan.test.ts', positive)
+        self.assertIn('pgAcceptance: "NOT_RUN"', self.local_ci)
+        neutral = (ROOT / 'tests/maintenance-darwin.acceptance.ts').read_text()
+        legacy = (ROOT / 'tests/maintenance-darwin-legacy-sqlite.acceptance.ts').read_text()
+        self.assertNotIn('better-sqlite3', neutral)
+        self.assertNotIn('new Database(', neutral)
+        self.assertIn('actual SQLite connection', legacy)
+        self.assertIn('new Database(', legacy)
+        # Invalid selector combinations must fail before spawning a test or writing a receipt.
+        bad = subprocess.run(['node', 'scripts/ci/local-ci.mjs', '--darwin-host-preflight', '--no-native'],
+                             cwd=ROOT, text=True, capture_output=True, timeout=15)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn('--darwin-host-preflight must be used alone', bad.stderr)
+        self.assertNotIn('native build:', bad.stdout)
+
     def test_local_shard_env_keeps_observation_and_no_nested_sharding(self):
         # 本地 shardEnv 只设置 reporter/observer，不给嵌套 runner 传 --test-shard/--test-concurrency。
         self.assertIn('--test-reporter=spec', self.local_ci)

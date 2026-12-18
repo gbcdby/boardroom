@@ -34,7 +34,7 @@ test("S5-CONFIG-01/02/04：生产服务展示实际配置与随机端口，读�
   const logs: string[] = [];
   const logger = createLogger({ write: (line) => { logs.push(line); } });
   const fileValues = {
-    port: 4317, dataDir: "./file-data", heartbeat: { intervalMs: 5000, timeoutMs: 22000 },
+    dbDriver: "sqlite", port: 4317, dataDir: "./file-data", heartbeat: { intervalMs: 5000, timeoutMs: 22000 },
     antiLoop: { maxConsecutiveAutoReplies: 8, maxWakesPerMinutePerMember: 12 },
     memory: { messageThreshold: 60, maxDocumentBytes: 16384, maxInjectedBytes: 4096, summaryInputBytes: 8192, summaryAttemptTimeoutMs: 120000 },
     pgConnectionString: "postgres://file-user:file-secret-canary@private-db/data?key=file-query-canary",
