@@ -46,6 +46,8 @@ npm run ci:local:linux -- tests/maintenance-source-file-native.test.ts --test-na
 | `full_matrix`（默认开启） | Linux 16 分片（最多 8 个并行）；固定 PostgreSQL 16.16 服务、独立私有 16.15 工具与恢复检查；SQLite/PG 下的 SDK、任务、记忆、安装与重启；真实 Chromium 的 UI、交互与负载，浏览器取同一次运行的确切依赖产物。 |
 | `macos_native`（按需勾选） | macOS 原生构建和本地 preflight（含进程审计）；不是本机八分片全量验收。 |
 
+SDK 任务、记忆、安装的 JSON 回执必须和同一命令 stderr 的 `SDK fixture run:` 标记核对 `runId`，并确认命令退出 0、回执状态为 `PASS`。没有本轮标记、回执发布失败、标记不匹配或仍为 `RUNNING` 都不算通过；不得使用上次的 JSON 回执补证。
+
 没有执行的选项不算通过。macOS 八分片依旧用本机 `ci:local:full`。真实 Claude/Codex 双宿主、认证和 ACP 端到端仍是独立验收；模拟或无凭据 CI 不替代。按同一候选、运行 ID、宿主和产物核对结果；取消、超时和跳过均不算通过。
 
 全量 Linux 分片与独立数据库验收并行。分片只跑原全量测试并保留各自的真实数据库环境、版本检查、诊断证据及收尾；固定 SQLite/PostgreSQL 诊断、私有 PostgreSQL 重启、SDK／任务／记忆／安装与负载验收放在独立验收作业，每项按原数据库组合只跑一遍。数据库汇总要求 16 个分片和独立验收全部成功；Chromium 继续独立执行。

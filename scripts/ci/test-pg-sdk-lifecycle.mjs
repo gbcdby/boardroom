@@ -3,7 +3,7 @@ import test from "node:test";
 import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { assertSdkPgIdentity, cleanupSdkApplication, publishSdkReport, SDK_PG_IDENTITY_SQL, sdkProcessGroupAbsent } from "../pg-sdk-fixture.mjs";
+import { assertSdkPgIdentity, beginSdkReport, cleanupSdkApplication, publishSdkReport, sdkFailureMessages, SDK_PG_IDENTITY_SQL, sdkProcessGroupAbsent } from "../pg-sdk-fixture.mjs";
 
 test("SDK identity is verified on the supplied application connection", async () => {
   const expected = { schema: "dedicated", database: "test_only", role: "fixture" };
@@ -58,4 +58,25 @@ test("only OS-confirmed absence of the owned process group permits cleanup", () 
     assert.throws(() => sdkProcessGroupAbsent(42, () => { throw { code }; }), /could not verify/);
   }
   assert.throws(() => sdkProcessGroupAbsent(0, () => {}), /invalid owned/);
+});
+
+test("SDK reports belong to the current invocation and do not retain stale PASS", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "pg-sdk-attempt-"));
+  try {
+    const file = path.join(directory, "result.json");
+    const first = await beginSdkReport(file, { driver: "postgres" });
+    await first({ status: "PASS" });
+    const previous = JSON.parse(await readFile(file));
+    const second = await beginSdkReport(file, { driver: "postgres" });
+    const running = JSON.parse(await readFile(file));
+    assert.equal(running.status, "RUNNING");
+    assert.notEqual(running.runId, previous.runId);
+    assert.match(running.runId, /^[a-f0-9-]{36}$/);
+    const errors = sdkFailureMessages(Object.assign(new Error("not public"), { code: "ERR_ASSERTION" }),
+      "fixture failed", "application identity");
+    assert.deepEqual(errors, ["fixture failed (stage: application identity; category: assertion)"]);
+    await second({ status: "FAIL", errors });
+    const failed = JSON.parse(await readFile(file));
+    assert.deepEqual(failed, { driver: "postgres", status: "FAIL", errors, runId: running.runId });
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

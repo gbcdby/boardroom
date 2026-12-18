@@ -1,5 +1,5 @@
 /** 真实 HTTP + MCP SDK + 数据库记忆链；固定摘要仅是协议夹具，不是模型验收。 */
-import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, sdkFailureMessages, publishSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
+import { assertSdkServerIdentity, cleanupSdkApplication, openSdkPgFixture, sdkFailureMessages, beginSdkReport, requireSdkPgUrlForReport } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,8 +16,9 @@ import { DEFAULT_MEMORY_CONFIG } from "../src/server/config.ts";
 
 const exec = promisify(execFile), hash = value => createHash("sha256").update(value).digest("hex");
 const target = `.agent-output/memory-e2e/postgres.json`;
-await publishSdkReport(target, { status: "RUNNING", driver: "postgres" });
-const pgUrl = await requireSdkPgUrlForReport(target);
+const publish = await beginSdkReport(target, { driver: "postgres" });
+const pgUrl = await requireSdkPgUrlForReport(publish);
+let failureStage = "setup";
 let database, startupAttempted = false;
 let dir;
 const config = { port: 0, configFile: null, heartbeat: { intervalMs: 1000, timeoutMs: 60000 },
@@ -58,9 +59,11 @@ try {
   config.dataDir = dir;
   database = await openSdkPgFixture(pgUrl);
   Object.assign(config, database.config);
+  failureStage = "application identity";
   startupAttempted = true;
   server = await startServer({ config, logger: createLogger({ write() {} }) });
   await assertSdkServerIdentity(server, database.expected);
+  failureStage = "SDK protocol";
   projectId = (await http("POST", "/api/projects", { name: `记忆协议 ${Date.now()}` }, 201)).project.id;
   const groupId = (await http("POST", `/api/projects/${projectId}/groups`, { name: "实际协作" }, 201)).group.id;
   const worker = await connect(`记忆本人-${projectId}`, groupId), other = await connect(`其他成员-${projectId}`, groupId);
@@ -139,7 +142,7 @@ try {
   const applicationTree = (await exec("git", ["rev-parse", "HEAD^{tree}"])).stdout.trim();
   outcome = { status: "PASS", applicationCommit, applicationTree, driver: config.dbDriver, checks, realModelSummary: "NOT_RUN" };
 } catch (error) {
-  failures.push(...sdkFailureMessages(error, "SDK protocol or application verification failed"));
+  failures.push(...sdkFailureMessages(error, "SDK protocol or application verification failed", failureStage));
 } finally {
   for (const { client, transport } of clients.reverse()) {
     try { await transport.terminateSession(); } catch { failures.push("SDK transport shutdown failed"); }
@@ -147,7 +150,7 @@ try {
   }
   await cleanupSdkApplication({ startupAttempted, server, database, directory: dir }, failures);
   const final = { ...outcome, status: failures.length ? "FAIL" : "PASS", driver: "postgres", checks, errors: failures };
-  await publishSdkReport(target, final);
+  await publish(final);
   console.log(JSON.stringify(final, null, 2));
   if (failures.length) process.exitCode = 1;
 }

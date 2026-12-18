@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** 干净 CI 检出 npm ci 后：真实 npm start/prestart、HTTP/MCP、正常停止及同库重启。无模型。 */
-import { openSdkPgFixture, publishSdkReport, requireSdkPgUrlForReport, sdkFailureMessages, sdkProcessGroupAbsent } from "./pg-sdk-fixture.mjs";
+import { openSdkPgFixture, beginSdkReport, requireSdkPgUrlForReport, sdkFailureMessages, sdkProcessGroupAbsent } from "./pg-sdk-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -18,8 +18,9 @@ import { EXPECTED_MCP_TOOL_NAMES } from "../tests/helpers/mcp-contract.ts";
 const exec = promisify(execFile), root = path.resolve(import.meta.dirname, "..");
 const engine = "postgres";
 const output = path.join(root, ".agent-output/install-e2e/postgres.json");
-await publishSdkReport(output, { status: "RUNNING", engine });
-const pgUrl = await requireSdkPgUrlForReport(output);
+const publish = await beginSdkReport(output, { engine });
+const pgUrl = await requireSdkPgUrlForReport(publish);
+let failureStage = "setup";
 let directory, configPath, dataDir, port, origin, env, portProbe;
 let database, child, client, bootAttempts = 0, confirmedStops = 0;
 const report = { status: "FAIL", at: new Date().toISOString(), engine, node: process.version,
@@ -140,7 +141,9 @@ try {
   env.AGENT_STUDIO_PG_CONNECTION_STRING = database.config.pgConnectionString;
   await writeFile(configPath, JSON.stringify({ port, dataDir, heartbeat: { intervalMs: 1000, timeoutMs: 30000 } }), { mode: 0o600 });
   const configDigest = digest(await readFile(configPath));
+  failureStage = "npm startup";
   await start(); await json("GET", "/api/health");
+  failureStage = "SDK protocol";
   const project = (await json("POST", "/api/projects", { name: "安装与重启验收" }, 201)).project;
   const member = (await json("POST", `/api/projects/${project.id}/members`, { kind: "human", displayName: "用户" }, 201)).member;
   const group = (await json("POST", `/api/projects/${project.id}/groups`, { name: "真实协议", participantMemberIds: [member.id] }, 201)).group;
@@ -165,7 +168,9 @@ try {
   const delivered = await waiting; assert.ok(delivered.messages.some(entry => entry.id === message.id));
   await call("acknowledge_message", { messageId: message.id });
   report.checks.push(`${report.toolNames.length} actual MCP tools match the independent contract, join, live HTTP message -> SDK wait -> durable ACK`);
+  failureStage = "shutdown";
   await client.close(); client = undefined; await stop();
+  failureStage = "same-data restart";
   await start();
   const history = (await json("GET", `/api/groups/${group.id}/messages`)).messages;
   const retained = history.find(entry => entry.id === message.id);
@@ -173,9 +178,10 @@ try {
   assert.equal((await json("GET", `/api/projects/${project.id}/members`)).members.length, 2);
   assert.equal(digest(await readFile(configPath)), configDigest);
   report.checks.push("normal restart keeps the same project, members, message identity/order/author and configuration bytes");
+  failureStage = "shutdown";
   await stop(); report.status = "PASS";
 } catch (error) {
-  report.errors.push(...sdkFailureMessages(error, "npm start, application identity, or SDK protocol verification failed"));
+  report.errors.push(...sdkFailureMessages(error, "npm start, application identity, or SDK protocol verification failed", failureStage));
 } finally {
   if (portProbe?.listening) {
     try { await new Promise((resolve, reject) => portProbe.close(error => error ? reject(error) : resolve())); }
@@ -192,7 +198,7 @@ try {
     catch { report.errors.push("owned temporary directory cleanup failed"); }
   }
   if (report.errors.length) report.status = "FAIL";
-  await publishSdkReport(output, report);
+  await publish(report);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 if (report.status !== "PASS") process.exitCode = 1;

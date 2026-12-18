@@ -14,10 +14,20 @@ export function requireSdkPgUrl(env = process.env) {
   return url.href;
 }
 
-export async function requireSdkPgUrlForReport(target) {
+export async function beginSdkReport(target, fields) {
+  const runId = randomUUID();
+  // Consumers must pair this invocation's marker plus exit status with the final
+  // matching runId. A file left behind by a previous attempt is not a receipt.
+  process.stderr.write(`SDK fixture run: ${runId}\n`);
+  const publish = value => publishSdkReport(target, { ...fields, ...value, runId });
+  await publish({ status: "RUNNING" });
+  return publish;
+}
+
+export async function requireSdkPgUrlForReport(publish) {
   try { return requireSdkPgUrl(); }
   catch (error) {
-    await publishSdkReport(target, { status: "FAIL", driver: "postgres", errors: ["dedicated PostgreSQL test DSN missing or invalid"] });
+    await publish({ status: "FAIL", driver: "postgres", errors: ["dedicated PostgreSQL test DSN missing or invalid"] });
     throw error;
   }
 }
@@ -26,7 +36,7 @@ export async function openSdkPgFixture(raw) {
   const url = new URL(raw);
   const schema = `sdk_${randomUUID().replaceAll("-", "")}`;
   const admin = new Client({ connectionString: raw, connectionTimeoutMillis: 5000 });
-  let created = false, closing;
+  let created = false, verificationClosed = true, closing;
   const close = ({ dropSchema = true } = {}) => closing ??= (async () => {
     const failures = [];
     try { if (created && dropSchema) await admin.query(`DROP SCHEMA "${schema}" CASCADE`); }
@@ -43,28 +53,39 @@ export async function openSdkPgFixture(raw) {
     const [origin] = (await admin.query(SDK_PG_IDENTITY_SQL)).rows;
     const expected = { database: origin.database, role: origin.role, schema };
     const verify = new Client({ connectionString: url.href, connectionTimeoutMillis: 5000 });
+    const verificationFailures = [];
     try {
       await verify.connect();
       await assertSdkPgIdentity(async sql => (await verify.query(sql)).rows, expected);
-    } finally { await verify.end(); }
+    } catch { verificationFailures.push(new Error("SDK fixture connection identity could not be verified")); }
+    try { await verify.end(); }
+    catch {
+      verificationClosed = false;
+      verificationFailures.push(new Error("SDK fixture verification connection did not close; schema cleanup deferred"));
+    }
+    if (verificationFailures.length) throw new SdkFixtureSetupError(verificationFailures);
     return { config: { dbDriver: "postgres", pgConnectionString: url.href }, expected, close };
-  } catch {
-    const failure = new Error("SDK could not prepare its dedicated PostgreSQL schema");
-    try { await close(); }
+  } catch (error) {
+    const failures = error instanceof SdkFixtureSetupError
+      ? [...error.errors] : [new Error("SDK could not prepare its dedicated PostgreSQL schema")];
+    try { await close({ dropSchema: verificationClosed }); }
     catch (cleanup) {
       // close() only emits fixed, redacted diagnostics; never retain the driver error.
-      throw new SdkFixtureSetupError([failure, cleanup]);
+      failures.push(...(cleanup instanceof AggregateError ? cleanup.errors : [new Error("SDK fixture cleanup failed")]));
     }
-    throw new SdkFixtureSetupError([failure]);
+    throw new SdkFixtureSetupError(failures);
   }
 }
 
 class SdkFixtureSetupError extends AggregateError {}
 
-export function sdkFailureMessages(error, fallback) {
-  return error instanceof SdkFixtureSetupError
-    ? error.errors.map(item => item.message)
-    : [fallback];
+export function sdkFailureMessages(error, fallback, phase = "execution") {
+  const phases = ["setup", "application identity", "SDK protocol", "npm startup", "same-data restart", "shutdown"];
+  if (error instanceof SdkFixtureSetupError) return error.errors.map(item => item.message);
+  const stage = phases.includes(phase) ? phase : "execution";
+  const kind = error?.code === "ERR_ASSERTION" ? "assertion"
+    : error?.name === "TimeoutError" ? "timeout" : "operation";
+  return [`${fallback} (stage: ${stage}; category: ${kind})`];
 }
 
 export const SDK_PG_IDENTITY_SQL =
