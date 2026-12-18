@@ -9,7 +9,7 @@ permissions: {}
 concurrency:
   group: >-
     ${{ github.repository_id == '1428690613' && github.ref == 'refs/heads/main' &&
-        github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
+        github.run_attempt == '1' && github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
         github.event.issue.number == 401 && format('{0}', github.event.issue.id) == '7094297293' &&
         github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
         github.triggering_actor == 'gbcdby' &&
@@ -20,7 +20,7 @@ jobs:
   smoke:
     if: >-
       ${{ github.repository_id == '1428690613' && github.ref == 'refs/heads/main' &&
-          github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
+          github.run_attempt == '1' && github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
           github.event.issue.number == 401 && format('{0}', github.event.issue.id) == '7094297293' &&
           github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
           github.triggering_actor == 'gbcdby' }}
