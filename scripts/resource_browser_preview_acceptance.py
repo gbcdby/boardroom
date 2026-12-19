@@ -9,7 +9,7 @@ from resource_browser_preview_provenance import REPOSITORY_ID, _id, _shape
 from resource_browser_preview_registry import _constant, _object
 from resource_browser_preview_reports import read_exact_reports, require_manifest
 
-CONSUMER_NAME = "浏览器预览 · PostgreSQL Chromium（未启用）"
+CONSUMER_NAME = "浏览器预览 · PostgreSQL Chromium"
 CASE_STEPS = (
     "真实浏览器操作临时 PostgreSQL 服务",
     "工作台真实浏览器交互与布局验证",
