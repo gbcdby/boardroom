@@ -8,7 +8,7 @@ from resource_browser_preview_registry import _constant, _object
 from resource_browser_preview_resolver import BASE
 from resource_browser_raw_artifact import ZIP_MAX
 
-PRODUCER_NAME = "浏览器预览 · 依赖准备（未启用）"
+PRODUCER_NAME = "浏览器预览 · 依赖准备"
 WORKFLOW_PATH = ".github/workflows/database-ci.yml"
 
 

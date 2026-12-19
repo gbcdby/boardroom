@@ -3,6 +3,15 @@ name: 数据库与 SDK 集成验证
 on:
   workflow_dispatch:
     inputs:
+      browser_preview:
+        description: '仅运行经确认的 PostgreSQL Chromium 预览'
+        type: boolean
+        required: false
+        default: false
+      browser_preview_candidate:
+        description: '预览候选的注册标识（不是 Git ref）'
+        type: string
+        required: false
       full_matrix:
         description: '运行完整 Linux 16 分片、数据库集成与固定 Chromium'
         type: boolean
@@ -24,7 +33,7 @@ concurrency:
   # Unrelated Issue closures must not replace the queued authorized run.
   group: >-
     ${{ github.repository_id == '1428690613' &&
-        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true) ||
         (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
         github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
         github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -39,7 +48,7 @@ jobs:
     # 不可信 Issue 的事件在 job 调度前跳过，不分配 runner。所有其它 job 依赖本门。
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          (github.event_name == 'workflow_dispatch' ||
+          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true) ||
            (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
             github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
             github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -63,6 +72,637 @@ jobs:
             *) exit 1 ;;
           esac
           printf 'event=%s source=%s run=%s\n' "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$GITHUB_RUN_ID"
+
+  browser-preview-scope:
+    name: 核对浏览器预览入口
+    if: >-
+      ${{ github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: 非主线或非所有者请求直接拒绝
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gbcdby/boardroom
+          test "$GITHUB_REPOSITORY_ID" = 1428690613
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR_ID" = 137158171
+          test "$GITHUB_ACTOR" = gbcdby
+          test "$GITHUB_TRIGGERING_ACTOR" = gbcdby
+
+      - name: 仅检出触发时的受信任主线
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: 查验触发时的登记和主线当前授权
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+          PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import runpy
+          import sys
+          from pathlib import Path
+
+          scripts = Path.cwd() / "scripts"
+          sys.path.insert(0, str(scripts))
+          sys.argv = [str(scripts / "resource_browser_preview_preflight.py")]
+          runpy.run_path(sys.argv[0], run_name="__main__")
+          PYTHON
+
+
+  browser-preview-producer:
+    name: 浏览器预览 · 依赖准备
+    if: >-
+      ${{ github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+          github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
+          needs.browser-preview-scope.result == 'success' }}
+    needs: browser-preview-scope
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      producer_attempt: ${{ steps.prepare.outputs.producer_attempt }}
+    env:
+      PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
+    steps:
+      - name: 检出可信控制器
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          path: browser-preview-controller
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 重新核对批准并确定不可变提交
+        id: admitted
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          sys.path.insert(0, str(root / "scripts"))
+          from resource_browser_preview_checkout import checked_git_pair, denied_preflight_reason, fresh_preflight, verified_admission
+
+          result = fresh_preflight(root, os.environ)
+          if result.returncode != 0:
+              raise SystemExit("preview admission denied: " + denied_preflight_reason(result))
+          controller = checked_git_pair(root, require_clean=True)
+          if controller["commit"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("controller SHA mismatch")
+          data = verified_admission(result.stdout, controller, os.environ)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as output:
+              print("candidate_sha=" + data["admission"]["candidate"]["commit"], file=output)
+          PY
+      - name: 仅检出获准候选
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ steps.admitted.outputs.candidate_sha }}
+          path: browser-preview-candidate
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: 候选执行前最后核对当前授权
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          sys.path.insert(0, str(root / "scripts"))
+          from resource_browser_preview_checkout import verify_checkout
+          observation = verify_checkout(os.environ, root)
+          target = Path(os.environ["RUNNER_TEMP"]) / "boardroom-preview-producer-observation.json"
+          with target.open("x", encoding="utf-8") as stream:
+              stream.write(json.dumps(observation, separators=(",", ":")))
+          PYTHON
+
+      - name: 重新查验候选并准备依赖（仅 PostgreSQL 驱动加载）
+        id: prepare
+        working-directory: browser-preview-controller
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp="$(mktemp -d "$RUNNER_TEMP/boardroom-preview.XXXXXXXX")"
+          trap 'rm -rf -- "$tmp"' EXIT
+          mkdir "$tmp/home" "$tmp/cache" "$tmp/archive"
+          test -z "${PREVIEW_GITHUB_TOKEN+x}"
+          cp -- "$RUNNER_TEMP/boardroom-preview-producer-observation.json" "$tmp/observation.json"
+          candidate="$GITHUB_WORKSPACE/browser-preview-candidate"
+          (
+            cd "$candidate"
+            # No lifecycle scripts, SQLite driver probe, service, DB open or project tests.
+            # The lock came from a mirror; use the public npm origin while preserving all integrity hashes.
+            env -i PATH="$PATH" HOME="$tmp/home" npm ci --ignore-scripts --no-audit --no-fund \
+              --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com \
+              --cache "$tmp/cache"
+            env -i PATH="$PATH" HOME="$tmp/home" node --input-type=commonjs - <<'JS' > "$tmp/runtime.json"
+            const assert = require('node:assert/strict');
+            assert.equal(process.platform, 'linux');
+            assert.equal(process.arch, 'x64');
+            assert.equal(process.version, 'v24.22.3');
+            assert.equal(typeof require('pg').Client, 'function');
+            console.log(JSON.stringify({node: process.version, abi: process.versions.modules,
+              platform: process.platform, arch: process.arch,
+              libc: process.report.getReport().header.glibcVersionRuntime}));
+          JS
+            tar -czf "$tmp/archive/node_modules.tar.gz" node_modules
+          )
+          /usr/bin/python3 -I -B - "$tmp" "$candidate" <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import sys
+
+          tmp, candidate = map(Path, sys.argv[1:])
+          observed = json.loads((tmp / "observation.json").read_bytes())
+          runtime = json.loads((tmp / "runtime.json").read_bytes())
+          if (observed["status"] != "verified_checkout_data_only" or
+              type(runtime) is not dict or set(runtime) != {"node", "abi", "platform", "arch", "libc"} or
+              not all(type(value) is str for value in runtime.values()) or
+              runtime.get("node") != "v24.22.3" or runtime.get("platform") != "linux" or
+              runtime.get("arch") != "x64" or not re.fullmatch(r"[1-9][0-9]{0,5}", runtime.get("abi", "")) or
+              not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", runtime.get("libc", ""))):
+              raise SystemExit("missing preview runtime identity")
+          archive = tmp / "archive" / "node_modules.tar.gz"
+          if not 0 < archive.stat().st_size <= 2 * 1024**3:
+              raise SystemExit("preview dependencies exceed archive budget")
+          lock = candidate / "package-lock.json"
+          with lock.open("rb") as handle:
+              lock_bytes = handle.read(8 * 1024 * 1024 + 1)
+          if not 0 < len(lock_bytes) <= 8 * 1024 * 1024:
+              raise SystemExit("invalid candidate lock size")
+          pair = observed["admission"]["candidate"]
+          common = {"schema": 2, "purpose": "BROWSER_PREVIEW_DEPENDENCIES",
+                    "controller": observed["controller"], "candidate": pair}
+          environment = {**common, **runtime, "lockSha256": hashlib.sha256(lock_bytes).hexdigest()}
+          producer = {**common, "runId": observed["run_id"], "attempt": observed["attempt"]}
+          for name, value in (("environment.json", environment), ("producer.json", producer)):
+              (tmp / "archive" / name).write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+          (
+            cd "$tmp/archive"
+            sha256sum node_modules.tar.gz environment.json producer.json > SHA256SUMS
+          )
+          # Hand off only the four canonical files, never the cache or intermediate observations.
+          final="$RUNNER_TEMP/browser-preview-dependencies"
+          mkdir -m 700 -- "$final"
+          mv -- "$tmp/archive/"{SHA256SUMS,environment.json,producer.json,node_modules.tar.gz} "$final/"
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,15}$ ]]
+          printf 'archive_path=%s\nproducer_attempt=%s\n' "$final" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: 上传同次运行依赖并保留原生身份
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-preview-dependencies-${{ github.run_attempt }}
+          path: ${{ steps.prepare.outputs.archive_path }}/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  browser-preview-consumer:
+    name: 浏览器预览 · PostgreSQL Chromium
+    if: >-
+      ${{ github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+          github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
+          needs.browser-preview-scope.result == 'success' && needs.browser-preview-producer.result == 'success' }}
+    needs: [browser-preview-scope, browser-preview-producer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      report_id: ${{ steps.preview_step_16.outputs.artifact-id }}
+      report_digest: ${{ steps.preview_step_16.outputs.artifact-digest }}
+      receipt_id: ${{ steps.preview_receipt_upload.outputs.artifact-id }}
+      receipt_digest: ${{ steps.preview_receipt_upload.outputs.artifact-digest }}
+    # 与下方 Python 包版本一致；资源隐藏验收另在本 job 安装固定 Openbox。
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d
+      options: --init --shm-size=1g
+    env:
+      PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
+      PREVIEW_PRODUCER_RESULT: ${{ needs.browser-preview-producer.result }}
+      PREVIEW_PRODUCER_ATTEMPT: ${{ needs.browser-preview-producer.outputs.producer_attempt }}
+      PREVIEW_PRODUCER_ARTIFACT_ID: ${{ needs.browser-preview-producer.outputs.artifact_id }}
+      PREVIEW_PRODUCER_DIGEST: ${{ needs.browser-preview-producer.outputs.artifact_digest }}
+      # 仅连接本作业的 PostgreSQL 服务，所有浏览器夹具要求专用 DSN。
+      AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@postgres:5432/boardroom_ci
+    defaults:
+      run:
+        shell: bash
+        working-directory: browser-preview-candidate
+    services:
+      postgres:
+        image: postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        env:
+          POSTGRES_USER: boardroom
+          POSTGRES_PASSWORD: boardroom-ci-only
+          POSTGRES_DB: boardroom_ci
+        options: >-
+          --health-cmd "pg_isready -U boardroom -d boardroom_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 仅检出本轮可信控制器
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          path: browser-preview-controller
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 重新查验登记及精确产物来源
+        id: preview_receipt
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, str(Path.cwd() / "scripts"))
+          from resource_browser_preview_consumer_receipt import consumer_receipt
+
+          value = consumer_receipt(os.environ, Path.cwd())
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as stream:
+              print("candidate_sha=" + value["admission"]["candidate"]["commit"], file=stream)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="ascii") as stream:
+              print("RESOURCE_BROWSER_ARTIFACT_ID=" + str(value["producer"]["artifact_id"]), file=stream)
+              print("RESOURCE_BROWSER_ARTIFACT_SHA256=" + value["producer"]["sha256"], file=stream)
+          PYTHON
+
+      - name: 仅检出核准的浏览器候选
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ steps.preview_receipt.outputs.candidate_sha }}
+          path: browser-preview-candidate
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 创建本作业专有下载目录
+        working-directory: browser-preview-controller
+        run: mkdir -m 700 -- "$RUNNER_TEMP/boardroom-browser-preview-download"
+
+      - name: 仅下载同一运行中的已核对原始 ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser-preview-producer.outputs.artifact_id }}
+          path: ${{ runner.temp }}/boardroom-browser-preview-download
+          skip-decompress: true
+          digest-mismatch: error
+      - name: 准备固定 Node.js 24（不使用跨运行缓存）
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: 复验登记、解包产物并生成 v2 证据
+        id: preview_step_00
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+          PREVIEW_EMIT_OBSERVATION: '1'
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          from pathlib import Path
+          import runpy
+          import sys
+
+          scripts = Path.cwd() / "scripts"
+          sys.path.insert(0, str(scripts))
+          sys.argv = [str(scripts / "resource_browser_preview_consumer_setup.py")]
+          runpy.run_path(sys.argv[0], run_name="__main__")
+          PYTHON
+
+      - name: 验证独立 PostgreSQL 服务并构建 WebUI
+        id: preview_step_01
+        run: |
+          set -euo pipefail
+          test -z "${PREVIEW_GITHUB_TOKEN+x}"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { Client } from 'pg';
+          assert.ok(process.env.AGENT_STUDIO_PG_TEST_URL);
+          const db = new Client({ connectionString: process.env.AGENT_STUDIO_PG_TEST_URL, connectionTimeoutMillis: 5000 });
+          try {
+            await db.connect();
+            assert.equal((await db.query('SELECT 1 AS value')).rows[0].value, 1);
+          } catch {
+            throw new Error('无法验证本作业的独立 PostgreSQL');
+          } finally { await db.end(); }
+          JS
+          npm run build
+
+      - name: 安装固定版本 Playwright 并核对预置 Chromium
+        id: preview_step_02
+        run: |
+          python3 -m virtualenv .agent-output/browser-venv
+          .agent-output/browser-venv/bin/python -m pip install playwright==1.62.0 pyee==13.0.1 greenlet==3.5.6 typing-extensions==4.16.0
+          .agent-output/browser-venv/bin/python - <<'PY'
+          from importlib.metadata import version
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          assert version('playwright') == '1.62.0'
+          with sync_playwright() as playwright:
+              executable = Path(playwright.chromium.executable_path)
+              assert executable.is_file(), f'固定版本 Chromium 缺失: {executable}'
+              print(f'Playwright {version("playwright")} / {executable}')
+          PY
+
+      - name: 核对固定原生桌面环境
+        id: browser_ready
+        run: |
+          set -euo pipefail
+          mkdir -p .agent-output/resource-web-e2e/native-desktop
+          export DEBIAN_FRONTEND=noninteractive
+          node scripts/ci/ubuntu-apt-https.ts --apt-root /etc/apt --evidence .agent-output/resource-web-e2e/native-desktop/apt-sources
+          bash scripts/ci/prepare-native-desktop-apt.sh .agent-output/resource-web-e2e/native-desktop
+          command -v Xvfb openbox xprop xauth
+          dpkg-query -W -f='${Package}\t${Version}\n' xvfb openbox x11-utils xauth > .agent-output/resource-web-e2e/native-desktop/packages.tsv
+          .agent-output/browser-venv/bin/python -B - <<'PYTHON'
+          import json
+          from pathlib import Path
+          expected = json.loads(Path("scripts/resource_browser_profile.json").read_bytes())["browser"]["desktopPackages"]
+          rows = [line.split("\t") for line in Path(".agent-output/resource-web-e2e/native-desktop/packages.tsv").read_text().splitlines()]
+          observed = dict(rows)
+          if len(rows) != len(observed) or observed != expected:
+              raise SystemExit("原生桌面环境不匹配: " + ", ".join(sorted(
+                  k for k in set(observed) | set(expected) if observed.get(k) != expected.get(k)
+              )))
+          PYTHON
+
+      - name: 验证浏览器 PostgreSQL 夹具清理边界
+        id: preview_step_04
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: node --test scripts/ci/test-pg-browser-cleanup.mjs
+
+      # 各脚本独立启动临时服务；准备成功后分别收证，任一失败仍使 job 失败。
+      - name: 真实浏览器操作临时 PostgreSQL 服务
+        id: preview_step_05
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-managed-web.py --ci
+
+      - name: 工作台真实浏览器交互与布局验证
+        id: preview_step_06
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-webui.py
+
+      - name: 任务与项目切换真实浏览器验证
+        id: preview_step_07
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-tasks-web.py
+
+      - name: 提交后资源刷新、断线对账与草稿真实浏览器验证
+        id: preview_step_08
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-resource-web.py --native-desktop --runtime-binding-version 2 --runtime-binding .agent-output/browser-preview-dependencies/runtime-binding.json
+      - name: Decision 五秒对账、显式选择与隐藏恢复真实浏览器验证
+        id: preview_step_09
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-decision-web.py --native-desktop --runtime-binding-version 2 --runtime-binding .agent-output/browser-preview-dependencies/runtime-binding.json --artifacts .agent-output/decision-web-e2e
+      - name: MCP 全局连接、目录与失败恢复真实浏览器验证
+        id: preview_step_10
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-mcp-catalog-web.py --native-desktop --runtime-binding-version 2 --runtime-binding .agent-output/browser-preview-dependencies/runtime-binding.json --artifacts .agent-output/mcp-catalog-web-e2e
+
+      - name: 记忆编辑、冲突与历史真实浏览器验证
+        id: preview_step_11
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-memory-web.py
+
+      - name: 只读设置、配置重启与键盘布局真实浏览器验证
+        id: preview_step_12
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-settings-web.py
+
+      - name: 聊天式导航、项目范围与草稿保护真实浏览器验证
+        id: preview_step_13
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-navigation-web.py --artifacts .agent-output/navigation-web-e2e
+
+      - name: 三态主题、首帧与页面状态保持真实浏览器验证
+        id: preview_step_14
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-theme-web.py
+
+      - name: PostgreSQL 固定负载与真实 DOM 消息时延
+        id: preview_step_15
+        if: ${{ !cancelled() && steps.browser_ready.outcome == 'success' }}
+        run: .agent-output/browser-venv/bin/python scripts/e2e-v1-load-web.py --ci --db postgres
+
+      - name: 保存浏览器截图与逐项报告
+        id: preview_step_16
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-preview-${{ github.run_attempt }}
+          path: |
+            browser-preview-candidate/.agent-output/managed-web-e2e/
+            browser-preview-candidate/.agent-output/webui-e2e/
+            browser-preview-candidate/.agent-output/tasks-web-e2e/
+            browser-preview-candidate/.agent-output/resource-web-e2e/
+            browser-preview-candidate/.agent-output/browser-preview-dependencies/
+            browser-preview-candidate/.agent-output/decision-web-e2e/
+            browser-preview-candidate/.agent-output/mcp-catalog-web-e2e/
+            browser-preview-candidate/.agent-output/memory-web-e2e/
+            browser-preview-candidate/.agent-output/settings-web-e2e/
+            browser-preview-candidate/.agent-output/navigation-web-e2e/
+            browser-preview-candidate/.agent-output/theme-web-e2e/
+            browser-preview-candidate/.agent-output/v1-load-web/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: 写入本次浏览器验收回执
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_OBSERVATION_SHA256: ${{ steps.preview_step_00.outputs.observation_sha256 }}
+          PREVIEW_REPORT_ID: ${{ steps.preview_step_16.outputs.artifact-id }}
+          PREVIEW_REPORT_DIGEST: ${{ steps.preview_step_16.outputs.artifact-digest }}
+          PREVIEW_OUTCOME_00: ${{ steps.preview_step_00.outcome }}
+          PREVIEW_OUTCOME_01: ${{ steps.preview_step_01.outcome }}
+          PREVIEW_OUTCOME_02: ${{ steps.preview_step_02.outcome }}
+          PREVIEW_OUTCOME_03: ${{ steps.browser_ready.outcome }}
+          PREVIEW_OUTCOME_04: ${{ steps.preview_step_04.outcome }}
+          PREVIEW_OUTCOME_05: ${{ steps.preview_step_05.outcome }}
+          PREVIEW_OUTCOME_06: ${{ steps.preview_step_06.outcome }}
+          PREVIEW_OUTCOME_07: ${{ steps.preview_step_07.outcome }}
+          PREVIEW_OUTCOME_08: ${{ steps.preview_step_08.outcome }}
+          PREVIEW_OUTCOME_09: ${{ steps.preview_step_09.outcome }}
+          PREVIEW_OUTCOME_10: ${{ steps.preview_step_10.outcome }}
+          PREVIEW_OUTCOME_11: ${{ steps.preview_step_11.outcome }}
+          PREVIEW_OUTCOME_12: ${{ steps.preview_step_12.outcome }}
+          PREVIEW_OUTCOME_13: ${{ steps.preview_step_13.outcome }}
+          PREVIEW_OUTCOME_14: ${{ steps.preview_step_14.outcome }}
+          PREVIEW_OUTCOME_15: ${{ steps.preview_step_15.outcome }}
+          PREVIEW_OUTCOME_16: ${{ steps.preview_step_16.outcome }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, str(Path.cwd() / "scripts"))
+          from resource_browser_preview_acceptance import REQUIRED_STEPS, create_provisional_receipt
+          from resource_browser_preview_preflight import _id
+
+          env = os.environ
+          data = create_provisional_receipt(
+              env, Path.cwd(),
+              outcomes={label: env[f"PREVIEW_OUTCOME_{index:02d}"] for index, label in enumerate(REQUIRED_STEPS)},
+              report_upload={"id": _id(env["PREVIEW_REPORT_ID"]), "digest": env["PREVIEW_REPORT_DIGEST"]},
+          )
+          folder = Path(env["RUNNER_TEMP"]) / "boardroom-preview-positive"
+          folder.mkdir(mode=0o700)
+          with (folder / "receipt.json").open("x", encoding="utf-8") as stream:
+              stream.write(json.dumps(data, sort_keys=True, ensure_ascii=False) + "\n")
+          PYTHON
+
+      - name: 独立上传本次验收回执
+        id: preview_receipt_upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-preview-positive-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/boardroom-preview-positive/receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
+
+  browser-preview-aggregate:
+    name: 浏览器预览 · 本轮结果
+    if: >-
+      ${{ !cancelled() && github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+          github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' }}
+    needs: [browser-preview-scope, browser-preview-producer, browser-preview-consumer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
+      PREVIEW_PRODUCER_RESULT: ${{ needs.browser-preview-producer.result }}
+      PREVIEW_PRODUCER_ATTEMPT: ${{ needs.browser-preview-producer.outputs.producer_attempt }}
+      PREVIEW_PRODUCER_ARTIFACT_ID: ${{ needs.browser-preview-producer.outputs.artifact_id }}
+      PREVIEW_PRODUCER_DIGEST: ${{ needs.browser-preview-producer.outputs.artifact_digest }}
+      PREVIEW_CONSUMER_RESULT: ${{ needs.browser-preview-consumer.result }}
+      PREVIEW_REPORT_ID: ${{ needs.browser-preview-consumer.outputs.report_id }}
+      PREVIEW_REPORT_DIGEST: ${{ needs.browser-preview-consumer.outputs.report_digest }}
+      PREVIEW_RECEIPT_ID: ${{ needs.browser-preview-consumer.outputs.receipt_id }}
+      PREVIEW_RECEIPT_DIGEST: ${{ needs.browser-preview-consumer.outputs.receipt_digest }}
+    steps:
+      - name: 仅检出本轮可信控制器
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          path: browser-preview-controller
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 重新核对当前批准和独立回执
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$PREVIEW_CONSUMER_RESULT" = success
+          [[ "$PREVIEW_RECEIPT_ID" =~ ^[1-9][0-9]{0,15}$ ]]
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, str(Path.cwd() / "scripts"))
+          from resource_browser_preview_consumer_receipt import consumer_receipt
+          consumer_receipt(os.environ, Path.cwd())
+          PYTHON
+          mkdir -m 700 -- "$RUNNER_TEMP/boardroom-preview-aggregate"
+      - name: 按消费作业提供的原生 ID 下载原始回执
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser-preview-consumer.outputs.receipt_id }}
+          path: ${{ runner.temp }}/boardroom-preview-aggregate
+          skip-decompress: true
+          digest-mismatch: error
+      - name: 查验当前尝试的真实用例与证据
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          sys.path.insert(0, str(Path.cwd() / "scripts"))
+          from resource_browser_preview_acceptance import aggregate_positive_receipt
+          from resource_browser_preview_http import public_actions_reader, runner_auth_kwargs
+          from resource_browser_preview_preflight import _id
+          from resource_browser_preview_receipt_zip import read_verified_receipt_zip
+
+          env = os.environ
+          folder = Path(env["RUNNER_TEMP"]) / "boardroom-preview-aggregate"
+          payload = read_verified_receipt_zip(folder, env["PREVIEW_RECEIPT_DIGEST"])
+          data = aggregate_positive_receipt(env, Path.cwd(), payload,
+              report_upload={"id": _id(env["PREVIEW_REPORT_ID"]), "digest": env["PREVIEW_REPORT_DIGEST"]},
+              receipt_upload={"id": _id(env["PREVIEW_RECEIPT_ID"]), "digest": env["PREVIEW_RECEIPT_DIGEST"]},
+              get=public_actions_reader(**runner_auth_kwargs(env)))
+          print(json.dumps(data, separators=(",", ":")))
+          PYTHON
+
 
   smoke:
     name: 代码检查与构建
