@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 import resource_browser_binding as native
-from resource_browser_preview_checkout import CANDIDATE_DIR, verify_checkout
+from resource_browser_preview_checkout import CANDIDATE_DIR, public_preflight_exception_reason, verify_checkout
 from resource_browser_preview_consumer_receipt import consumer_receipt
 from resource_browser_preview_dependencies import verified_preview_dependencies
 from resource_browser_preview_preflight import Denied
@@ -118,8 +118,9 @@ def main():
         if len(sys.argv) != 1:
             raise Denied("invalid_invocation")
         result = setup_preview_consumer(os.environ, Path.cwd())
-    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, http.client.HTTPException):
-        print('{"status":"denied","reason":"preview_dependency_setup"}')
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, http.client.HTTPException) as error:
+        reason = public_preflight_exception_reason(error, fallback="preview_dependency_setup")
+        print(json.dumps({"status": "denied", "reason": reason}, separators=(",", ":")))
         return 1
     print(json.dumps(result, separators=(",", ":")))
     return 0
