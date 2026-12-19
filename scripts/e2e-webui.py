@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""真实 Chromium + 临时 SQLite：WebUI 布局、键盘和聊天交互回归。
+"""真实 Chromium + 独立 PostgreSQL：WebUI 布局、键盘和聊天交互回归。
 
 沿用 e2e-managed-web.py 的 Playwright 环境。--capture-only 仅保存改进前截图，
 不会把基线截图当成新候选通过证据；不启动真实模型、不触碰用户数据。
@@ -614,11 +614,23 @@ def exercise_taskflow(page, origin, records, report, output):
     assert not any(label in board.inner_text() for label in ["前端工程师", "协作总览升级", "成员会话侧栏"])
     report["checks"].append("P03-01: 切 tab/深链显示真实看板五列；空任务列表为空看板，无示例任务注入")
 
+    failed_task_requests = []
+
     def fail_tasks(route):
+        failed_task_requests.append(route.request)
         route.fulfill(status=503, content_type="application/json", body=json.dumps({"error": {"code": "ui_test_unavailable", "message": "任务来源暂不可用"}}))
 
+    # Let the first graph request fail while the overview's startup health read is still held.
+    held_startup_health = []
+    health_pattern = "**/api/health"
+
+    def hold_startup_health(route):
+        held_startup_health.append(route)
+
+    page.route(health_pattern, hold_startup_health, times=1)
     page.route(f"**{task_path}", fail_tasks)
-    page.goto(origin + "/?view=tasks")
+    with page.expect_request(health_pattern):
+        page.goto(origin + "/?view=tasks")
     expect(page.get_by_test_id("p03-board-error")).to_be_visible()
     expect(page.get_by_test_id("p03-board-error")).to_contain_text("任务来源读取失败")
     expect(page.get_by_test_id("p03-task-refresh")).to_be_visible()
@@ -626,8 +638,20 @@ def exercise_taskflow(page, origin, records, report, output):
     refresh = page.get_by_test_id("p03-task-refresh")
     refresh.focus()
     expect(refresh).to_be_focused()
+    focused_retry = refresh.element_handle()
+    assert focused_retry is not None
+    overview = page.locator(".overview-metrics")
+    expect(overview).to_have_attribute("aria-busy", "true")
+    assert len(held_startup_health) == 1, "应恰好挂起一次挂载健康读取"
+    held_startup_health.pop().continue_()
+    expect(overview).to_have_attribute("aria-busy", "false")
+    assert focused_retry.evaluate("(node) => node.isConnected && document.activeElement === node")
+    expect(refresh).to_be_focused()
+    assert len(failed_task_requests) == 1, "挂载概览完成不能重新请求同项目任务"
     page.unroute(f"**{task_path}", fail_tasks)
-    page.keyboard.press("Enter")
+    with page.expect_response(lambda response: response.request.method == "GET"
+                              and urlsplit(response.url).path == task_path and response.status == 200):
+        page.keyboard.press("Enter")
     expect(page.get_by_test_id("p03-board-empty")).to_be_visible()
     expect(tab).to_be_focused()
     report["checks"].append("P03-02: 任务读取失败显示来源与重试入口，无示例回填；键盘 Enter 重试后焦点返回 tab")

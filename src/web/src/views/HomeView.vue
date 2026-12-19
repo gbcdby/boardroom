@@ -147,13 +147,18 @@ async function refreshHealth(): Promise<void> {
     if (!disposed) { health.value = result; healthError.value = null; }
   } catch (error) { if (!disposed) healthError.value = (error as Error).message; }
 }
-async function refresh(): Promise<void> {
+async function refreshOverview(reloadGraph: boolean): Promise<void> {
   if (refreshing.value) return;
   refreshing.value = true;
+  const projectId = graphProjectId.value;
+  const generation = context.generation.value;
   await Promise.allSettled([refreshHealth(), context.refreshProjects()]);
-  void loadGraph();
+  if (reloadGraph && !disposed && projectId === graphProjectId.value && generation === context.generation.value) {
+    void loadGraph();
+  }
   if (!disposed) { loading.value = false; refreshing.value = false; }
 }
+function refresh(): void { void refreshOverview(true); }
 function connect(): void {
   if (disposed) return;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -174,7 +179,8 @@ function uptime(seconds: number): string {
   return minutes < 1 ? "不到 1 分钟" : minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`;
 }
 onMounted(() => {
-  void refresh(); connect(); healthTimer = setInterval(() => void refreshHealth(), 15000);
+  // 当前项目的首次图加载由上面的 watcher 负责；挂载只启动概览和连接。
+  void refreshOverview(false); connect(); healthTimer = setInterval(() => void refreshHealth(), 15000);
   // 原型浏览 split view 可经 query 直达 P02（成员会话）/P03（任务流转）。
   const view = new URLSearchParams(location.search).get("view");
   if (view === "tasks") activeView.value = "tasks";
