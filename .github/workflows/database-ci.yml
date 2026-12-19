@@ -158,11 +158,11 @@ jobs:
 
           root = Path.cwd()
           sys.path.insert(0, str(root / "scripts"))
-          from resource_browser_preview_checkout import checked_git_pair, fresh_preflight, verified_admission
+          from resource_browser_preview_checkout import checked_git_pair, denied_preflight_reason, fresh_preflight, verified_admission
 
           result = fresh_preflight(root, os.environ)
           if result.returncode != 0:
-              raise SystemExit("preview admission denied")
+              raise SystemExit("preview admission denied: " + denied_preflight_reason(result))
           controller = checked_git_pair(root, require_clean=True)
           if controller["commit"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("controller SHA mismatch")

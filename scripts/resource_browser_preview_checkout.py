@@ -68,6 +68,41 @@ def fresh_preflight(controller, env):
                           env=child_env, capture_output=True, timeout=40, check=False)
 
 
+_PREFLIGHT_DENIAL_CODES = frozenset({
+    "invalid_invocation", "wrong_controller_checkout", "frozen_registry_absent",
+    "invalid_frozen_registry", "not_frozen_approved", "controller_git_unavailable",
+    "github_rate_limited", "github_denied", "github_unavailable",
+    "withdrawn_from_verified_registry", "github_dns_failure", "github_tls_failure",
+    "github_no_response", "current_registry_rejected",
+})
+_MAX_DENIAL_BYTES = 256
+
+
+def denied_preflight_reason(result):
+    """Decode one known denial code, never echo stdout/stderr or other values."""
+    code = getattr(result, "returncode", None)
+    raw = getattr(result, "stdout", None)
+    if type(code) is not int or code != 1 or type(raw) is not bytes or not 0 < len(raw) <= _MAX_DENIAL_BYTES:
+        return "fresh_preflight_denied"
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_object)
+    except (ValueError, RecursionError):
+        return "fresh_preflight_denied"
+    if (_shape(data, "status reason") and data["status"] == "denied"
+            and type(data["reason"]) is str and data["reason"] in _PREFLIGHT_DENIAL_CODES):
+        return data["reason"]
+    return "fresh_preflight_denied"
+
+
+def public_preflight_exception_reason(error, *, fallback):
+    """Expose only a fixed trusted denial code at the final CLI boundary."""
+    if type(error) is Denied and len(error.args) == 1 and type(error.args[0]) is str:
+        reason = error.args[0]
+        if reason in _PREFLIGHT_DENIAL_CODES or reason == "fresh_preflight_denied":
+            return reason
+    return fallback
+
+
 def verified_admission(raw, expected, env):
     if type(raw) is not bytes or not 0 < len(raw) <= _MAX_RECEIPT:
         raise Denied("invalid_admission_receipt")
@@ -119,7 +154,7 @@ def verify_checkout(env, cwd, invoke=fresh_preflight):
             raise Denied("wrong_controller_checkout")
         receipt = invoke(controller, env)
         if receipt.returncode != 0:
-            raise Denied("fresh_preflight_denied")
+            raise Denied(denied_preflight_reason(receipt))
         data = verified_admission(receipt.stdout, trusted_pair, env)
         if checked_git_pair(candidate, require_clean=True) != data["admission"]["candidate"]:
             raise Denied("wrong_candidate_checkout")
