@@ -2,8 +2,8 @@
   "schema": 1,
   "candidates": {
     "pg-chromium-preview": {
-      "commit": "58c64c77fc92742011ad88804d616b075b5543d8",
-      "tree": "7cac99f2fc53ec1cd789151a895335f0dba517d5"
+      "commit": "51287e8b76d0ccb72f36514030725d34d9df88e5",
+      "tree": "616b307e9225b3abbaa77935b5d71ce0fc160e2b"
     }
   }
 }
