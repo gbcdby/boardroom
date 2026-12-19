@@ -17,6 +17,7 @@ from playwright.sync_api import sync_playwright, expect
 sys.dont_write_bytecode = True
 from resource_native_desktop import NativeDesktop
 from resource_browser_binding import load_runtime_binding
+from resource_browser_preview_runtime import load_selected_runtime_binding
 from resource_browser_session import bounded_playwright, native_page, runtime_identity
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -435,6 +436,7 @@ def main():
     parser.add_argument("--artifacts", type=Path, default=ROOT / ".agent-output/mcp-catalog-web-e2e")
     parser.add_argument("--chromium")
     parser.add_argument("--native-desktop", action="store_true")
+    parser.add_argument("--runtime-binding-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--runtime-binding", type=Path, default=ROOT / ".agent-output/resource-web-e2e/runtime-binding.json")
     args = parser.parse_args(); output = args.artifacts.resolve(); output.mkdir(parents=True, exist_ok=True)
     report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "phase": "fixture_start",
@@ -447,9 +449,12 @@ def main():
     fixture = desktop = None
     try:
         fixture = Fixture(output); report["fixture"] = fixture.data
+        assert fixture.data["driver"] == "postgres", "运行时未使用 PostgreSQL"
         report["phase"] = "browser_start"
         if args.native_desktop:
-            binding = load_runtime_binding(args.runtime_binding); report["runtime"] = runtime_identity(binding)
+            binding = (load_runtime_binding(args.runtime_binding) if args.runtime_binding_version == 1
+                       else load_selected_runtime_binding(args.runtime_binding, 2))
+            report["runtime"] = runtime_identity(binding)
             desktop = NativeDesktop(output / "native-desktop"); env = desktop.start()
             case = {"cleanupErrors": []}; report["nativeCase"] = case
             with bounded_playwright(report) as p:

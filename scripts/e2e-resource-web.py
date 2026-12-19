@@ -17,6 +17,7 @@ from playwright.sync_api import expect, Error as PlaywrightError
 sys.dont_write_bytecode = True  # 不把本入口的辅助模块缓存写进候选工作树。
 from resource_native_desktop import NativeDesktop
 from resource_browser_binding import load_profile, load_runtime_binding
+from resource_browser_preview_runtime import load_selected_runtime_binding
 from resource_browser_session import (bounded_playwright, native_page, runtime_identity,
                                       sdk_cleanup, validate_native_observations)
 
@@ -69,6 +70,7 @@ class Fixture:
     def start(self):
         self.ready = self.receive(45)
         assert self.ready.get("event") == "ready", self.ready
+        assert self.ready["driver"] == "postgres", "运行时未使用 PostgreSQL"
         assert self.ready["stdioPid"] != self.ready["fixturePid"], self.ready
         return self.ready
 
@@ -467,12 +469,13 @@ def main():
     parser.add_argument("--artifacts", type=Path, default=ROOT / ".agent-output/resource-web-e2e")
     parser.add_argument("--chromium")
     parser.add_argument("--native-desktop", action="store_true", help="创建自有 Xvfb/Openbox 并运行已资格化的原生 Chromium")
+    parser.add_argument("--runtime-binding-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--runtime-binding", type=Path, default=ROOT / ".agent-output/resource-web-e2e/runtime-binding.json",
                         help="本轮 CI consumer 已核实的 source/producer 绑定；不回退旧资格产物")
     args = parser.parse_args()
     output = args.artifacts.resolve(); output.mkdir(parents=True, exist_ok=True)
     report = {"status": "NOT_RUN", "at": datetime.now(timezone.utc).isoformat(),
-              "candidate": candidate(), "scope": "real Chromium / HTTP / MCP HTTP + independent stdio / temporary SQLite",
+              "candidate": candidate(), "scope": "real Chromium / HTTP / MCP HTTP + independent stdio / temporary PostgreSQL",
               "checks": [], "screenshots": [], "unverified": [], "pageErrors": [], "requests": [],
               "nativeCases": [], "cleanupErrors": []}
     fixture = None
@@ -480,7 +483,8 @@ def main():
     try:
         report["status"] = "FAIL"
         assert desktop is not None, "完整资源原生验收要求 --native-desktop；不能以 headless 冒充资格"
-        binding = load_runtime_binding(args.runtime_binding)
+        binding = (load_runtime_binding(args.runtime_binding) if args.runtime_binding_version == 1
+                   else load_selected_runtime_binding(args.runtime_binding, 2))
         profile = load_profile()["browser"]
         if args.chromium:
             assert Path(args.chromium).resolve() == Path(profile["executable"]).resolve(), "Chromium executable 与已资格 profile 不符"

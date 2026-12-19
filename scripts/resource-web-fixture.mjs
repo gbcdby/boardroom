@@ -15,12 +15,14 @@ import { createLogger } from "../src/server/logger.ts";
 import { createRepositories } from "../src/server/db/repositories.ts";
 import { prepareDecisionBrowserCases } from "./decision-browser-fixture.mjs";
 
+import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+
 const root = await mkdtemp(path.join(tmpdir(), "boardroom-resource-web-"));
 const dataDir = path.join(root, "data"), home = path.join(root, "home");
 process.env.BOARDROOM_HOME = home;
 const events = [], sockets = new Set(), held = [];
 const network = { dropResources: false, blocked: false, holdPath: null };
-let server, proxy, websocketServer, httpClient, httpTransport, stdioClient, stdioTransport, closing;
+let server, database, proxy, websocketServer, httpClient, httpTransport, stdioClient, stdioTransport, closing;
 let stdioStderr = "";
 let nextRequestId = 0;
 const decisionMode = process.argv.slice(2).includes("--decision-probes");
@@ -38,16 +40,21 @@ async function call(client, name, args) {
 async function close() {
   closing ??= (async () => {
     const failures = [];
-    async function attempt(operation) { try { await operation(); } catch (error) { failures.push(String(error)); } }
+    async function attempt(operation) { try { await operation(); return true; } catch (error) { failures.push(String(error)); return false; } }
     for (const socket of sockets) socket.terminate();
     for (const response of held) response.response.destroy();
     await attempt(async () => { if (proxy?.listening) { const done = new Promise(resolve => proxy.close(resolve)); proxy.closeAllConnections(); await done; } });
     await attempt(() => websocketServer ? new Promise(resolve => websocketServer.close(resolve)) : undefined);
     await attempt(() => httpTransport?.terminateSession());
     await attempt(() => httpClient?.close());
-    await attempt(() => stdioClient?.close());
-    await attempt(() => stdioTransport?.close());
-    await attempt(() => server?.close());
+    const stdioClientClosed = await attempt(() => stdioClient?.close());
+    const stdioTransportClosed = await attempt(() => stdioTransport?.close());
+    const serverClosed = await attempt(() => server?.close());
+    const dropSchema = stdioClientClosed && stdioTransportClosed && serverClosed;
+    const receipt = database ? await database.close({ dropSchema }).catch(error => {
+      failures.push(String(error)); return null;
+    }) : null;
+    if (receipt?.schema === "deferred") failures.push("PostgreSQL schema cleanup deferred");
     await attempt(() => rm(root, { recursive: true, force: true }));
     send({ event: "closed", root, failures, stdioStderr });
     if (failures.length) process.exitCode = 1;
@@ -57,7 +64,8 @@ async function close() {
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void close().then(() => process.exit(process.exitCode ?? 0)); });
 
 try {
-  server = await startServer({ config: { port: 0, dbDriver: "sqlite", dataDir, configFile: null,
+  database = await openBrowserTestDatabase();
+  server = await startServer({ config: { port: 0, ...database.config, dataDir, configFile: null,
     heartbeat: { intervalMs: 1000, timeoutMs: 10000 } }, logger: createLogger({ write() {} }),
     webRoot: path.resolve(import.meta.dirname, "../dist/web") });
   const repos = createRepositories(server.database), records = [];
@@ -75,7 +83,8 @@ try {
   stdioTransport = new StdioClientTransport({ command: process.execPath,
     args: [path.resolve(import.meta.dirname, "../src/server/mcp/stdio.ts")], cwd: root, stderr: "pipe",
     env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), BOARDROOM_HOME: home,
-      AGENT_STUDIO_DATA_DIR: dataDir, AGENT_STUDIO_DB_DRIVER: "sqlite", AGENT_STUDIO_LOG_LEVEL: "error" } });
+      AGENT_STUDIO_DATA_DIR: dataDir, AGENT_STUDIO_DB_DRIVER: database.config.dbDriver,
+      AGENT_STUDIO_PG_CONNECTION_STRING: database.config.pgConnectionString, AGENT_STUDIO_LOG_LEVEL: "error" } });
   stdioTransport.stderr?.on("data", chunk => { stdioStderr = (stdioStderr + String(chunk)).slice(-16000); });
   await stdioClient.connect(stdioTransport);
   records[0].memberId = (await call(stdioClient, "join", { displayName: "stdio 验收统筹", hostType: "other",
@@ -132,7 +141,7 @@ try {
   });
   await new Promise(resolve => proxy.listen(0, "127.0.0.1", resolve));
   send({ event: "ready", url: `http://127.0.0.1:${proxy.address().port}`, writeUrl: server.url,
-    records, root, dataDir, fixturePid: process.pid, stdioPid: stdioTransport.pid,
+    driver: server.database.kind, records, root, dataDir, fixturePid: process.pid, stdioPid: stdioTransport.pid,
     ...(decisionMode ? { decisionCases } : {}),
     evidenceScope: "real HTTP/MCP/stdio/WS; controlled network faults; no model execution" });
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });

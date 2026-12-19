@@ -6,7 +6,11 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 
-test("浏览器故障夹具：真实 HTTP/MCP/独立stdio、字节保留延迟、WS丢包和临时资源回收", { timeout: 45000 }, async () => {
+const hasPg = Boolean(process.env["AGENT_STUDIO_PG_TEST_URL"]?.trim());
+const requirePg = process.env["BOARDROOM_REQUIRE_PG_TESTS"] === "1";
+
+test("浏览器故障夹具：真实 HTTP/MCP/独立stdio、字节保留延迟、WS丢包和临时资源回收", { timeout: 45000, skip: hasPg || requirePg ? false : "未配置专用 AGENT_STUDIO_PG_TEST_URL" }, async () => {
+  assert.ok(hasPg, "必须配置专用 AGENT_STUDIO_PG_TEST_URL");
   const child = spawn(process.execPath, ["scripts/resource-web-fixture.mjs"], {
     cwd: path.resolve(import.meta.dirname, ".."), stdio: ["pipe", "pipe", "pipe"],
   });
@@ -51,6 +55,7 @@ test("浏览器故障夹具：真实 HTTP/MCP/独立stdio、字节保留延迟�
   let data: any, socket: WebSocket | undefined;
   try {
     data = await Promise.race([ready, delay(15000, undefined, { ref: false }).then(() => { throw new Error("fixture startup timeout: " + stderr); })]);
+    assert.equal(data.driver, "postgres");
     assert.notEqual(data.stdioPid, data.fixturePid);
     const first = data.records[0], second = data.records[1];
     const route = "/api/projects/" + first.project.id + "/tasks";

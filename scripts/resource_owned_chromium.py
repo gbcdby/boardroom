@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from time import monotonic, sleep
 
-from resource_browser_binding import validate_binding
+from resource_browser_preview_runtime import validate_selected_session_binding
 
 BACKGROUND = ("--disable-background-timer-throttling",
               "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding")
@@ -510,7 +510,7 @@ def parse_close_helper_receipt(stdout, stderr, returncode, binding, timed_out=Fa
 
         root = Path(__file__).resolve().parents[1]
         stage = "binding-validation"
-        binding = validate_binding(binding)
+        binding = validate_selected_session_binding(binding)
         stage = "module-binding"
         expected = binding["closeTransport"]
         module = value["moduleBinding"]
@@ -755,7 +755,7 @@ try {
 """
     try:
         root = Path(__file__).resolve().parents[1]
-        binding = validate_binding(binding)
+        binding = validate_selected_session_binding(binding)
         settings = json.dumps(binding, sort_keys=True, separators=(",", ":"))
     except (AssertionError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         return {"status": "FAIL", "requestSent": False, "reply": False, "receiptValid": False,

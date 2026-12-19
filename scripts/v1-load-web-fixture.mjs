@@ -4,7 +4,7 @@
  * 每个进程固定 1000 或 10000 条历史、6 次翻转；默认防环/记忆/心跳阈值不变。
  */
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,6 +20,8 @@ import { createRepositories } from "../src/server/db/repositories.ts";
 import { newId } from "../src/server/db/ids.ts";
 import { DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HEARTBEAT_TIMEOUT_MS } from "../src/server/config.ts";
 
+import { openBrowserTestDatabase } from "./pg-browser-test-database.mjs";
+
 export const LIMITS = Object.freeze({ mutationMs: 500, mcpMs: 2000, webDomMs: 1000, flips: 6 });
 const encode = value => JSON.stringify(value);
 function safeError(error) {
@@ -34,12 +36,11 @@ function payload(result) {
   return value;
 }
 
-export async function startV1LoadFixture({ engine = "sqlite", historyCount = 1000 } = {}) {
+export async function startV1LoadFixture({ engine = "postgres", historyCount = 1000 } = {}) {
   assert.ok(["sqlite", "postgres"].includes(engine));
   assert.ok([1000, 10000].includes(historyCount));
   const directory = await mkdtemp(path.join(tmpdir(), "boardroom-v1-load-"));
-  const schema = `v1_load_${randomUUID().replaceAll("-", "")}`;
-  let admin, schemaCreated = false, server, closed = false, closing;
+  let database, schema, server, closed = false, closing;
   const clients = [], rounds = [];
   const cleanup = { clientSessionsTerminated: 0, serverClosed: false, schemaDropped: false, temporaryDirectoryRemoved: false };
   async function close() {
@@ -54,13 +55,11 @@ export async function startV1LoadFixture({ engine = "sqlite", historyCount = 100
       }
       try { await server?.close(); cleanup.serverClosed = Boolean(server); } catch (error) { errors.push(safeError(error)); }
       try {
-        if (schemaCreated) {
-          assert.match(schema, /^v1_load_[a-f0-9]{32}$/);
-          await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
-          cleanup.schemaDropped = true;
-        }
+        // 未确认服务及其会话退出时只断开管理连接，不删仍可能在用的 schema。
+        const receipt = await database?.close({ dropSchema: cleanup.serverClosed && errors.length === 0 });
+        cleanup.schemaDropped = receipt?.schema === "removed";
+        if (receipt?.schema === "deferred") errors.push({ message: "PostgreSQL schema cleanup deferred" });
       } catch (error) { errors.push(safeError(error)); }
-      try { await admin?.end(); } catch (error) { errors.push(safeError(error)); }
       try { await rm(directory, { recursive: true, force: true }); cleanup.temporaryDirectoryRemoved = true; }
       catch (error) { errors.push(safeError(error)); }
       assert.deepEqual(errors, [], `夹具清理失败：${encode(errors)}`);
@@ -74,17 +73,9 @@ export async function startV1LoadFixture({ engine = "sqlite", historyCount = 100
     await access(path.join(webRoot, "index.html"));
     let connectionString;
     if (engine === "postgres") {
-      const source = process.env.AGENT_STUDIO_PG_TEST_URL ?? process.env.AGENT_STUDIO_PG_CONNECTION_STRING;
-      assert.ok(source, "PostgreSQL 场景必须提供 AGENT_STUDIO_PG_TEST_URL");
-      const scoped = new URL(source);
-      assert.ok(["postgres:", "postgresql:"].includes(scoped.protocol));
-      admin = new PgClient({ connectionString: source });
-      await admin.connect();
-      // 不复用既有 schema；失败时绝不 DROP 可能属于他人的同名对象。
-      await admin.query(`CREATE SCHEMA "${schema}"`);
-      schemaCreated = true;
-      scoped.searchParams.set("options", `-c search_path=${schema}`);
-      connectionString = scoped.toString();
+      database = await openBrowserTestDatabase();
+      schema = database.schema;
+      connectionString = database.config.pgConnectionString;
       const probe = new PgClient({ connectionString });
       try {
         await probe.connect();
@@ -302,7 +293,7 @@ export async function startV1LoadFixture({ engine = "sqlite", historyCount = 100
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { db: { type: "string", default: "sqlite" }, history: { type: "string", default: "1000" } } });
+  const { values } = parseArgs({ options: { db: { type: "string", default: "postgres" }, history: { type: "string", default: "1000" } } });
   let fixture, stopping = false;
   const stop = async code => {
     if (stopping) return; stopping = true;
