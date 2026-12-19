@@ -103,6 +103,8 @@ jobs:
 
       - name: 查验触发时的登记和主线当前授权
         env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
           PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
         run: |
           set -euo pipefail
@@ -149,6 +151,9 @@ jobs:
       - name: 重新核对批准并确定不可变提交
         id: admitted
         working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           /usr/bin/python3 -I -B - <<'PY'
@@ -182,6 +187,29 @@ jobs:
         with:
           node-version: '24.22.3'
           package-manager-cache: false
+      - name: 候选执行前最后核对当前授权
+        working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          /usr/bin/python3 -I -B - <<'PYTHON'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          sys.path.insert(0, str(root / "scripts"))
+          from resource_browser_preview_checkout import verify_checkout
+          observation = verify_checkout(os.environ, root)
+          target = Path(os.environ["RUNNER_TEMP"]) / "boardroom-preview-producer-observation.json"
+          with target.open("x", encoding="utf-8") as stream:
+              stream.write(json.dumps(observation, separators=(",", ":")))
+          PYTHON
+
       - name: 重新查验候选并准备依赖（仅 PostgreSQL 驱动加载）
         id: prepare
         working-directory: browser-preview-controller
@@ -191,17 +219,8 @@ jobs:
           tmp="$(mktemp -d "$RUNNER_TEMP/boardroom-preview.XXXXXXXX")"
           trap 'rm -rf -- "$tmp"' EXIT
           mkdir "$tmp/home" "$tmp/cache" "$tmp/archive"
-          /usr/bin/python3 -I -B - <<'PY' > "$tmp/observation.json"
-          import json
-          import os
-          import sys
-          from pathlib import Path
-
-          root = Path.cwd()
-          sys.path.insert(0, str(root / "scripts"))
-          from resource_browser_preview_checkout import verify_checkout
-          print(json.dumps(verify_checkout(os.environ, root), separators=(",", ":")))
-          PY
+          test -z "${PREVIEW_GITHUB_TOKEN+x}"
+          cp -- "$RUNNER_TEMP/boardroom-preview-producer-observation.json" "$tmp/observation.json"
           candidate="$GITHUB_WORKSPACE/browser-preview-candidate"
           (
             cd "$candidate"
@@ -288,6 +307,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     outputs:
       report_id: ${{ steps.preview_step_16.outputs.artifact-id }}
       report_digest: ${{ steps.preview_step_16.outputs.artifact-digest }}
@@ -333,6 +353,9 @@ jobs:
       - name: 重新查验登记及精确产物来源
         id: preview_receipt
         working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           /usr/bin/python3 -I -B - <<'PYTHON'
@@ -379,6 +402,10 @@ jobs:
       - name: 复验登记、解包产物并生成 v2 证据
         id: preview_step_00
         working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
+          PREVIEW_EMIT_OBSERVATION: '1'
         run: |
           set -euo pipefail
           /usr/bin/python3 -I -B - <<'PYTHON'
@@ -396,6 +423,7 @@ jobs:
         id: preview_step_01
         run: |
           set -euo pipefail
+          test -z "${PREVIEW_GITHUB_TOKEN+x}"
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { Client } from 'pg';
@@ -533,6 +561,7 @@ jobs:
       - name: 写入本次浏览器验收回执
         working-directory: browser-preview-controller
         env:
+          PREVIEW_OBSERVATION_SHA256: ${{ steps.preview_step_00.outputs.observation_sha256 }}
           PREVIEW_REPORT_ID: ${{ steps.preview_step_16.outputs.artifact-id }}
           PREVIEW_REPORT_DIGEST: ${{ steps.preview_step_16.outputs.artifact-digest }}
           PREVIEW_OUTCOME_00: ${{ steps.preview_step_00.outcome }}
@@ -561,11 +590,11 @@ jobs:
           import sys
 
           sys.path.insert(0, str(Path.cwd() / "scripts"))
-          from resource_browser_preview_acceptance import REQUIRED_STEPS, create_positive_receipt
+          from resource_browser_preview_acceptance import REQUIRED_STEPS, create_provisional_receipt
           from resource_browser_preview_preflight import _id
 
           env = os.environ
-          data = create_positive_receipt(
+          data = create_provisional_receipt(
               env, Path.cwd(),
               outcomes={label: env[f"PREVIEW_OUTCOME_{index:02d}"] for index, label in enumerate(REQUIRED_STEPS)},
               report_upload={"id": _id(env["PREVIEW_REPORT_ID"]), "digest": env["PREVIEW_REPORT_DIGEST"]},
@@ -598,6 +627,7 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
+      actions: read
     env:
       PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
       PREVIEW_PRODUCER_RESULT: ${{ needs.browser-preview-producer.result }}
@@ -620,6 +650,9 @@ jobs:
           persist-credentials: false
       - name: 重新核对当前批准和独立回执
         working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$PREVIEW_CONSUMER_RESULT" = success
@@ -643,6 +676,9 @@ jobs:
           digest-mismatch: error
       - name: 查验当前尝试的真实用例与证据
         working-directory: browser-preview-controller
+        env:
+          PREVIEW_GITHUB_AUTH_MODE: required
+          PREVIEW_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           /usr/bin/python3 -I -B - <<'PYTHON'
@@ -653,7 +689,7 @@ jobs:
 
           sys.path.insert(0, str(Path.cwd() / "scripts"))
           from resource_browser_preview_acceptance import aggregate_positive_receipt
-          from resource_browser_preview_http import public_actions_reader
+          from resource_browser_preview_http import public_actions_reader, runner_auth_kwargs
           from resource_browser_preview_preflight import _id
           from resource_browser_preview_receipt_zip import read_verified_receipt_zip
 
@@ -663,7 +699,7 @@ jobs:
           data = aggregate_positive_receipt(env, Path.cwd(), payload,
               report_upload={"id": _id(env["PREVIEW_REPORT_ID"]), "digest": env["PREVIEW_REPORT_DIGEST"]},
               receipt_upload={"id": _id(env["PREVIEW_RECEIPT_ID"]), "digest": env["PREVIEW_RECEIPT_DIGEST"]},
-              get=public_actions_reader())
+              get=public_actions_reader(**runner_auth_kwargs(env)))
           print(json.dumps(data, separators=(",", ":")))
           PYTHON
 

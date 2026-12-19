@@ -9,7 +9,7 @@ import ssl
 import subprocess
 import sys
 
-from resource_browser_preview_http import public_registry_reader
+from resource_browser_preview_http import RunnerAuthError, public_registry_reader, runner_auth_kwargs
 from resource_browser_preview_registry import MAX_BYTES, RegistryWithdrawn, parse_registry
 from resource_browser_preview_resolver import resolve_preview
 
@@ -46,6 +46,10 @@ def preflight(env, read_git=git, reader_factory=public_registry_reader):
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", name):
         raise Denied("invalid_invocation")
     run, attempt = map(_id, (env.get("GITHUB_RUN_ID"), env.get("GITHUB_RUN_ATTEMPT")))
+    try:
+        auth = runner_auth_kwargs(env)
+    except RunnerAuthError as error:
+        raise Denied("github_auth_required") from error
     try:
         # The caller starts in the root of a fresh trusted checkout, before candidate code.
         if read_git("rev-parse", "--show-prefix") != b"\n":
@@ -85,7 +89,7 @@ def preflight(env, read_git=git, reader_factory=public_registry_reader):
             raise Denied("github_unavailable")
 
     try:
-        admitted = resolve_preview(reader_factory(on_status=observe), name, frozen,
+        admitted = resolve_preview(reader_factory(on_status=observe, **auth), name, frozen,
                                    measured_original=({"commit": sha, "tree": identities[1]}, raw))
     except Denied:
         raise

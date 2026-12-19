@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from resource_browser_preview_preflight import Denied, _EXPECT, _id
+from resource_browser_preview_http import AUTH_MODE_ENV, AUTH_TOKEN_ENV
 from resource_browser_preview_registry import FIXED_REF, REPOSITORY_ID, _object, _pair
 
 CONTROLLER_DIR = "browser-preview-controller"
@@ -64,6 +65,7 @@ def fresh_preflight(controller, env):
     child_env = _GIT_ENV | {k: env[k] for k in (
         *_EXPECT, "GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "PREVIEW_CANDIDATE_ID",
     )}
+    child_env.update({key: env[key] for key in (AUTH_MODE_ENV, AUTH_TOKEN_ENV) if key in env})
     return subprocess.run([sys.executable, "-I", "-B", "-c", _SCRIPT], cwd=controller,
                           env=child_env, capture_output=True, timeout=40, check=False)
 
@@ -71,7 +73,7 @@ def fresh_preflight(controller, env):
 _PREFLIGHT_DENIAL_CODES = frozenset({
     "invalid_invocation", "wrong_controller_checkout", "frozen_registry_absent",
     "invalid_frozen_registry", "not_frozen_approved", "controller_git_unavailable",
-    "github_rate_limited", "github_denied", "github_unavailable",
+    "github_rate_limited", "github_denied", "github_unavailable", "github_auth_required",
     "withdrawn_from_verified_registry", "github_dns_failure", "github_tls_failure",
     "github_no_response", "current_registry_rejected",
 })

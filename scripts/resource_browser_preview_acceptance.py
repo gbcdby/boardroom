@@ -5,6 +5,8 @@ from pathlib import Path
 from resource_browser_preview_actions import WORKFLOW_PATH, _digest, _matches_id, _read, _repo
 from resource_browser_preview_checkout import CANDIDATE_DIR, checked_git_pair
 from resource_browser_preview_consumer_receipt import consumer_receipt
+from resource_browser_preview_observation import load_preview_observation
+from resource_browser_preview_http import AUTH_MODE_ENV, AUTH_TOKEN_ENV
 from resource_browser_preview_provenance import REPOSITORY_ID, _id, _shape
 from resource_browser_preview_registry import _constant, _object
 from resource_browser_preview_reports import read_exact_reports, require_manifest
@@ -71,6 +73,15 @@ def create_positive_receipt(env, root, *, outcomes, report_upload, refresh=consu
         raise ValueError("report cannot reuse producer dependencies artifact")
     manifest = require_manifest(reports(candidate, expected["candidate"]))
     return expected | {"report": artifact, "steps": list(REQUIRED_STEPS), "manifest": manifest}
+
+
+def create_provisional_receipt(env, root, *, outcomes, report_upload):
+    """After candidate code, emit evidence offline; this does not re-admit or accept."""
+    if AUTH_MODE_ENV in env or AUTH_TOKEN_ENV in env:
+        raise ValueError("provisional preview step must not receive API credentials")
+    observed = load_preview_observation(env)
+    return create_positive_receipt(env, root, outcomes=outcomes, report_upload=report_upload,
+                                   refresh=lambda _env, _root: observed)
 
 
 def _verify_native_job(get, run_id, attempt, sha):

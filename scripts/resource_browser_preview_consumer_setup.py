@@ -13,6 +13,7 @@ import resource_browser_binding as native
 from resource_browser_preview_checkout import CANDIDATE_DIR, public_preflight_exception_reason, verify_checkout
 from resource_browser_preview_consumer_receipt import consumer_receipt
 from resource_browser_preview_dependencies import verified_preview_dependencies
+from resource_browser_preview_observation import save_preview_observation
 from resource_browser_preview_preflight import Denied
 from resource_browser_preview_provenance import REPOSITORY_ID
 from resource_browser_preview_runtime import create_preview_runtime_binding
@@ -77,7 +78,7 @@ def _publish(candidate, npm_tree, prepared):
         raise
 
 
-def setup_preview_consumer(env, root, *, receipt=consumer_receipt, checkout=verify_checkout):
+def setup_preview_consumer(env, root, *, receipt=consumer_receipt, checkout=verify_checkout, retain=None):
     """Prepare dependency and binding data only. Requires a trusted exclusive workspace."""
     provenance = receipt(env, root)
     verified = checkout(env, root)
@@ -109,6 +110,8 @@ def setup_preview_consumer(env, root, *, receipt=consumer_receipt, checkout=veri
                 (retained / "runtime-binding.json").write_text(
                     json.dumps(binding, sort_keys=True) + "\n", encoding="utf-8")
                 _publish(candidate, npm_tree, prepared)
+    if retain is not None:
+        retain(provenance)
     return {"status": "preview_dependencies_ready", "runId": verified["run_id"],
             "attempt": verified["attempt"], "artifactId": inputs["producer"]["artifact_id"]}
 
@@ -117,7 +120,17 @@ def main():
     try:
         if len(sys.argv) != 1:
             raise Denied("invalid_invocation")
-        result = setup_preview_consumer(os.environ, Path.cwd())
+        env = os.environ
+
+        def retain(observation):
+            digest = save_preview_observation(env, observation)
+            with open(env["GITHUB_OUTPUT"], "a", encoding="ascii") as stream:
+                print("observation_sha256=" + digest, file=stream)
+
+        if env.get("PREVIEW_EMIT_OBSERVATION") == "1":
+            result = setup_preview_consumer(env, Path.cwd(), retain=retain)
+        else:
+            result = setup_preview_consumer(env, Path.cwd())
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, http.client.HTTPException) as error:
         reason = public_preflight_exception_reason(error, fallback="preview_dependency_setup")
         print(json.dumps({"status": "denied", "reason": reason}, separators=(",", ":")))

@@ -1,4 +1,4 @@
-"""Read fixed public GitHub registry metadata without sending credentials."""
+"""Read fixed GitHub metadata; optional ephemeral runner auth stays on this transport."""
 import http.client
 import re
 import ssl
@@ -13,23 +13,47 @@ _SUFFIX = re.compile(r"(?:|/git/ref/heads/main|/git/(?:commits|trees|blobs)/[0-9
 _ACTION_SUFFIX = re.compile(r"/actions/(?:runs/[1-9][0-9]{0,15}(?:/attempts/[1-9][0-9]{0,15}/jobs)?|artifacts/[1-9][0-9]{0,15})")
 _SCHEME_HOST = "api.github.com"
 _MAX_BODY = 1024 * 1024
+AUTH_MODE_ENV = "PREVIEW_GITHUB_AUTH_MODE"
+AUTH_TOKEN_ENV = "PREVIEW_GITHUB_TOKEN"
+_TOKEN = re.compile(r"ghs_[A-Za-z0-9_.-]{20,4092}")  # Opaque legacy or stateless installation bearer.
 
 
-def public_registry_reader(*, budget=20.0, on_status=None):
+class RunnerAuthError(ValueError):
+    pass
+
+
+def _validate_token(token):
+    if type(token) is not str or not _TOKEN.fullmatch(token):
+        raise RunnerAuthError("github_auth_required")
+
+
+def runner_auth_kwargs(env):
+    mode, token = env.get(AUTH_MODE_ENV), env.get(AUTH_TOKEN_ENV)
+    if mode is None and token is None:
+        return {}
+    if mode != "required":
+        raise RunnerAuthError("github_auth_required")
+    _validate_token(token)
+    return {"runner_token": token}
+
+
+def public_registry_reader(*, budget=20.0, on_status=None, runner_token=None):
     """Build one reader with a shared, finite budget for all registry calls.
 
-    Direct system-trusted TLS only; never follows redirects or adds authentication.
+    Direct system-trusted TLS only; never follows redirects. Optional runner auth is explicit.
     Call in trusted controller checkout before handling any candidate-controlled code.
     """
-    return _public_reader(False, budget, on_status)
+    return _public_reader(False, budget, on_status, runner_token)
 
 
-def public_actions_reader(*, budget=20.0):
+def public_actions_reader(*, budget=20.0, runner_token=None):
     """Read three exact public Actions metadata shapes, never artifact bytes."""
-    return _public_reader(True, budget, None)
+    return _public_reader(True, budget, None, runner_token)
 
 
-def _public_reader(actions, budget, on_status):
+def _public_reader(actions, budget, on_status, runner_token):
+    if runner_token is not None:
+        _validate_token(runner_token)
     deadline = time.monotonic() + budget
     context = ssl.create_default_context()
 
@@ -51,12 +75,15 @@ def _public_reader(actions, budget, on_status):
             _SCHEME_HOST, timeout=min(7.0, remaining), context=context)
         try:
             request_target = address.path + ("?" + query if query else "")
-            connection.request("GET", request_target, headers={
+            headers = {
                 "Accept": "application/vnd.github+json",
                 "Accept-Encoding": "identity",
                 "User-Agent": "Boardroom-Preview-CI",
                 "X-GitHub-Api-Version": "2022-11-28",
-            })
+            }
+            if runner_token is not None:
+                headers["Authorization"] = "Bearer " + runner_token
+            connection.request("GET", request_target, headers=headers)
             response = connection.getresponse()
             if on_status is not None:
                 limited = response.status == 429 or (response.status == 403 and (
