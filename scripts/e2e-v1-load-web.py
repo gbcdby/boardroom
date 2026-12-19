@@ -237,7 +237,7 @@ def scenario(engine, count, artifacts, browser, fixture_only):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", choices=("sqlite", "postgres"), default="sqlite")
+    parser.add_argument("--db", choices=("sqlite", "postgres"), default="postgres")
     parser.add_argument("--ci", action="store_true")
     parser.add_argument("--fixture-only", action="store_true", help="仅运行真实服务及 stdin 协议，DOM 明确 NOT_RUN")
     parser.add_argument("--artifacts", type=Path)

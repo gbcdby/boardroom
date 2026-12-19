@@ -12,7 +12,8 @@ import signal
 import subprocess
 from time import monotonic, sleep
 
-from resource_browser_binding import load_profile, validate_binding
+from resource_browser_binding import load_profile
+from resource_browser_preview_runtime import validate_selected_session_binding
 from resource_owned_chromium import (OwnedChromium, close_browser_endpoint, compare_arguments,
                                     native_arguments, process_identity, identity_key)
 
@@ -216,7 +217,7 @@ def runtime_identity(binding):
     """固定浏览器能力与本轮 producer runtime 分开核，不继承旧 run 身份。"""
     import playwright
     from playwright.sync_api import BrowserType
-    binding = validate_binding(binding)
+    binding = validate_selected_session_binding(binding)
     expected = load_profile()["browser"]
     installed = {key: importlib.metadata.version(key) for key in expected["packages"]}
     assert installed == expected["packages"], "Python 包版本不匹配"
@@ -265,7 +266,7 @@ def cleanup_case(owner, browser, context, config_cdp, tracing, trace_path, repor
 @contextmanager
 def native_page(playwright, env, width, height, output, trace_path, report, binding):
     """每宽一个全新默认 context；调用方在 yield 内运行完整原 exercise。"""
-    binding = validate_binding(binding)
+    binding = validate_selected_session_binding(binding)
     profile = load_profile()["browser"]
     output.mkdir(parents=True, exist_ok=True)
     report.setdefault("cleanupErrors", [])

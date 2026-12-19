@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#144：真实 Chromium / 临时 SQLite 的主题、首帧和状态保持验收。"""
+"""#144：真实 Chromium / 临时 PostgreSQL 的主题、首帧和状态保持验收。"""
 from __future__ import annotations
 import argparse
 import base64
@@ -582,7 +582,7 @@ def main():
     report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(),
               "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "worktree": subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True).strip(),
-              "scope": "real Chromium / production HTTP / temporary SQLite / no model invocation", "checks": [], "screenshots": [], "layouts": [], "contrast": [], "pageErrors": []}
+              "scope": "real Chromium / production HTTP / temporary PostgreSQL / no model invocation", "checks": [], "screenshots": [], "layouts": [], "contrast": [], "pageErrors": []}
     fixture = None
     try:
         report["phase"] = "fixture_start"
@@ -591,6 +591,8 @@ def main():
         assert ready, "主题验收临时服务启动超时"
         line = fixture.stdout.readline(); assert line, "临时服务未返回地址：" + fixture.stderr.read(2000)
         data = json.loads(line); assert urlsplit(data["url"]).hostname == "127.0.0.1"
+        assert data["driver"] == "postgres", "运行时未使用 PostgreSQL"
+        report["databaseDriver"] = data["driver"]
         with sync_playwright() as playwright:
             report["phase"] = "browser_start"
             launch = {"headless": True}
@@ -611,6 +613,8 @@ def main():
             fixture.stdin.close()
             try: fixture.wait(timeout=10)
             except subprocess.TimeoutExpired: fixture.terminate(); fixture.wait(timeout=5)
+            if fixture.returncode != 0 and report["status"] == "PASS":
+                report.update(status="FAIL", error="fixture_cleanup_failed")
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     print(json.dumps({"status": report["status"], "report": str(output / "report.json"), "error": report.get("error")}, ensure_ascii=False))
     raise SystemExit(0 if report["status"] == "PASS" else 1)

@@ -637,9 +637,11 @@ def exercise(page, fixture, output, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path, default=ROOT / ".agent-output/tasks-web-e2e")
-    output = parser.parse_args().artifacts.resolve()
+    parser.add_argument("--chromium", type=Path, help="使用已有 Chromium；CI 默认用 Playwright 安装的版本")
+    args = parser.parse_args()
+    output = args.artifacts.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / temporary SQLite / clean Git / synthetic reports / no model invocation"}
+    report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / temporary PostgreSQL / clean Git / synthetic reports / no model invocation"}
     fixture = None
     try:
         fixture = subprocess.Popen(["node", "scripts/tasks-web-fixture.mjs"], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -648,10 +650,12 @@ def main():
         line = fixture.stdout.readline()
         assert line, "临时服务未返回地址：" + fixture.stderr.read(3000)
         data = json.loads(line)
+        assert data["driver"] == "postgres", "运行时未使用 PostgreSQL"
+        report["databaseDriver"] = data["driver"]
         parsed = urlsplit(data["url"])
         assert parsed.hostname == "127.0.0.1" and parsed.scheme == "http"
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = p.chromium.launch(headless=True, **({"executable_path": str(args.chromium)} if args.chromium else {}))
             report["chromium"] = browser.version
             context = browser.new_context(locale="zh-CN", timezone_id="Asia/Shanghai")
             page = context.new_page()
@@ -667,6 +671,8 @@ def main():
             fixture.stdin.close()
             try: fixture.wait(timeout=10)
             except subprocess.TimeoutExpired: fixture.terminate(); fixture.wait(timeout=5)
+            if fixture.returncode != 0 and report["status"] == "PASS":
+                report.update(status="FAIL", error="fixture_cleanup_failed")
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
         print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] == "PASS" else 1

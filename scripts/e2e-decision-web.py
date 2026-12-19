@@ -269,6 +269,7 @@ def main():
     parser.add_argument("--artifacts", type=Path, default=ROOT / ".agent-output/decision-web-e2e")
     parser.add_argument("--native-desktop", action="store_true")
     parser.add_argument("--chromium")
+    parser.add_argument("--runtime-binding-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--runtime-binding", type=Path, default=ROOT / ".agent-output/resource-web-e2e/runtime-binding.json")
     args = parser.parse_args()
     output = args.artifacts.resolve(); output.mkdir(parents=True, exist_ok=True)
@@ -281,7 +282,8 @@ def main():
     fixture, desktop = None, None
     try:
         require(args.native_desktop, "真实原生验收要求 --native-desktop；headless 不能替代资格")
-        binding = support.load_runtime_binding(args.runtime_binding)
+        binding = (support.load_runtime_binding(args.runtime_binding) if args.runtime_binding_version == 1
+                   else support.load_selected_runtime_binding(args.runtime_binding, 2))
         profile = support.load_profile()["browser"]
         if args.chromium:
             require(Path(args.chromium).resolve() == Path(profile["executable"]).resolve(), "Chromium executable 与资格不符")

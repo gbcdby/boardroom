@@ -856,10 +856,11 @@ def main():
     parser.add_argument("--capture-only", action="store_true")
     parser.add_argument("--artifacts", type=Path, default=ROOT / ".agent-output/webui-e2e")
     parser.add_argument("--web-root", type=Path)
+    parser.add_argument("--chromium", type=Path, help="使用已有 Chromium；CI 默认用 Playwright 安装的版本")
     args = parser.parse_args()
     output = args.artifacts.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / temporary SQLite / no model invocation"}
+    report = {"status": "FAIL", "at": datetime.now(timezone.utc).isoformat(), "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "scope": "real Chromium / temporary PostgreSQL / no model invocation"}
     env = os.environ.copy()
     if args.web_root:
         env["AGENT_STUDIO_WEBUI_TEST_ROOT"] = str(args.web_root.resolve())
@@ -871,11 +872,13 @@ def main():
         line = fixture.stdout.readline()
         assert line, "临时服务未返回地址"
         fixture_info = json.loads(line)
+        assert fixture_info["driver"] == "postgres", "运行时未使用 PostgreSQL"
+        report["databaseDriver"] = fixture_info["driver"]
         origin = fixture_info["url"]
         parsed = urlsplit(origin)
         assert parsed.hostname == "127.0.0.1" and parsed.scheme == "http"
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = p.chromium.launch(headless=True, **({"executable_path": str(args.chromium)} if args.chromium else {}))
             report["chromium"] = browser.version
             context = browser.new_context(locale="zh-CN", timezone_id="Asia/Shanghai")
             context.tracing.start(screenshots=True, snapshots=True, sources=True)
@@ -906,6 +909,8 @@ def main():
             except subprocess.TimeoutExpired:
                 fixture.terminate()
                 fixture.wait(timeout=5)
+            if fixture.returncode != 0 and report["status"] in ("PASS", "CAPTURED_BASELINE"):
+                report.update(status="FAIL", error="fixture_cleanup_failed")
         (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
         print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["status"] in ("PASS", "CAPTURED_BASELINE") else 1
