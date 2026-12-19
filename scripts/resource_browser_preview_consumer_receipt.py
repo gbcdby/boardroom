@@ -8,7 +8,7 @@ import sys
 
 from resource_browser_preview_actions import verify_producer_actions_receipt
 from resource_browser_preview_checkout import CONTROLLER_DIR, checked_git_pair
-from resource_browser_preview_http import public_actions_reader
+from resource_browser_preview_http import public_actions_reader, runner_auth_kwargs
 from resource_browser_preview_preflight import Denied, _id, preflight
 
 
@@ -22,7 +22,7 @@ def consumer_receipt(env, root, *, admit=preflight, reader=public_actions_reader
     if controller != approval["controller"]:
         raise Denied("wrong_controller_checkout")
     artifact = verify_producer_actions_receipt(
-        reader(), run_id=approval["run_id"], current_attempt=approval["attempt"],
+        reader(**runner_auth_kwargs(env)), run_id=approval["run_id"], current_attempt=approval["attempt"],
         controller_sha=controller["commit"], needs_result=env.get("PREVIEW_PRODUCER_RESULT"),
         producer_attempt=_id(env.get("PREVIEW_PRODUCER_ATTEMPT")),
         artifact_id=_id(env.get("PREVIEW_PRODUCER_ARTIFACT_ID")),
