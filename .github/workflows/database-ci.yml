@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       browser_preview:
-        description: '仅检查浏览器预览入口（当前未启用）'
+        description: '仅运行经确认的 PostgreSQL Chromium 预览'
         type: boolean
         required: false
         default: false
@@ -74,7 +74,7 @@ jobs:
           printf 'event=%s source=%s run=%s\n' "$GITHUB_EVENT_NAME" "$GITHUB_SHA" "$GITHUB_RUN_ID"
 
   browser-preview-scope:
-    name: 核对浏览器预览入口（未启用）
+    name: 核对浏览器预览入口
     if: >-
       ${{ github.repository_id == '1428690613' &&
           github.event_name == 'workflow_dispatch' && inputs.browser_preview == true }}
@@ -117,16 +117,15 @@ jobs:
           runpy.run_path(sys.argv[0], run_name="__main__")
           PYTHON
 
-      - name: 拒绝尚未上线的候选执行
-        if: ${{ always() }}
-        run: |
-          echo '浏览器预览尚未启用；登记检查不代表浏览器验收。' >&2
-          exit 1
 
   browser-preview-producer:
-    name: 浏览器预览 · 依赖准备（未启用）
-    # Deliberately inert until the complete producer/consumer path is reviewed.
-    if: ${{ false }}
+    name: 浏览器预览 · 依赖准备
+    if: >-
+      ${{ github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+          github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
+          needs.browser-preview-scope.result == 'success' }}
     needs: browser-preview-scope
     permissions:
       contents: read
@@ -277,9 +276,13 @@ jobs:
           retention-days: 7
 
   browser-preview-consumer:
-    name: 浏览器预览 · PostgreSQL Chromium（未启用）
-    # Deliberately inert until the fixed v2 browser runner and aggregate are proven.
-    if: ${{ false }}
+    name: 浏览器预览 · PostgreSQL Chromium
+    if: >-
+      ${{ github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+          github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
+          needs.browser-preview-scope.result == 'success' && needs.browser-preview-producer.result == 'success' }}
     needs: [browser-preview-scope, browser-preview-producer]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -582,13 +585,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: 未完成独立聚合前拒绝验收成功
-        if: ${{ always() }}
-        run: exit 1
 
   browser-preview-aggregate:
-    name: 浏览器预览 · 本轮结果（未启用）
-    if: ${{ false }}
+    name: 浏览器预览 · 本轮结果
+    if: >-
+      ${{ !cancelled() && github.repository_id == '1428690613' &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+          github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' }}
     needs: [browser-preview-scope, browser-preview-producer, browser-preview-consumer]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -662,9 +666,6 @@ jobs:
               get=public_actions_reader())
           print(json.dumps(data, separators=(",", ":")))
           PYTHON
-      - name: 上线前始终拒绝正式验收成功
-        if: ${{ always() }}
-        run: exit 1
 
 
   smoke:
