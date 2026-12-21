@@ -508,6 +508,7 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         # Current scheduling is narrower than the retained legacy launcher contract below.
         scheduled = {'database-partitions': {'full-suite', 'cleanup'},
                      'database-integration': {'pg-native', 'cleanup'}}
+        allowed = scheduled | {'database-integration': scheduled['database-integration'] | {'sqlite'}}
         command_prefix = 'python3 scripts/ci/linux_isolation.py '
         actual = {}
         for name, job in workflow['jobs'].items():
