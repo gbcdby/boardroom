@@ -1,0 +1,49 @@
+{
+  "schema": "boardroom-linux-test-scope/v1",
+  "count": 462,
+  "digest": "7f1fd0daf35841a69b0b4d92da64a95283efaade5a233ed74bbc0d42f4e1c41b",
+  "reviewed": [
+    {
+      "path": "tests/after-commit-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "472271493f8cb35d67009c132f0e3d211f63b9e7",
+      "evidence": "#423 / isolated PG16.15 / batch 11 pass, 0 skips"
+    },
+    {
+      "path": "tests/database-read-snapshot-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "a4f3e87ed8dca2b178dbc9fdf33aa406a6165b64",
+      "evidence": "#423 / isolated PG16.15 / batch 11 pass, 0 skips"
+    },
+    {
+      "path": "tests/memory-mcp-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "c7085301c55144bc13d94797a6ed654a5a89a97a",
+      "evidence": "Post-#420 four-file isolated PG16.15 / 7 pass, 0 skips"
+    },
+    {
+      "path": "tests/postgres-smoke.test.ts",
+      "scope": "postgres",
+      "blob": "7d756a12536f32a6958cc4a4927e9d694f82f657",
+      "evidence": "Post-#420 four-file isolated PG16.15 / 7 pass, 0 skips"
+    },
+    {
+      "path": "tests/storage-maintenance-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "35b6220a21d92071390f790c6cea042c64b5fb9b",
+      "evidence": "Post-#420 four-file isolated PG16.15 / 7 pass, 0 skips"
+    },
+    {
+      "path": "tests/storage-source-client-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "f61faa102be06727fae45c55727fa2571feacaae",
+      "evidence": "Post-#420 four-file isolated PG16.15 / 7 pass, 0 skips"
+    },
+    {
+      "path": "tests/work-event-lifecycle-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "ee10e1833389c551e10acaab392959bddbc02b78",
+      "evidence": "#423 / isolated PG16.15 / batch 11 pass, 0 skips"
+    }
+  ]
+}
