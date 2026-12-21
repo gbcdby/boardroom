@@ -51,7 +51,7 @@
 | `C-REVIEW` | `node scripts/run-review-axes.mjs task-detail.json /path/to/codex`，再由指定 reviewer 显式提交两轴报告并裁决 | 输入必须是当前任务与固定轮次；两隔离上下文并行、真实模型事件、标准来源、fixed point、原始输出和最终平台状态都要保存。见[任务与评审](tasks-and-review.md)。原候选真实回传见 `E-NATIVE-REVIEW`；新增采集合同的验证范围见 §2.3。 |
 | `C-SELF-SUMMARY` | 目标 Agent 在自己的有效 MCP 绑定中依次 `read_memory_summary → begin_memory_summary → submit_memory_summary` | 先由真实任务 done、N 条首次 MCP 投递或显式 session-end 触发；保留触发来源、request/attempt/version ID、真实模型原始输出及人工竞争测试。见[记忆文档](memory.md)。对应阶段与最终集成真实回传见 `E-NATIVE-MEM`。 |
 | `C-INSTALL` | 独立目录干净检出 → `npm ci` → 类型/必要测试 → `npm start` → health/页面深链 → MCP tools/list 与实际领域操作 → 正常停止 → 同数据重启 | 保存 Node/npm/OS/数据库/CLI 版本、启动日志、实际端口和重启后数据读回；HTTP 200、HTML 或 tools/list 单独不能证明完整使用流程。 |
-| `C-LOAD` | `node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts`；`python scripts/e2e-v1-load-web.py --ci --db sqlite`；在专用 PG 环境追加 `--db postgres` | 前者为真实数据库 + SDK InMemoryTransport，后者为生产 HTTP/MCP 与 Chromium DOM。逐次记录 1000/10,000 历史下的 remove/undo/redo、SQL/返回量、消息/ACK/心跳与 DOM 时延，不能互相替代。 |
+| `C-LOAD` | 配置专用 `AGENT_STUDIO_PG_TEST_URL` 后运行 `node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts` 和 `python scripts/e2e-v1-load-web.py --ci --db postgres`。历史 SQLite 复跑须显式设置 `BOARDROOM_LIFECYCLE_LOAD_DB=sqlite`（Node）或 `--db sqlite`（Chromium） | 前者为真实数据库 + SDK InMemoryTransport，后者为生产 HTTP/MCP 与 Chromium DOM。逐次记录 1000/10,000 历史下的 remove/undo/redo、SQL/返回量、消息/ACK/心跳与 DOM 时延，不能互相替代。 |
 
 `C-DB` 的两个 PG 变量用途不同：`AGENT_STUDIO_PG_TEST_URL` 门控测试文件，`AGENT_STUDIO_PG_CONNECTION_STRING` 供实际服务和 SDK e2e 连接；仅设置前者不会把 e2e 切到 PG。更换数据库驱动不搬迁数据。浏览器脚本的安装与运行命令见[接入指南 §8](getting-started-mcp.md#8-验收与可重复验证)。
 

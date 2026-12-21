@@ -15,12 +15,14 @@ import { newId } from '../src/server/db/ids.ts';
 import type { RepositorySet } from '../src/server/db/repositories.ts';
 import type { DbDriver } from '../src/server/db/driver.ts';
 import type { Group, Member, Project } from '../src/server/db/types.ts';
-import { memoryFixture, memoryPgUrl, pgUnavailable } from './helpers/memory-fixture.ts';
+import { memoryFixture, memoryPgUrl } from './helpers/memory-fixture.ts';
 import { LoadDiagnostics, installLoadQueryDiagnostics, finishLoadReport, type LoadBranch } from './helpers/load-pg-diagnostics.ts';
 
 /**
  * S5-AUDIT-16 独立负载门禁：不要与全量单测多进程争抢 CPU 后比较固定 NFR。
  * node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts
+ * 本地显式旧版：BOARDROOM_LIFECYCLE_LOAD_DB=sqlite node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts
+ * 显式双后端：BOARDROOM_LIFECYCLE_LOAD_DB=both（需要真实 PostgreSQL 连接串）。
  * 真实 SQLite/PG + 真实 MCP server/SDK。InMemoryTransport 不声称验证 HTTP/DOM/原生模型。
  */
 type ProjectLoad = { project: Project; members: Member[]; groups: Group[] };
@@ -124,11 +126,18 @@ async function seedHistory(repos: RepositorySet, projects: ProjectLoad[], perGro
   return bodyBytes;
 }
 
-for (const engine of ['sqlite', 'postgres'] as const) {
+const loadDb = process.env.BOARDROOM_LIFECYCLE_LOAD_DB ?? 'postgres';
+assert.ok(loadDb === 'sqlite' || loadDb === 'postgres' || loadDb === 'both',
+  'BOARDROOM_LIFECYCLE_LOAD_DB must be sqlite, postgres or both');
+assert.ok(loadDb === 'sqlite' || process.env.AGENT_STUDIO_PG_TEST_URL?.trim(),
+  'PostgreSQL load acceptance requires a dedicated AGENT_STUDIO_PG_TEST_URL');
+const engines: readonly ('sqlite' | 'postgres')[] = loadDb === 'both' ? ['sqlite', 'postgres'] : [loadDb];
+
+for (const engine of engines) {
  for (const profile of ['acked-history', 'unmentioned-history'] as const) {
   const unmentioned = profile === 'unmentioned-history';
   test(`${engine} ${profile} S5-AUDIT-16 固定 V1 与 10000 历史负载，每次补偿及真实 MCP 投递独立验限`,
-    { skip: engine === 'postgres' ? pgUnavailable : false, timeout: 120000 }, async t => {
+    { timeout: 120000 }, async t => {
       // The repeated acked-history failure precedes COMMIT. Observe its first
       // project lock with the same single-observer, per-report budget; the
       // existing client trace still records COMMIT durations and outcomes.
