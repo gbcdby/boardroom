@@ -12,11 +12,11 @@ import { Client } from "pg";
 const execute = promisify(execFile);
 export const h04Roles = Object.freeze({ administrator: "br_fixture_admin", control: "br_fixture_control",
   business: "br_fixture_business", verification: "br_fixture_verify" });
-type FixtureDatabase = "postgres" | "h04_source" | "h04_verification";
+type FixtureDatabase = "postgres" | "h04_source" | "h04_verification" | "boardroom_wl";
 
 /** Test-only adaptation of the existing restart fixture. This owns a fresh child/datadir, never a supplied database URL.
  * Trust authentication is deliberate fixture behavior, not evidence of the H04 production server epoch or HBA profile. */
-export async function openCatalogGuardTestCluster(binaryDirectory: string, diagnostic: "h04" | "wr1" | "r05" | "cap01-source" | "cap01-target" = "h04") {
+export async function openCatalogGuardTestCluster(binaryDirectory: string, diagnostic: "h04" | "wr1" | "r05" | "cap01-source" | "cap01-target" | "wl10-wl11" = "h04") {
   assert.ok(isAbsolute(binaryDirectory), "private PostgreSQL tools require an explicit absolute directory");
   assert.equal(process.platform, "linux"); assert.notEqual(process.getuid?.(), 0);
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PG")));
