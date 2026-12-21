@@ -29,11 +29,16 @@ test("only the designated owner close event can allocate a runner through the Is
   ]) assert.ok(gate.if.includes(requirement), requirement);
   for (const [id, job] of Object.entries(workflow.jobs) as [string, { needs?: string | string[]; if?: string }][]) {
     if (id === "dispatch-scope") continue;
+    if (id === "browser-preview-scope" || id === "browser-preview-producer" || id === "browser-preview-consumer" || id === "browser-preview-aggregate") continue;
     assert.ok([job.needs].flat().includes("dispatch-scope"), id);
     if (job.if?.includes("always()") || job.if?.includes("!cancelled()")) {
       assert.ok(job.if.includes("needs.dispatch-scope.result == 'success'"), id);
     }
   }
+  assert.equal(workflow.jobs["browser-preview-scope"].needs, undefined);
+  assert.equal(workflow.jobs["browser-preview-producer"].needs, "browser-preview-scope");
+  assert.deepEqual(workflow.jobs["browser-preview-consumer"].needs, ["browser-preview-scope", "browser-preview-producer"]);
+  assert.deepEqual(workflow.jobs["browser-preview-aggregate"].needs, ["browser-preview-scope", "browser-preview-producer", "browser-preview-consumer"]);
   assert.match(workflow.jobs["macos-native"].if, /event_name == 'workflow_dispatch'/);
 });
 
