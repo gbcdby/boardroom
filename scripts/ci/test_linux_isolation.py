@@ -505,8 +505,9 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         workflow = self.workflow()
         if workflow is None:
             self.skipTest('云端 CI 已移除，workflow 隔离入口断言的验证对象不存在')
-        allowed = {'database-partitions': {'full-suite', 'cleanup'},
-                   'database-integration': {'sqlite', 'pg-native', 'cleanup'}}
+        # Current scheduling is narrower than the retained legacy launcher contract below.
+        scheduled = {'database-partitions': {'full-suite', 'cleanup'},
+                     'database-integration': {'pg-native', 'cleanup'}}
         command_prefix = 'python3 scripts/ci/linux_isolation.py '
         actual = {}
         for name, job in workflow['jobs'].items():
@@ -515,7 +516,7 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                        if step.get('run', '').startswith(command_prefix)}
             if entries:
                 actual[name] = entries
-        self.assertEqual(actual, allowed)
+        self.assertEqual(actual, scheduled)
         with tempfile.TemporaryDirectory(prefix='boardroom-hosted-context-') as directory:
             root = Path(directory).resolve()
             source, temporary = root / 'source', root / 'runner-temp'
@@ -598,10 +599,16 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                 {step['env']['AGENT_STUDIO_DB_DRIVER'] for step in integration['steps'] if step.get('run') == command},
                 {'postgres'})
         for command in ('python3 scripts/ci/linux_isolation.py pg-native',
-                        'python3 scripts/ci/linux_isolation.py sqlite',
                         'node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts'):
             self.assertNotIn(command, partition_runs)
             self.assertEqual(runs.count(command), 1)
+        self.assertNotIn('python3 scripts/ci/linux_isolation.py sqlite', runs)
+        load = next(step for step in integration['steps'] if step.get('run') == 'node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts')
+        self.assertEqual(load['env']['BOARDROOM_LIFECYCLE_LOAD_DB'], 'postgres')
+        self.assertEqual(load['env']['AGENT_STUDIO_PG_TEST_URL'], ci.PG_URL)
+        decision = next(command for command in runs if 'decision-mcp-regression.tap' in command)
+        self.assertIn("--test-name-pattern='^(postgres[: ].*", decision)
+        self.assertIn("|M1 PG (reader namespace|target既有namespace))'", decision)
         for diagnostic in ('tests/maintenance-postgres.test.ts', 'tests/m1-postgres-coordination.test.ts'):
             self.assertEqual(sum(diagnostic in cmd for cmd in runs), 1)
             self.assertFalse(any(diagnostic in cmd for cmd in partition_runs))
