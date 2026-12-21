@@ -44,8 +44,8 @@
     {
       "path": "tests/memory-mcp-postgres.test.ts",
       "scope": "postgres",
-      "blob": "c7085301c55144bc13d94797a6ed654a5a89a97a",
-      "evidence": "Post-#420 four-file isolated PG16.15 / 7 pass, 0 skips"
+      "blob": "bdd4d45704113b031ee92aaf7bfe33f2d4334673",
+      "evidence": "Linux PostgreSQL 16.15 (tree 4923023656645b3b5d6bcdf784e1a05cd9f2e352): 1 pass, 0 skips; application DSN only: expected skip, no connection attempted"
     },
     {
       "path": "tests/postgres-smoke.test.ts",

@@ -6,16 +6,18 @@ import { createMcpCore } from "../src/server/mcp/core.ts";
 import { createLogger } from "../src/server/logger.ts";
 import { DEFAULT_MEMORY_CONFIG } from "../src/server/config.ts";
 import { closeMemoryRuntime, registerMemoryRuntime, scheduleMemoryReconciliation } from "../src/server/memory/runtime.ts";
-import { memoryFixture, memoryPgUrl, pgUnavailable } from "./helpers/memory-fixture.ts";
+import { memoryFixture } from "./helpers/memory-fixture.ts";
 import type { DbTransaction, DbRow } from "../src/server/db/driver.ts";
 
-test("真实 PG 锁住记忆表时 MCP 投递、ACK、status 可继续；后台真实回滚、释放锁后补扫不丢来源", { skip: pgUnavailable, timeout: 15000 }, async () => memoryFixture(async (repos, db) => {
+const dedicatedPgUrl = process.env["AGENT_STUDIO_PG_TEST_URL"];
+
+test("真实 PG 锁住记忆表时 MCP 投递、ACK、status 可继续；后台真实回滚、释放锁后补扫不丢来源", { skip: !dedicatedPgUrl, timeout: 15000 }, async () => memoryFixture(async (repos, db) => {
   const schema = String((await db.query("SELECT current_schema() AS name"))[0]!["name"]);
   assert.match(schema, /^[a-zA-Z_][a-zA-Z0-9_]*$/);
-  registerMemoryRuntime(db, { database: { kind: "postgres", connectionString: memoryPgUrl!, schema },
+  registerMemoryRuntime(db, { database: { kind: "postgres", connectionString: dedicatedPgUrl!, schema },
     config: { ...DEFAULT_MEMORY_CONFIG, messageThreshold: 1 } });
   const core = createMcpCore({ db, logger: createLogger({ write() {} }) });
-  const lock = new Client({ connectionString: memoryPgUrl });
+  const lock = new Client({ connectionString: dedicatedPgUrl });
   await lock.connect();
   const query = db.query.bind(db);
   const transaction = db.transaction.bind(db);
@@ -81,4 +83,4 @@ test("真实 PG 锁住记忆表时 MCP 投递、ACK、status 可继续；后台�
     await lock.query("ROLLBACK").catch(() => {}); await lock.end();
     await core.close(); await closeMemoryRuntime(db);
   }
-}, "postgres"));
+}, "postgres", dedicatedPgUrl));

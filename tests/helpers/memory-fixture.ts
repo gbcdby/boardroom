@@ -11,15 +11,15 @@ import type { MemoryAccess } from "../../src/server/memory/service.ts";
 
 export const memoryPgUrl = process.env["AGENT_STUDIO_PG_TEST_URL"] ?? process.env["AGENT_STUDIO_PG_CONNECTION_STRING"];
 export const pgUnavailable = !memoryPgUrl ? "未配置真实 PostgreSQL；真实 PG 留既有 CI 门控，不用 SQLite 替代 PASS" : false;
-export async function memoryFixture(run: (repos: RepositorySet, db: DbDriver) => Promise<void>, engine: "sqlite" | "postgres" = "sqlite"): Promise<void> {
+export async function memoryFixture(run: (repos: RepositorySet, db: DbDriver) => Promise<void>, engine: "sqlite" | "postgres" = "sqlite", pgUrl = memoryPgUrl): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "boardroom-memory-domain-"));
   const schema = `memory_domain_${randomUUID().replaceAll("-", "")}`;
-  const db = createDbDriver(engine === "sqlite" ? { dbDriver: "sqlite", dataDir: dir } : { dbDriver: "postgres", pgConnectionString: memoryPgUrl!, pgSchema: schema });
+  const db = createDbDriver(engine === "sqlite" ? { dbDriver: "sqlite", dataDir: dir } : { dbDriver: "postgres", pgConnectionString: pgUrl!, pgSchema: schema });
   try { await db.connect(); await db.migrate(migrations); await run(createRepositories(db), db); }
   finally {
     await db.close();
     if (engine === "postgres") {
-      const admin = new Client({ connectionString: memoryPgUrl }); await admin.connect();
+      const admin = new Client({ connectionString: pgUrl }); await admin.connect();
       try { await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); } finally { await admin.end(); }
     }
     await rm(dir, { recursive: true, force: true });
