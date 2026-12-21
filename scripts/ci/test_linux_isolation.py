@@ -593,10 +593,10 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         runs = [step.get('run', '') for step in integration['steps']]
         for command in ('npm run e2e', 'npm run e2e:tasks', 'npm run e2e:memory', 'node scripts/e2e-install.mjs'):
             self.assertNotIn(command, partition_runs)
-            self.assertEqual(runs.count(command), 2, command)
+            self.assertEqual(runs.count(command), 1, command)
             self.assertEqual(
                 {step['env']['AGENT_STUDIO_DB_DRIVER'] for step in integration['steps'] if step.get('run') == command},
-                {'sqlite', 'postgres'})
+                {'postgres'})
         for command in ('python3 scripts/ci/linux_isolation.py pg-native',
                         'python3 scripts/ci/linux_isolation.py sqlite',
                         'node --test --test-concurrency=1 tests/lifecycle-load.acceptance.ts'):
