@@ -653,6 +653,7 @@ class PgNativeEntryContracts(unittest.TestCase):
             'tests/maintenance-postgres-catalog-guard-native.test.ts '
             'tests/maintenance-postgres-r05-native.test.ts '
             'tests/maintenance-postgres-cap01-qualification.test.ts '
+            'tests/work-event-wl10-wl11-native.acceptance.ts '
             '2>&1 | tee .agent-output/maintenance-pg-restart/native-restart.log')
         request = LauncherContracts().request('pg-native')
         env = ci.child_environment(request, Path('/owned/stage'))
