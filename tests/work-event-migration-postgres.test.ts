@@ -15,6 +15,18 @@ import { validateWorkEventInvalidations } from '../src/server/tasks/work-event-s
 import { m1Capture, m1Postgres } from './helpers/m1-fixture.ts';
 import { seedDecisionDatabase } from './helpers/decisions-database-fixture.ts';
 
+import { identityFixture } from './helpers/identity-fixture.ts';
+import { workEventWl09Cases } from './helpers/work-event-wl09.ts';
+
+const wl09TestUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
+for (const wl09 of workEventWl09Cases) {
+  test(`postgres: ${wl09.title}`, { skip: wl09TestUrl === undefined }, () => {
+    assert.ok(wl09TestUrl, 'a dedicated PostgreSQL test URL is required');
+    assert.match(new URL(wl09TestUrl).protocol, /^postgres(?:ql)?:$/);
+    return wl09.run(version => identityFixture('postgres', version, wl09TestUrl));
+  });
+}
+
 // Deliberate opt-in: only an owned disposable PostgreSQL cluster may run this test.
 // Refuse a supplied application DSN even when a test DSN is also set.
 test('WL10/WL11 PostgreSQL: exact sidecar audit closure, rejected replication, recovery and scoped purge',
