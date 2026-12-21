@@ -1,11 +1,8 @@
 import type { DbRow } from '../src/server/db/driver.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { identityEngines, identityFixture, identitySkip } from './helpers/identity-fixture.ts';
-import { migrations } from '../src/server/db/migrations/index.ts';
-import { createOrgMutationService } from '../src/server/org/mutations.ts';
-import { createAuditCompensationService } from '../src/server/audit-compensation.ts';
-import { ownerActor } from '../src/server/authz/actors.ts';
+import { identityFixture } from './helpers/identity-fixture.ts';
+import { workEventWl09Cases } from './helpers/work-event-wl09.ts';
 import { seedDecisionMigrationSource } from './helpers/decisions-migration-fixture.ts';
 import { validateWorkEventInvalidations } from '../src/server/tasks/work-event-storage.ts';
 import { m1Capture, m1Sqlite } from './helpers/m1-fixture.ts';
@@ -14,41 +11,9 @@ import { withM1Cleanup } from '../src/server/db/m1-resources.ts';
 import { SqliteDriver } from '../src/server/db/drivers/sqlite.ts';
 import { assertSqliteGuardCoverage } from '../src/server/storage/schema-guards.ts';
 
-for (const engine of identityEngines) test(`${engine}: WL09 v19→v20→v21 preserves checksums/nonempty rows and old v2 compensation`, { skip: identitySkip(engine) }, async () => {
-  const f = await identityFixture(engine, 19);
-  try {
-    const project = await f.repos.projects.create({ name: '旧库实际审计' }), org = createOrgMutationService({ repos: f.repos });
-    const access = { actor: ownerActor() };
-    const added = await org.addMember(access, { projectId: project.id, kind: 'human', displayName: '旧版本人' });
-    const removed = await org.removeMember(access, project.id, added.member.id);
-    const before = await f.db.query('SELECT * FROM audit_log ORDER BY id');
-    await f.db.migrate(migrations.filter(m => m.version <= 20));
-    const versions = await f.db.migrationState(), members = await f.db.query('SELECT * FROM members');
-    assert.equal(versions.version, 20);
-    assert.equal((await f.db.migrate(migrations)).version, 25);
-    assert.deepEqual((await f.db.migrationState()).applied.slice(0,20), versions.applied);
-    assert.deepEqual(await f.db.query('SELECT * FROM audit_log ORDER BY id'), before);
-    assert.deepEqual(await f.db.query('SELECT * FROM members'), members);
-    assert.deepEqual(await f.db.query('SELECT * FROM work_event_delivery_invalidations'), []);
-    assert.equal((await f.db.migrate(migrations)).applied.length, 0);
-    const compensation = createAuditCompensationService({ repos: f.repos });
-    const undo = await compensation.revoke(access, project.id, removed.auditId);
-    assert.equal((await f.repos.members.get(added.member.id))!.membershipRevision, 3);
-    await compensation.revoke(access, project.id, undo.id);
-    assert.equal((await f.repos.members.getIncludingRemoved(added.member.id))!.membershipRevision, 4);
-  } finally { await f.close(); }
-});
-
-for (const engine of identityEngines) test(`${engine}: WL09 failed v21 remains at exact v20 and leaves no sidecar`, { skip: identitySkip(engine) }, async () => {
-  const f = await identityFixture(engine, 20);
-  try {
-    const before = await f.db.migrationState(), v21 = migrations.find(m => m.version === 21)!;
-    const bad = { ...v21, up: v21.up + '\nSELECT missing_v21_function();', upPostgres: v21.upPostgres + '\nSELECT missing_v21_function();' };
-    await assert.rejects(f.db.migrate([...migrations.filter(m => m.version < 21), bad]));
-    assert.deepEqual(await f.db.migrationState(), before);
-    await assert.rejects(f.db.query('SELECT * FROM work_event_delivery_invalidations'));
-  } finally { await f.close(); }
-});
+for (const wl09 of workEventWl09Cases) {
+  test(`sqlite: ${wl09.title}`, () => wl09.run(version => identityFixture('sqlite', version)));
+}
 
 test('WL10/11 SQLite 59-table source validates exact audit closure; sidecar tampering rejects copy; purge and clear preserve other graphs', async () => {
   const source = await m1Sqlite(), target = await m1Sqlite();
