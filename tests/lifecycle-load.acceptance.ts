@@ -131,7 +131,7 @@ assert.ok(loadDb === 'sqlite' || loadDb === 'postgres' || loadDb === 'both',
   'BOARDROOM_LIFECYCLE_LOAD_DB must be sqlite, postgres or both');
 assert.ok(loadDb === 'sqlite' || process.env.AGENT_STUDIO_PG_TEST_URL?.trim(),
   'PostgreSQL load acceptance requires a dedicated AGENT_STUDIO_PG_TEST_URL');
-const engines = loadDb === 'both' ? ['sqlite', 'postgres'] as const : [loadDb];
+const engines: readonly ('sqlite' | 'postgres')[] = loadDb === 'both' ? ['sqlite', 'postgres'] : [loadDb];
 
 for (const engine of engines) {
  for (const profile of ['acked-history', 'unmentioned-history'] as const) {
