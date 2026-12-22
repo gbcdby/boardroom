@@ -16,10 +16,46 @@ import type { MaintenanceAdapter, OperationMutex, SourceLock, SourceRef } from "
 import { captureFixture } from "./maintenance-capture.ts";
 import { withSqliteSourceInventoryDiagnostics } from "./maintenance-source-inventory-diagnostic.ts";
 
+type SeparateVerificationFixture = Readonly<{
+  sourceSystemIdentifier: string;
+  verificationSystemIdentifier: string;
+  verificationAdminUrl: string;
+}>;
+
+async function verifySeparateClusters(sourceUrl: string, fixture: SeparateVerificationFixture) {
+  const source = new URL(sourceUrl), target = new URL(fixture.verificationAdminUrl);
+  for (const url of [source, target]) {
+    assert.equal(url.protocol, "postgresql:");
+    assert.equal(url.hostname, "127.0.0.1");
+    assert.equal(url.pathname, "/postgres");
+    assert(url.port && url.port !== "5432" && !url.search && !url.hash);
+  }
+  assert.notEqual(source.port, target.port);
+  assert.notEqual(fixture.sourceSystemIdentifier, fixture.verificationSystemIdentifier);
+  for (const [url, expected] of [[source, fixture.sourceSystemIdentifier], [target, fixture.verificationSystemIdentifier]] as const) {
+    assert.match(expected, /^[0-9]+$/);
+    const client = new Client({ connectionString: url.toString(), connectionTimeoutMillis: 1000 });
+    client.on("error", () => {});
+    try {
+      await client.connect();
+      const row = (await client.query(`SELECT (pg_control_system()).system_identifier::text AS id,
+        pg_catalog.host(inet_server_addr()) AS address, inet_server_port()::text AS port`)).rows[0];
+      assert.deepEqual(row, { id: expected, address: "127.0.0.1", port: url.port });
+    } finally { await client.end(); }
+  }
+}
+
 /** Actual adapter/factory/SQL/COMMIT/close paths, with the existing explicitly
  * synthetic filesystem-profile fixture only. Never a production qualification. */
 export async function controllerWriterFixture(kind: "sqlite" | "postgres" = "sqlite",
-  options: { legacyCapture?: boolean; legacyReady?: boolean; verification?: boolean; commandOwner?: boolean } = {}) {
+  options: { legacyCapture?: boolean; legacyReady?: boolean; verification?: boolean; commandOwner?: boolean;
+    separateVerification?: SeparateVerificationFixture } = {}) {
+  const sourceUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
+  if (options.separateVerification) {
+    assert(kind === "postgres" && options.legacyReady && sourceUrl);
+    await verifySeparateClusters(sourceUrl, options.separateVerification);
+  }
+  const verificationAdminUrl = options.separateVerification?.verificationAdminUrl ?? sourceUrl;
   const source = await captureFixture(kind);
   let directory: string | undefined, adapter: MaintenanceAdapter | undefined, mutex: OperationMutex | undefined;
   let admin: Client | undefined, target: string | undefined, verificationTarget: PostgresDescriptor | undefined;
@@ -31,12 +67,12 @@ export async function controllerWriterFixture(kind: "sqlite" | "postgres" = "sql
     }
   };
   const freshTarget = async () => {
-    assert(process.env.AGENT_STUDIO_PG_TEST_URL);
-    if (!admin) { admin = new Client({ connectionString: process.env.AGENT_STUDIO_PG_TEST_URL }); admin.on("error", () => {}); await admin.connect(); }
+    assert(verificationAdminUrl);
+    if (!admin) { admin = new Client({ connectionString: verificationAdminUrl }); admin.on("error", () => {}); await admin.connect(); }
     await dropTarget();
     const name = `br_c3_archive_${randomUUID().replaceAll("-", "")}`;
     await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`); target = name;
-    const url = new URL(process.env.AGENT_STUDIO_PG_TEST_URL); url.pathname = `/${name}`;
+    const url = new URL(verificationAdminUrl); url.pathname = `/${name}`;
     verificationTarget = { kind: "postgres", connectionString: url.toString() };
   };
   const names = new Set(["controller-write.ts", "control-sql.ts", "sqlite.ts", "postgres.ts", "restore-authorization.ts", "controller-owner.ts", "verified-maintenance.ts",
