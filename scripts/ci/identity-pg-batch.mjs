@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 export const modeKey = "BOARDROOM_TEST_PG_IDENTITY_BATCH";
 export const files = Object.freeze([
   "tests/agent-alias-integrity.test.ts", "tests/agent-aliases.test.ts",
-  "tests/decisions-concurrency.test.ts", "tests/decisions-database-storage.test.ts",
+  "tests/decisions-concurrency.test.ts", "tests/decisions-database-storage-postgres.test.ts",
   "tests/decisions-event-binding.test.ts", "tests/decisions-initializer.test.ts",
   "tests/decisions-mcp.test.ts", "tests/decisions-owner-recovery.test.ts",
-  "tests/decisions-purge.test.ts", "tests/decisions-repository.test.ts",
+  "tests/decisions-purge-postgres.test.ts", "tests/decisions-repository-postgres.test.ts",
   "tests/decisions-service.test.ts", "tests/decisions-transaction.test.ts",
   "tests/identity-catalog.test.ts", "tests/identity/config-authority-v24.test.ts",
   "tests/identity/config-write-adapter.test.ts",
