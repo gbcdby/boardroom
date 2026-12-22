@@ -372,7 +372,7 @@ def verify_child_bootstrap(request, stage):
     if not errors:
         # Exercise loaders and npm's env-node shebang under the real child identity.
         native = "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"
-        if request['entry'] == 'pg-native':
+        if request['entry'] in ('full-suite', 'pg-native'):
             # Keep the staged addon ABI check without constructing a SQLite database.
             # The locked driver's resolver handles both shipped prebuilds and local builds.
             native = (

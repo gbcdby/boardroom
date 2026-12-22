@@ -886,17 +886,25 @@ class PgNativeEntryContracts(unittest.TestCase):
         self.assertNotIn(':memory:', payload)
         self.assertEqual(argv[2:], [['/private/bin/' + name, '--version'] for name in ci.PG_PROGRAMS])
 
-    def test_pg_native_probe_failure_blocks_bootstrap(self):
-        report, _ = self.bootstrap_probe_report('pg-native', returncode=1)
-        self.assertEqual(report['status'], 'BLOCKED')
-        self.assertEqual(report['errors'], ['probe_failed:native-dependency'])
+    def test_full_suite_reuses_the_postgres_and_non_opening_native_probe(self):
+        report, argv = self.bootstrap_probe_report('full-suite')
+        _, native_argv = self.bootstrap_probe_report('pg-native')
+        self.assertEqual(report['status'], 'PASS')
+        self.assertEqual(argv[:2], native_argv[:2])
+        self.assertEqual(argv[2:], [['/private/bin/' + name, '--version']
+                                   for name in ('npm', 'pg_dump', 'pg_restore', 'psql')])
 
-    def test_existing_entries_keep_original_open_close_probe_argv(self):
-        for entry in ('sqlite', 'full-suite'):
+    def test_native_probe_failure_blocks_bootstrap_in_all_entries(self):
+        for entry in ('sqlite', 'full-suite', 'pg-native'):
             with self.subTest(entry=entry):
-                _, argv = self.bootstrap_probe_report(entry)
-                self.assertEqual(argv[1], ['/usr/bin/node', '-e',
-                    "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"])
+                report, _ = self.bootstrap_probe_report(entry, returncode=1)
+                self.assertEqual(report['status'], 'BLOCKED')
+                self.assertEqual(report['errors'], ['probe_failed:native-dependency'])
+
+    def test_explicit_sqlite_keeps_original_open_close_probe_argv(self):
+        _, argv = self.bootstrap_probe_report('sqlite')
+        self.assertEqual(argv[1], ['/usr/bin/node', '-e',
+            "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"])
 
 
 class LauncherContracts(unittest.TestCase):
