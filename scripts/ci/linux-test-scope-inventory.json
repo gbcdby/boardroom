@@ -1,22 +1,22 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 464,
-  "digest": "1002fd426e91a464c61bd30c11438ac046368a36199eb3ce2dfaeeb2cb1fc408",
+  "count": 467,
+  "digest": "cc6f2d77f8bfceadc4d9273694f3b79333bae91073616efcd9684d6151147597",
   "reviewed": [
     {
       "path": "tests/after-commit-postgres.test.ts",
       "scope": "postgres",
       "blob": "472271493f8cb35d67009c132f0e3d211f63b9e7",
-      "evidence": "PR #425 post-merge targeted PostgreSQL 16.15",
+      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425）",
       "receipt": {
         "mode": "ordinary-node-postgres",
-        "tree": "ec86e35be945ad44ab0246f1fd860c8975bb4ee6",
+        "tree": "0ba580593f37892c71bf26d487826a8ada430ef9",
         "tests": 5,
         "passed": 5,
         "skipped": 0,
-        "tapSha256": "186ed9c6369ca0b0bc8e5ad7819987aee5ee455fe3736dddfa2d31e52891f3f2",
+        "tapSha256": "3d6714d1ed60f888d92f160b4b8c6d82cfe5cd60df1424069e6efc9758ff37ac",
         "dependencies": {
-          "scripts/ci/identity-pg-batch.mjs": "e3a38a5e929ae820e45d1ee48f17fb082f5545e0",
+          "scripts/ci/identity-pg-batch.mjs": "d3518e6f329a2b0638d8ad47bcfa16e4780f721a",
           "tests/helpers/after-commit-cases.ts": "8e10fb899d4be14acfdfc85442712f3e1ef73536",
           "tests/helpers/identity-fixture.ts": "5ce8081a4f7a53e7555cc0f68393fd7223c093c8"
         }
@@ -26,16 +26,16 @@
       "path": "tests/database-read-snapshot-postgres.test.ts",
       "scope": "postgres",
       "blob": "a4f3e87ed8dca2b178dbc9fdf33aa406a6165b64",
-      "evidence": "PR #425 post-merge targeted PostgreSQL 16.15",
+      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425）",
       "receipt": {
         "mode": "ordinary-node-postgres",
-        "tree": "ec86e35be945ad44ab0246f1fd860c8975bb4ee6",
+        "tree": "0ba580593f37892c71bf26d487826a8ada430ef9",
         "tests": 3,
         "passed": 3,
         "skipped": 0,
-        "tapSha256": "186ed9c6369ca0b0bc8e5ad7819987aee5ee455fe3736dddfa2d31e52891f3f2",
+        "tapSha256": "3d6714d1ed60f888d92f160b4b8c6d82cfe5cd60df1424069e6efc9758ff37ac",
         "dependencies": {
-          "scripts/ci/identity-pg-batch.mjs": "e3a38a5e929ae820e45d1ee48f17fb082f5545e0",
+          "scripts/ci/identity-pg-batch.mjs": "d3518e6f329a2b0638d8ad47bcfa16e4780f721a",
           "tests/helpers/database-read-snapshot-cases.ts": "46f0af425d3cb18808476f26fc5167190c556c23",
           "tests/helpers/identity-fixture.ts": "5ce8081a4f7a53e7555cc0f68393fd7223c093c8"
         }
@@ -69,16 +69,16 @@
       "path": "tests/work-event-lifecycle-postgres.test.ts",
       "scope": "postgres",
       "blob": "ee10e1833389c551e10acaab392959bddbc02b78",
-      "evidence": "PR #425 post-merge targeted PostgreSQL 16.15",
+      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425）",
       "receipt": {
         "mode": "ordinary-node-postgres",
-        "tree": "ec86e35be945ad44ab0246f1fd860c8975bb4ee6",
+        "tree": "0ba580593f37892c71bf26d487826a8ada430ef9",
         "tests": 3,
         "passed": 3,
         "skipped": 0,
-        "tapSha256": "186ed9c6369ca0b0bc8e5ad7819987aee5ee455fe3736dddfa2d31e52891f3f2",
+        "tapSha256": "3d6714d1ed60f888d92f160b4b8c6d82cfe5cd60df1424069e6efc9758ff37ac",
         "dependencies": {
-          "scripts/ci/identity-pg-batch.mjs": "e3a38a5e929ae820e45d1ee48f17fb082f5545e0",
+          "scripts/ci/identity-pg-batch.mjs": "d3518e6f329a2b0638d8ad47bcfa16e4780f721a",
           "tests/helpers/identity-fixture.ts": "5ce8081a4f7a53e7555cc0f68393fd7223c093c8",
           "tests/helpers/work-event-lifecycle-cases.ts": "26316e5a6f04bcfb86f7a47fda3f2132847536d4"
         }
