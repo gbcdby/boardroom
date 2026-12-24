@@ -893,6 +893,129 @@ def exercise_canvas_zoom(page, origin, records, output, report):
     page.set_viewport_size({"width":1440,"height":1000})
 
 
+def exercise_group_fold(page, origin, records, output, report):
+    """真实快照内折叠只改变画布成员行，搜索/检查器/消息事实仍保持。"""
+    pid = records[0]["project"]["id"]
+    group = records[0]["groups"][0]
+    gid, group_name = group["id"], group["name"]
+    page.goto(origin + f"/projects/{pid}/overview")
+    page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId') === id", arg=pid)
+    canvas = page.get_by_test_id("p01-graph-canvas-element")
+    viewport = page.get_by_test_id("p01-graph-viewport")
+    fold = page.get_by_test_id("p01-fold-control")
+    option = page.locator(f'[data-testid=p01-group-fold][data-fold-group-id="{gid}"]')
+    search = page.get_by_test_id("p01-member-search")
+    result = page.get_by_test_id("p01-member-search-result").filter(has_text=group_name)
+    accessible = page.locator(".graph-accessible-controls").get_by_role("button", name=f"查看林可（{group_name}）的成员会话")
+    zoom = page.get_by_test_id("p01-zoom-value")
+    for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=color,reduced_motion="reduce")
+        page.goto(origin+"/")
+        expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+        expect(fold).to_be_enabled()
+        expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
+        settle_viewport(page,width,height)
+        original_height = canvas.evaluate("el => el.getBoundingClientRect().height")
+        page.get_by_test_id("p01-zoom-in").click()
+        expect(zoom).to_have_text("125%")
+        page.wait_for_function("height => Math.abs(document.querySelector('[data-testid=p01-graph-canvas-element]').getBoundingClientRect().height-height*1.25)<=1",arg=original_height)
+        expanded_height = canvas.evaluate("el => el.getBoundingClientRect().height")
+        viewport.evaluate("el => el.scrollIntoView({block:'start'})")
+        viewport.focus(); page.keyboard.press("ArrowRight")
+        page.wait_for_function("document.querySelector('[data-testid=p01-graph-viewport]').scrollLeft>0")
+        page.wait_for_timeout(200); pan=viewport.evaluate("el=>el.scrollLeft")
+        requests=[]
+        def collect(req):
+            path=urlsplit(req.url).path
+            if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+                requests.append((req.method,path))
+        page.on("request",collect)
+        try:
+            fold.focus(); page.keyboard.press("Enter")
+            expect(fold).to_have_attribute("aria-expanded","true")
+            expect(option).to_have_attribute("aria-pressed","false")
+            option.focus(); page.keyboard.press("Enter")
+            expect(option).to_have_attribute("aria-pressed","true")
+            expect(option).to_be_focused()
+            expect(page.get_by_test_id("p01-fold-status")).to_contain_text("隐藏 2 个群成员")
+            assert canvas.get_attribute("aria-label").find(f"{group_name}已折叠 2 名成员")>=0
+            expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
+            expect(accessible).to_have_count(1)
+            expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text("项目共 2 条")
+            settle_viewport(page,width,height)
+            if width==390:
+                assert canvas.evaluate("el=>el.getBoundingClientRect().height")<expanded_height
+            expect(zoom).to_have_text("125%")
+            assert viewport.evaluate("el=>el.scrollLeft")==pan
+            search.fill("林可");expect(result).to_have_count(1)
+            expect(page.get_by_test_id("p01-member-search-result")).to_have_count(2)
+            next_color="dark" if color=="light" else "light"
+            canvas.evaluate("el=>window.__foldCanvas=el")
+            page.emulate_media(color_scheme=next_color,reduced_motion="reduce")
+            expect(page.locator("html")).to_have_attribute("data-theme",next_color)
+            assert canvas.evaluate("el=>el===window.__foldCanvas")
+            expect(option).to_have_attribute("aria-pressed","true")
+            expect(zoom).to_have_text("125%")
+            assert viewport.evaluate("el=>el.scrollLeft")==pan
+            page.emulate_media(color_scheme=color,reduced_motion="reduce")
+            expect(page.locator("html")).to_have_attribute("data-theme",color)
+            key=f"group-fold-{width}-{color}"
+            report["layouts"].append(layout(page,key,strict=True))
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+            assert requests==[], requests
+            # Explicit hidden member search result restores group then reads its real messages only.
+            result.focus()
+            with page.expect_request(lambda req: req.method=="GET" and urlsplit(req.url).path==f"/api/groups/{gid}/messages"):
+                page.keyboard.press("Enter")
+            expect(option).to_have_attribute("aria-pressed","false")
+            expect(page.get_by_test_id("p02-inspector-messages")).to_be_visible()
+            expect(page.get_by_test_id("p02-conversation")).to_contain_text(group_name)
+            expect(accessible).to_have_attribute("aria-pressed","true")
+            expect(page.get_by_test_id("p01-fold-status")).to_have_count(0)
+            settle_viewport(page,width,height)
+            restored_height = canvas.evaluate("el=>el.getBoundingClientRect().height")
+            assert restored_height==expanded_height,(width,color,expanded_height,restored_height)
+            # Fold an already selected member: inspector and stable ID remain, selected hidden label is explicit.
+            option.click()
+            expect(option).to_have_attribute("aria-pressed","true")
+            assert "含所选成员" in canvas.get_attribute("aria-label")
+            expect(accessible).to_have_attribute("aria-pressed","true")
+            expect(page.get_by_test_id("p02-inspector-messages")).to_be_visible()
+            assert requests==[("GET",f"/api/groups/{gid}/messages")],requests
+            accessible.focus();page.keyboard.press("Enter")
+            expect(option).to_have_attribute("aria-pressed","false")
+            expect(accessible).to_have_attribute("aria-pressed","true")
+            expect(zoom).to_have_text("125%")
+            assert viewport.evaluate("el=>el.scrollLeft")==pan
+            assert requests==[("GET",f"/api/groups/{gid}/messages")],requests
+            page.get_by_role("button",name="关闭会话检查器").click()
+            page.get_by_test_id("p01-member-search-clear").click()
+            fold.click()
+        finally:
+            page.remove_listener("request",collect)
+    # Actual project switch cannot carry the old fold IDs into another project.
+    fold.click();option.click()
+    other=records[1]["project"]["id"]
+    page.goto(origin+f"/projects/{other}/overview")
+    page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId')===id",arg=other)
+    page.goto(origin+"/")
+    expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+    expect(fold).to_have_attribute("aria-expanded","false")
+    fold.click()
+    expect(option).to_have_count(0)
+    expect(page.locator('[data-testid=p01-group-fold][aria-pressed=true]')).to_have_count(0)
+    expect(zoom).to_have_text("100%")
+    # Restore the original seed project for later existing tests.
+    page.goto(origin+f"/projects/{pid}/overview")
+    page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+    report["checks"].append("P01-#178: 群折叠/隐藏计数、真实消息来源保留、显式搜索/辅助成员恢复、选择/检查器/缩放/主题/横滚稳定、项目隔离、仅所属群 GET")
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+
+
 def exercise(page, origin, records, output, report, capture_only, workdir):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -925,6 +1048,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
         return
     exercise_member_filter(page, origin, records, output, report)
     exercise_canvas_zoom(page, origin, records, output, report)
+    exercise_group_fold(page, origin, records, output, report)
     report["checks"].append("UI-01/02: 8个路由×4种视口/主题，标题与页面无横向溢出")
 
     page.set_viewport_size({"width": 390, "height": 844})

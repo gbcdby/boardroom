@@ -207,10 +207,10 @@ def contrast(page, name, report):
           closedDetails:closed?{id:closed.id||null,testid:closed.dataset.testid||null}:null};
         if(text)result.push({target:String(id),node,kind:'text',ratio:ratio(fg,b),minimum:parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.66&&parseInt(s.fontWeight)>=700)?3:4.5,fg,background:b});
         if(el.matches('.toast > .app-icon'))result.push({target:'toast-status-icon',node,kind:'icon',ratio:ratio(fg,b),minimum:3,fg,background:b});
-        const memberSearchButton=el.matches('[data-testid=p01-member-search-clear],[data-testid=p01-member-search-result]');
-        if(memberSearchButton||(el.matches('input:not([type=checkbox]):not([type=radio]),select,textarea')&&parseFloat(s.borderTopWidth)>0)) {
+        const graphViewButton=el.matches('[data-testid=p01-member-search-clear],[data-testid=p01-member-search-result],[data-testid=p01-fold-control],[data-testid=p01-group-fold]');
+        if(graphViewButton||(el.matches('input:not([type=checkbox]):not([type=radio]),select,textarea')&&parseFloat(s.borderTopWidth)>0)) {
           const outside=background(el.parentElement),border=blend(rgba(s.borderTopColor),outside);
-          // 搜索结果及清空按钮有明确可操作边界，不能以移除边框逃避检查。
+          // 搜索及折叠按钮有明确可操作边界，不能以移除边框逃避检查。
           result.push({target:String(id),node,kind:'control-boundary',ratio:parseFloat(s.borderTopWidth)>0?ratio(border,outside):1,minimum:3,fg:border,background:outside});
         }
       }
@@ -474,6 +474,15 @@ def exercise(browser, origin, workdir, output, report):
                         capture(page, output, report, f"{label}-member-search")
                         contrast(page, f"{label}-member-search", report)
                         page.get_by_test_id("p01-member-search-clear").click()
+                        fold = page.get_by_test_id("p01-fold-control")
+                        fold.click()
+                        group_fold = page.get_by_test_id("p01-group-fold").first
+                        group_fold.click()
+                        expect(group_fold).to_have_attribute("aria-pressed", "true")
+                        capture(page, output, report, f"{label}-group-fold")
+                        contrast(page, f"{label}-group-fold", report)
+                        group_fold.click()
+                        fold.click()
                     if name == "chat":
                         chat_entry_held_history(page, origin, path, gid, f"{label}-held-history", output, report)
         report["checks"].append("现有概览/项目/聊天/任务/知识/状态/组织/托管/设置，1440与390双主题真实截图及渲染对比度")

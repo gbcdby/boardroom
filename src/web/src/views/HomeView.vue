@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import CollabGraphCanvas from "../components/CollabGraphCanvas.vue";
 import TaskFlowBoard from "../components/TaskFlowBoard.vue";
-import { nextGraphZoom, GRAPH_ZOOM_MIN, GRAPH_ZOOM_MAX, type GraphCanvasData } from "../components/collabGraphLayout.ts";
+import { nextGraphZoom, GRAPH_ZOOM_MIN, GRAPH_ZOOM_MAX, toggleCollapsedGroup, pruneCollapsedGroups, expandGroupForMember, type GraphCanvasData } from "../components/collabGraphLayout.ts";
 import { api } from "../api/client.ts";
 import { visibleMessageCounts } from "../composables/messageDirectionLayer.ts";
 import { useCollabGraph } from "../composables/useCollabGraph.ts";
@@ -27,6 +27,14 @@ const graphProjectId = computed(() => context.currentProjectId.value);
 const { graph, loading: graphLoading, error: graphError, load: loadGraph } = useCollabGraph(graphProjectId);
 const graphCanvasData = computed<GraphCanvasData>(() => toGraphCanvasData(graph.value));
 const memberGroupFilter = ref<string | null>(null);
+const foldControlsOpen = ref(false);
+const collapsedGroupIds = ref<ReadonlySet<string>>(new Set());
+function toggleGroupFold(groupId: string): void {
+  if (!graphLoading.value && !graphError.value) {
+    collapsedGroupIds.value = toggleCollapsedGroup(filteredCanvasData.value, collapsedGroupIds.value, groupId);
+  }
+}
+
 const graphZoom = ref(100);
 const graphFitRevision = ref(0);
 function fitGraph(): void { graphZoom.value = 100; graphFitRevision.value += 1; }
@@ -48,9 +56,12 @@ function openMemberSearchResult(id: string): void {
 }
 const visibleMemberCount = computed(() => filteredCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0));
 const hiddenMemberCount = computed(() => graphCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0) - visibleMemberCount.value);
-watch(graphProjectId, () => { memberGroupFilter.value = null; memberSearch.value = ""; fitGraph(); }, { flush: "sync" });
+const foldedVisibleGroups = computed(() => filteredCanvasData.value.groups.filter(group => !!group.id && collapsedGroupIds.value.has(group.id)));
+const foldedVisibleMemberCount = computed(() => foldedVisibleGroups.value.reduce((total, group) => total + group.members.length, 0));
+watch(graphProjectId, () => { memberGroupFilter.value = null; memberSearch.value = ""; foldControlsOpen.value = false; collapsedGroupIds.value = new Set(); fitGraph(); }, { flush: "sync" });
 watch([graphCanvasData, graphLoading, graphError], ([data, loading, error]) => {
-  // 中途加载不清除同项目筛选，真正成功的快照移除不可读群后清除旧 ID。
+  // 中途加载不清除同项目筛选或折叠；只消费成功的当前快照。
+  if (!loading && !error) collapsedGroupIds.value = pruneCollapsedGroups(data, collapsedGroupIds.value);
   if (!loading && !error && memberGroupFilter.value !== null && !data.groups.some(group => group.id === memberGroupFilter.value)) {
     memberGroupFilter.value = null;
   }
@@ -131,6 +142,7 @@ watch(graphCanvasData, (data) => {
   if (selectedGroupId.value && !data.groups.some(group => group.id === selectedGroupId.value)) selectedGroupId.value = null;
 });
 function openConversation(memberId: string): void {
+  collapsedGroupIds.value = expandGroupForMember(graphCanvasData.value, collapsedGroupIds.value, memberId);
   selectedMemberId.value = memberId;
   selectedGroupId.value = null;
 }
@@ -259,6 +271,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
           <input ref="memberSearchInput" v-model="memberSearch" type="search" aria-label="搜索当前范围成员" placeholder="搜索成员" data-testid="p01-member-search" :disabled="graphLoading || !!graphError || graph.groups.length === 0" @keydown.esc.stop.prevent="clearMemberSearch" />
           <button type="button" data-testid="p01-member-search-clear" :disabled="!memberSearch" @click="clearMemberSearch">清空</button>
         </div>
+        <button type="button" data-testid="p01-fold-control" :aria-expanded="foldControlsOpen" aria-controls="p01-fold-options" :disabled="graphLoading || !!graphError || graph.groups.length === 0" @click="foldControlsOpen = !foldControlsOpen">群展开/折叠</button>
       </template>
     </section>
     <p v-if="unavailableReason" class="collab-status muted small" role="status" data-testid="p01-unconnected-status">{{ unavailableReason }}</p>
@@ -270,7 +283,8 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             <p v-if="graphError" class="graph-empty error" role="alert" data-testid="p01-graph-error">关系图读取失败：{{ graphError }} <button type="button" class="text-button" @click="loadGraph()">重试</button></p>
             <p v-else-if="graphLoading" class="graph-empty muted" role="status" data-testid="p01-graph-loading">正在读取当前项目的真实成员与群…</p>
             <p v-else-if="graph.groups.length === 0" class="graph-empty" data-testid="p01-graph-empty">当前范围没有可读取的群与成员，关系图为空。<RouterLink to="/projects">选择或创建项目</RouterLink></p>
-            <p v-if="!graphError && !graphLoading && memberGroupFilter !== null" class="small muted" role="status" data-testid="p01-filter-status">当前显示 {{ visibleMemberCount }} 个群成员 · 隐藏 {{ hiddenMemberCount }} 个群成员。{{ visibleMemberCount === 0 ? "所选群没有可读取的成员，可选择全部成员恢复。" : "" }}</p>
+            <p v-if="!graphError && !graphLoading && memberGroupFilter !== null" class="small muted" role="status" data-testid="p01-filter-status">群筛选范围 {{ visibleMemberCount }} 个群成员 · 筛选隐藏 {{ hiddenMemberCount }} 个群成员。{{ visibleMemberCount === 0 ? "所选群没有可读取的成员，可选择全部成员恢复。" : "" }}</p>
+            <p v-if="!graphError && !graphLoading && foldedVisibleGroups.length > 0" class="small muted" role="status" data-testid="p01-fold-status">当前折叠 {{ foldedVisibleGroups.length }} 个群 · 隐藏 {{ foldedVisibleMemberCount }} 个群成员，仍可搜索或选择成员恢复该群。</p>
             <section v-if="!graphError && !graphLoading && hasMemberSearch" class="member-search-results" aria-label="成员搜索结果" data-testid="p01-member-search-results">
               <p class="small muted" role="status">{{ memberSearchResults.length ? `找到 ${memberSearchResults.length} 个群成员` : "未找到可读取的群成员，清空搜索或更换关键词。" }}</p>
               <ul v-if="memberSearchResults.length">
@@ -280,6 +294,14 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
                   </button>
                 </li>
               </ul>
+            </section>
+            <section v-show="foldControlsOpen && !graphLoading && !graphError && filteredCanvasData.groups.length > 0" id="p01-fold-options" class="group-fold-options" aria-label="当前范围群展开状态">
+              <button v-for="group in filteredCanvasData.groups" :key="group.id" type="button"
+                data-testid="p01-group-fold" :data-fold-group-id="group.id" :aria-label="`折叠群 ${group.name}`"
+                :aria-pressed="!!group.id && collapsedGroupIds.has(group.id)" :disabled="!group.id || group.members.length === 0"
+                @click="group.id && toggleGroupFold(group.id)">
+                {{ group.name }} <span class="small muted">{{ !group.members.length ? "暂无成员" : group.id && collapsedGroupIds.has(group.id) ? `已折叠 · 隐藏 ${group.members.length} 名成员` : `已展开 · ${group.members.length} 名成员` }}</span>
+              </button>
             </section>
             <!-- 保持画布实例跨刷新存活：新逻辑 ID 才能触发一次流动标记，历史重载不重放。 -->
             <CollabGraphCanvas
@@ -293,6 +315,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
               :scope-key="graphProjectId"
               :zoom="graphZoom"
               :fit-revision="graphFitRevision"
+              :collapsed-group-ids="collapsedGroupIds"
               @select="openConversation"
               @select-group="openGroupConversation"
             />
@@ -435,6 +458,9 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 .member-search-results p { margin: 0; }
 .member-search-results ul { list-style: none; padding: 4px 0 0; margin: 0; max-height: 180px; overflow: auto; display: grid; gap: 4px; }
 .member-search-results button { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; max-width: 100%; width: 100%; text-align: left; border: 1px solid var(--control-border); background: transparent; overflow-wrap: anywhere; }
+.group-fold-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.group-fold-options button { flex-wrap: wrap; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.group-fold-options button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .filter-control { min-height: 36px; max-width: 100%; padding: .3rem .7rem; color: var(--fg); background: var(--card-bg); border: 1px solid var(--control-border); border-radius: 8px; }
 .toolbar-control[aria-disabled="true"], .view-tab[aria-disabled="true"], .graph-controls button[aria-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .toolbar-views, .toolbar-layers { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 9px; padding: 3px; background: var(--surface-subtle); }
