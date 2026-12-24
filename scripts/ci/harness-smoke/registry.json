@@ -1,7 +1,15 @@
 {
   "schema": 1,
   "harnesses": [
-    {"id": "claude-code", "protocol": "messages"},
-    {"id": "codex", "protocol": "responses"}
+    {
+      "id": "claude-code",
+      "protocol": "messages",
+      "native_skill": true
+    },
+    {
+      "id": "codex",
+      "protocol": "responses",
+      "native_skill": true
+    }
   ]
 }

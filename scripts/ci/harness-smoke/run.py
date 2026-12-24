@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
+import native_skill
 import socket
 import subprocess as sp
 import sys
@@ -34,7 +36,7 @@ class ContractError(ValueError):
     pass
 
 
-def registry(path=REGISTRY, adapters=ROOT / "adapters"):
+def registry(path=REGISTRY, adapters=ROOT / "adapters", *, skill_only=False):
     record = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(record, dict) or set(record) != {"schema", "harnesses"} or type(record["schema"]) is not int or record["schema"] != 1:
         raise ContractError("unsupported registry schema")
@@ -42,9 +44,10 @@ def registry(path=REGISTRY, adapters=ROOT / "adapters"):
     if not isinstance(rows, list) or not 1 <= len(rows) <= 12:
         raise ContractError("registry must contain 1 to 12 harnesses")
     ids = {}
+    skill_ids = {}
     for row in rows:
-        if not isinstance(row, dict) or set(row) != {"id", "protocol"}:
-            raise ContractError("each harness requires id and protocol only")
+        if not isinstance(row, dict) or not {"id", "protocol"} <= set(row) <= {"id", "protocol", "native_skill"}:
+            raise ContractError("invalid harness fields")
         ident, protocol = row["id"], row["protocol"]
         if not isinstance(ident, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", ident) or ident in ids:
             raise ContractError("invalid or duplicate harness id")
@@ -53,10 +56,14 @@ def registry(path=REGISTRY, adapters=ROOT / "adapters"):
         adapter = adapters / (ident + ".sh")
         if adapter.is_symlink() or not adapter.is_file():
             raise ContractError("harness adapter missing or not a regular file")
+        if "native_skill" in row and type(row["native_skill"]) is not bool:
+            raise ContractError("native_skill must be boolean")
         ids[ident] = protocol
+        if row.get("native_skill") is True:
+            skill_ids[ident] = protocol
     if set(p.name for p in adapters.glob("*.sh")) != {ident + ".sh" for ident in ids}:
         raise ContractError("adapter exists without registry entry")
-    return ids
+    return skill_ids if skill_only else ids
 
 
 def extract_events(lines):
@@ -103,8 +110,8 @@ def control(port, protocol):
             raise ContractError("local control did not complete with generated text")
 
 
-def fetch_assets(directory):
-    for name, (url, digest) in ASSETS.items():
+def fetch_assets(directory, assets=ASSETS):
+    for name, (url, digest) in assets.items():
         path = directory / name
         sp.run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20",
                 "--max-time", "180", "-o", str(path), url], check=True, timeout=190)
@@ -130,7 +137,7 @@ def verify_count(log, expected):
         raise ContractError("local model did not generate exactly once in this phase")
 
 
-def run_harness(ident, protocol):
+def run_harness(ident, protocol, *, skill=False):
     phase = "workspace"
     try:
         parent = os.environ.get("RUNNER_TEMP")
@@ -162,8 +169,8 @@ def run_harness(ident, protocol):
             print("HARNESS_PREFLIGHT_PASS", flush=True)
             phase = "pinned_assets"
             assets = directory / "assets"
-            fetch_assets(assets)
-            binary = assets / "llama-b13415" / "llama-server"
+            fetch_assets(assets, native_skill.ASSETS if skill else ASSETS)
+            binary = assets / ("llama-b13599" if skill else "llama-b13415") / "llama-server"
             model_log = directory / "model.log"
             with model_log.open("wb") as out:
                 server = sp.Popen(
@@ -189,6 +196,19 @@ def run_harness(ident, protocol):
                     control(port, protocol)
                     verify_count(model_log, 1)
                     print(f"LOCAL_PROVIDER_PASS protocol={protocol}", flush=True)
+                    if skill:
+                        marker = "BOARDROOM_" + secrets.token_hex(12).upper()
+                        for i, skill_phase in enumerate(("negative", "positive"), 2):
+                            phase = "skill_" + skill_phase
+                            env["HARNESS_MARKER"] = marker
+                            with native_skill.relay(port, protocol, marker, skill_phase) as proxy:
+                                env["HARNESS_PORT"] = str(proxy.server_port)
+                                result = invoke("skill-" + skill_phase, 220)
+                                verify_count(model_log, i)
+                                proxy.verify()
+                                result.check_returncode()
+                        print(f"HARNESS_NATIVE_SKILL_PASS id={ident} scope=synthetic-text-only", flush=True)
+                        return 0
                     phase = "harness_turn"
                     result = invoke("run", 220)
                     try:
@@ -216,9 +236,16 @@ if __name__ == "__main__":
         enabled = registry()
         if sys.argv[1:] == ["matrix"]:
             print(json.dumps({"include": [{"id": ident} for ident in sorted(enabled)]}, separators=(",", ":")))
+        elif sys.argv[1:] == ["skill-matrix"]:
+            skills = registry(skill_only=True)
+            if not skills:
+                raise ContractError("no native skill capability")
+            print(json.dumps({"include": [{"id": ident} for ident in sorted(skills)]}, separators=(",", ":")))
+        elif len(sys.argv) == 3 and sys.argv[1] == "skill" and sys.argv[2] in registry(skill_only=True):
+            sys.exit(run_harness(sys.argv[2], enabled[sys.argv[2]], skill=True))
         elif len(sys.argv) == 3 and sys.argv[1] == "run" and sys.argv[2] in enabled:
             sys.exit(run_harness(sys.argv[2], enabled[sys.argv[2]]))
         else:
-            sys.exit("usage: run.py matrix | run <registered-id>")
+            sys.exit("usage: run.py matrix | run <registered-id> | skill-matrix | skill <capable-id>")
     except (ValueError, OSError) as error:
         sys.exit(f"invalid Harness registry: {error}")
