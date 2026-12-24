@@ -8,7 +8,7 @@ import { nextGraphZoom, GRAPH_ZOOM_MIN, GRAPH_ZOOM_MAX, toggleCollapsedGroup, pr
 import { api } from "../api/client.ts";
 import { visibleMessageCounts } from "../composables/messageDirectionLayer.ts";
 import { useCollabGraph } from "../composables/useCollabGraph.ts";
-import { buildTaskFlowBoard, toGraphCanvasData, filterGraphCanvasGroup, searchGraphMembers } from "../composables/collabGraphProjection.ts";
+import { buildTaskFlowBoard, toGraphCanvasData, filterGraphCanvasGroup, searchGraphMembers, filterOutsideGroupMembers } from "../composables/collabGraphProjection.ts";
 import {
   toInspectorMessage, useGroupConversationInspector, type InspectorScope,
 } from "../composables/groupConversationInspector.ts";
@@ -46,6 +46,8 @@ const memberSearchInput = ref<HTMLInputElement | null>(null);
 const hasMemberSearch = computed(() => memberSearch.value.normalize("NFKC").trim() !== "");
 const memberSearchResults = computed(() => graphLoading.value || graphError.value
   ? [] : searchGraphMembers(filteredCanvasData.value, memberSearch.value));
+const outsideMemberResults = computed(() => graphLoading.value || graphError.value
+  ? [] : filterOutsideGroupMembers(graph.value.outsideGroupMembers, memberSearch.value, memberGroupFilter.value));
 function clearMemberSearch(): void {
   memberSearch.value = "";
   memberSearchInput.value?.focus();
@@ -234,7 +236,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 <template>
   <section class="page home-page">
     <header class="page-header collab-header">
-      <div class="header-title"><span class="page-icon"><AppIcon name="layers" :size="24" /></span><div><h1>协作总览</h1><p class="page-description" data-testid="p01-counts">{{ graph.groups.length }} 个群组 · {{ graph.memberCount }} 位成员 · {{ graph.messageCount }} 条消息</p></div></div>
+      <div class="header-title"><span class="page-icon"><AppIcon name="layers" :size="24" /></span><div><h1>协作总览</h1><p class="page-description" data-testid="p01-counts">{{ graph.groups.length }} 个群组 · {{ graph.memberCount }} 位群成员 · {{ graph.messageCount }} 条消息</p></div></div>
       <div class="collab-header-meta">
         <button type="button" class="toolbar-control scope-control" aria-disabled="true" title="范围切换是静态演示控件" data-testid="p01-scope" @click="explainUnavailable('范围切换')">范围：{{ graphScopeName || '未选择项目' }}<AppIcon name="chevron" :size="14" /></button>
         <span class="connected-state" :class="healthError || health?.status === 'degraded' ? 'bad' : health ? 'ok' : 'muted'" data-testid="p01-connected"><span class="connected-dot" aria-hidden="true"></span>{{ connectedLabel }} · 刚刚更新</span>
@@ -268,7 +270,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
           <option v-for="group in graph.groups" :key="group.id" :value="group.id">{{ group.name }}</option>
         </select>
         <div class="member-search-control">
-          <input ref="memberSearchInput" v-model="memberSearch" type="search" aria-label="搜索当前范围成员" placeholder="搜索成员" data-testid="p01-member-search" :disabled="graphLoading || !!graphError || graph.groups.length === 0" @keydown.esc.stop.prevent="clearMemberSearch" />
+          <input ref="memberSearchInput" v-model="memberSearch" type="search" aria-label="搜索当前范围成员" placeholder="搜索成员" data-testid="p01-member-search" :disabled="graphLoading || !!graphError || (graph.groups.length === 0 && graph.outsideGroupMembers.length === 0)" @keydown.esc.stop.prevent="clearMemberSearch" />
           <button type="button" data-testid="p01-member-search-clear" :disabled="!memberSearch" @click="clearMemberSearch">清空</button>
         </div>
         <button type="button" data-testid="p01-fold-control" :aria-expanded="foldControlsOpen" aria-controls="p01-fold-options" :disabled="graphLoading || !!graphError || graph.groups.length === 0" @click="foldControlsOpen = !foldControlsOpen">群展开/折叠</button>
@@ -282,7 +284,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
           <div class="graph-canvas" data-testid="p01-graph-canvas">
             <p v-if="graphError" class="graph-empty error" role="alert" data-testid="p01-graph-error">关系图读取失败：{{ graphError }} <button type="button" class="text-button" @click="loadGraph()">重试</button></p>
             <p v-else-if="graphLoading" class="graph-empty muted" role="status" data-testid="p01-graph-loading">正在读取当前项目的真实成员与群…</p>
-            <p v-else-if="graph.groups.length === 0" class="graph-empty" data-testid="p01-graph-empty">当前范围没有可读取的群与成员，关系图为空。<RouterLink to="/projects">选择或创建项目</RouterLink></p>
+            <p v-else-if="graph.groups.length === 0" class="graph-empty" data-testid="p01-graph-empty">当前范围没有可读取的群，群关系图为空。<template v-if="graph.outsideGroupMembers.length">当前仍有可读取的项目成员。</template><RouterLink v-else to="/projects">选择或创建项目</RouterLink></p>
             <p v-if="!graphError && !graphLoading && memberGroupFilter !== null" class="small muted" role="status" data-testid="p01-filter-status">群筛选范围 {{ visibleMemberCount }} 个群成员 · 筛选隐藏 {{ hiddenMemberCount }} 个群成员。{{ visibleMemberCount === 0 ? "所选群没有可读取的成员，可选择全部成员恢复。" : "" }}</p>
             <p v-if="!graphError && !graphLoading && foldedVisibleGroups.length > 0" class="small muted" role="status" data-testid="p01-fold-status">当前折叠 {{ foldedVisibleGroups.length }} 个群 · 隐藏 {{ foldedVisibleMemberCount }} 个群成员，仍可搜索或选择成员恢复该群。</p>
             <section v-if="!graphError && !graphLoading && hasMemberSearch" class="member-search-results" aria-label="成员搜索结果" data-testid="p01-member-search-results">
@@ -292,6 +294,18 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
                   <button type="button" data-testid="p01-member-search-result" :aria-label="`查看${result.name}（${result.groupName}）的成员会话`" @click="openMemberSearchResult(result.id)">
                     <strong>{{ result.name }}</strong><span class="small muted">{{ result.groupName }}</span>
                   </button>
+                </li>
+              </ul>
+            </section>
+            <section v-if="!graphError && !graphLoading && memberGroupFilter === null && graph.outsideGroupMembers.length"
+              class="outside-member-list" aria-labelledby="outside-member-title" data-testid="p01-outside-members">
+              <h3 id="outside-member-title">未出现在当前可读群的成员（{{ graph.outsideGroupMembers.length }}）</h3>
+              <p class="small muted">仅显示当前范围的项目成员，不代表其他群的加入情况。</p>
+              <p v-if="hasMemberSearch" class="small muted" role="status">匹配 {{ outsideMemberResults.length }} 名群外可读成员</p>
+              <ul v-if="outsideMemberResults.length">
+                <li v-for="member in outsideMemberResults" :key="member.id" :data-member-id="member.id" data-testid="p01-outside-member">
+                  <strong>{{ member.name }}</strong><span class="muted small">{{ member.role }}</span>
+                  <span class="small">成员状态：{{ member.status }} · 连接：{{ member.connectionLabel }}</span>
                 </li>
               </ul>
             </section>
@@ -458,6 +472,10 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 .member-search-results p { margin: 0; }
 .member-search-results ul { list-style: none; padding: 4px 0 0; margin: 0; max-height: 180px; overflow: auto; display: grid; gap: 4px; }
 .member-search-results button { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; max-width: 100%; width: 100%; text-align: left; border: 1px solid var(--control-border); background: transparent; overflow-wrap: anywhere; }
+.outside-member-list { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.outside-member-list h3, .outside-member-list p { margin: 0 0 4px; }
+.outside-member-list ul { list-style: none; margin: 0; padding: 0; }
+.outside-member-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 5px 0; }
 .group-fold-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .group-fold-options button { flex-wrap: wrap; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
 .group-fold-options button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }

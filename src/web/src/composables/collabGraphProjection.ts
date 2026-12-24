@@ -143,6 +143,8 @@ export interface CollabGraph {
   root: GraphNode | null;
   lead: GraphNode | null;
   groups: GraphGroup[];
+  /** 已授权项目成员中未出现在当前可读活跃群的真实成员；并非全局未入群。 */
+  outsideGroupMembers: GraphNode[];
   memberCount: number;
   messageCount: number;
   recent: RecentActivity[];
@@ -171,7 +173,7 @@ export interface CollabGraphInput {
 
 export function emptyCollabGraph(): CollabGraph {
   return {
-    root: null, lead: null, groups: [], memberCount: 0, messageCount: 0,
+    root: null, lead: null, groups: [], outsideGroupMembers: [], memberCount: 0, messageCount: 0,
     recent: [], messageDirection: buildMessageDirectionLayer([]), messageEdges: [],
     conversations: [], tasks: [], roles: [], runtimeCapabilities: [],
   };
@@ -375,9 +377,17 @@ export function buildCollabGraphSnapshot(input: CollabGraphInput): CollabGraph {
     }
   }
 
+  // 当前项目成员 API 已授权的数据；只有群参与者才进入关系画布。
+  // 不把未见于当前可读群的成员推断为没有任何群绑定。
+  const projectId = input.project?.id;
+  const scopedStatuses = new Map(input.memberStatuses.filter(item => item.projectId === projectId).map(item => [item.memberId, item]));
+  const outsideGroupMembers = projectId ? [...new Map(input.members
+    .filter(member => member.projectId === projectId).map(member => [member.id, member])).values()]
+    .filter(member => !seenMembers.has(member.id))
+    .map(member => memberNode(member, scopedStatuses, "member", member.kind === "human" ? "人工成员" : "Agent 成员")) : [];
   const messageDirection = buildMessageDirectionLayer(messageEdges);
   return {
-    root, lead, groups, memberCount: seenMembers.size, messageCount: messageDirection.totalCount,
+    root, lead, groups, outsideGroupMembers, memberCount: seenMembers.size, messageCount: messageDirection.totalCount,
     recent: recent.slice(0, 5), messageDirection, messageEdges: messageDirection.markers,
     conversations, tasks, roles, runtimeCapabilities,
   };
@@ -488,4 +498,11 @@ export function searchGraphMembers(data: GraphCanvasData, query: string) {
   return data.groups.flatMap(group => group.members
     .filter(member => member.name.normalize("NFKC").toLowerCase().includes(term))
     .map(member => ({ id: member.id, name: member.name, groupName: group.name })));
+}
+
+/** 仅全部群范围显示群外可读成员；查询名称无网络或业务写入，不产生会话入口。 */
+export function filterOutsideGroupMembers(members: readonly GraphNode[], query: string, groupId: string | null): GraphNode[] {
+  if (groupId !== null) return [];
+  const term = query.normalize("NFKC").trim().toLowerCase();
+  return members.filter(member => member.name.normalize("NFKC").toLowerCase().includes(term));
 }

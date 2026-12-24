@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { GroupDto, MemberDto, MemberStatusDto, MessageDto, OrgNodeDto, ProjectDto } from "../src/web/src/api/client.ts";
 import type { RuntimeViewDto } from "../src/web/src/api/runtimes.ts";
-import { buildCollabGraphSnapshot, toGraphCanvasData, filterGraphCanvasGroup, searchGraphMembers } from "../src/web/src/composables/collabGraphProjection.ts";
+import { buildCollabGraphSnapshot, toGraphCanvasData, filterGraphCanvasGroup, searchGraphMembers, filterOutsideGroupMembers } from "../src/web/src/composables/collabGraphProjection.ts";
 
 function member(id: string, name: string, projectId = "p1"): MemberDto {
   return {
@@ -111,6 +111,39 @@ test("同名 Agent 在不同群保留两个真实节点，不按姓名合并", (
   assert.deepEqual(searchGraphMembers(canvas, "无权可见"), []);
   assert.deepEqual(searchGraphMembers(canvas, "  "), []);
   assert.deepEqual(canvas, before);
+});
+
+test("只列已授权项目中不出现在当前可读群的成员，不创建群节点或关系", () => {
+  const inGroup = member("inside", "同名 Agent");
+  const outside = member("outside", "同名 Agent");
+  const human = { ...member("outside-human", "人工成员"), kind: "human" as const, agentId: null };
+  const other = member("other", "同名 Agent", "p2");
+  const project: ProjectDto = { id: "p1", name: "项目", createdAt: "", updatedAt: "", archivedAt: null, manager: null };
+  const base = { project, org: { nodes: [], roles: [] }, members: [inGroup, outside, human, other, { ...outside, projectId: "p2" }],
+    groups: [group("g1", "甲群")], participantsByGroup: new Map([["g1", [inGroup]]]),
+    memberStatuses: [status(outside.id), { ...status(human.id), projectId: "p2" }],
+    messagesByGroup: new Map(), tasks: [], runtimeViews: [] };
+  const graph = buildCollabGraphSnapshot(base);
+  assert.deepEqual(graph.outsideGroupMembers.map(item => item.id), ["outside", "outside-human"]);
+  assert.equal(graph.outsideGroupMembers[0]?.status, "执行中");
+  assert.equal(graph.outsideGroupMembers[1]?.status, "状态未观测");
+  assert.equal(graph.outsideGroupMembers[1]?.connectionLabel, "人工无需 MCP");
+  const before = structuredClone(graph.outsideGroupMembers);
+  assert.deepEqual(filterOutsideGroupMembers(graph.outsideGroupMembers, "  ＡＧＥＮＴ ", null).map(item => item.id), ["outside"]);
+  assert.deepEqual(filterOutsideGroupMembers(graph.outsideGroupMembers, "", "g1"), []);
+  assert.deepEqual(filterOutsideGroupMembers(graph.outsideGroupMembers, "无权可见", null), []);
+  assert.deepEqual(filterOutsideGroupMembers(graph.outsideGroupMembers, "  ", null), before);
+  assert.deepEqual(graph.outsideGroupMembers, before);
+  assert.equal(graph.memberCount, 1);
+  assert.equal(graph.messageCount, 0);
+  const canvas = toGraphCanvasData(graph);
+  assert.deepEqual(canvas.groups.flatMap(g => g.members.map(m => m.id)), ["g1:inside"]);
+  assert.deepEqual(canvas.collaborations ?? [], []);
+  const noGroups = buildCollabGraphSnapshot({ ...base, groups: [], participantsByGroup: new Map() });
+  assert.deepEqual(noGroups.outsideGroupMembers.map(item => item.id), ["inside", "outside", "outside-human"]);
+  assert.equal(noGroups.memberCount, 0);
+  assert.deepEqual(toGraphCanvasData(noGroups).groups, []);
+  assert.deepEqual(buildCollabGraphSnapshot({ ...base, project: null }).outsideGroupMembers, []);
 });
 
 test("负责人和顶级主管状态在去重、独立岗位与缺失观察时均保留", () => {
