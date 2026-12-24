@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const wf = YAML.parse(fs.readFileSync(new URL('../../.github/workflows/database-ci.yml', import.meta.url), 'utf8'), {
   uniqueKeys: true,
@@ -55,7 +56,10 @@ test('所有者准入、只读权限、平台缓存隔离、固定无凭据检�
   for (const j of [scope, pg]) {
     assert.deepEqual(j.permissions, {contents: 'read', 'pull-requests': 'read'});
     assert.equal(j['cache-mode'], 'none');
-    assert.match(j.steps[0].run, /test "\$ACTIONS_CACHE_MODE" = none/);
+    // Runner 2.338.2 injects ACTIONS_CACHE_MODE into NodeScriptActionHandler,
+    // not ScriptHandler. The trusted controller action must observe it directly.
+    assert.equal(j.steps.some(s => s.run?.includes('ACTIONS_CACHE_MODE')), false);
+    assert.equal(j.steps.some(s => Object.hasOwn(s.env ?? {}, 'ACTIONS_CACHE_MODE')), false);
     assert.equal(j['runs-on'], 'ubuntu-24.04');
     const checkout = j.steps.filter(s => s.uses?.startsWith('actions/checkout@'));
     assert.equal(checkout[0].with.path, 'ci-controller');
@@ -77,6 +81,57 @@ test('所有者准入、只读权限、平台缓存隔离、固定无凭据检�
   assert.equal(checked[1].with.path, 'ci-candidate');
   assert.equal(checked[1].with.repository, 'gbcdby/boardroom');
   assert.equal(checked[1].with['fetch-depth'], 0);
+});
+
+test('缓存门采用可信控制器 Node action，在准入、候选检出及最终执行前严格观察 runner 有效模式', () => {
+  const path = './ci-controller/.github/actions/assert-cache-mode';
+  const action = YAML.parse(fs.readFileSync(new URL('../../.github/actions/assert-cache-mode/action.yml', import.meta.url), 'utf8'));
+  assert.deepEqual(action.runs, {using: 'node24', main: 'index.js'});
+  assert.equal(action.inputs, undefined);
+  assert.equal(action.outputs, undefined);
+  const scopeGuards = scope.steps.filter(step => step.uses === path);
+  const pgGuards = pg.steps.filter(step => step.uses === path);
+  assert.equal(scopeGuards.length, 1);
+  assert.equal(pgGuards.length, 2);
+  for (const step of [...scopeGuards, ...pgGuards]) {
+    assert.equal(step.env, undefined);
+    assert.equal(step.if, undefined);
+    assert.equal(step['continue-on-error'], undefined);
+    assert.equal(step.with, undefined);
+  }
+  // Reject incorrect owner/branch/event before even checking out the controller.
+  assert.equal(scope.steps[1].with.path, 'ci-controller');
+  assert.equal(scope.steps[2], scopeGuards[0]);
+  assert.equal(scope.steps[3].id, 'admission');
+  assert.equal(pg.steps[1].id, 'controller_checkout');
+  assert.equal(pg.steps[2], pgGuards[0]);
+  assert.equal(pg.steps[3].id, 'initial_admission');
+  assert.ok(pg.steps.indexOf(pgGuards[0]) < pg.steps.findIndex(s => s.id === 'candidate_checkout'));
+  const before = pg.steps.findIndex(s => s.id === 'before_launch');
+  assert.equal(pg.steps[before - 1], pgGuards[1]);
+  assert.ok(before < pg.steps.findIndex(s => s.id === 'regressions'));
+  assert.ok(before < pg.steps.findIndex(s => s.id === 'readonly'));
+  assert.equal([...scope.steps, ...pg.steps].filter(step => step.uses?.includes('assert-cache-mode')).length, 3);
+});
+
+test('实际 Node action 只接纳 none，缺失及其它观察值失败且不输出原始值', () => {
+  const script = new URL('../../.github/actions/assert-cache-mode/index.js', import.meta.url);
+  for (const [mode, pass] of [
+    ['none', true], [undefined, false], ['', false], ['read', false], ['write', false],
+    ['NONE', false], ['none\n', false], ['synthetic-secret-never-logged', false],
+  ]) {
+    const env = {...process.env};
+    delete env.ACTIONS_CACHE_MODE;
+    if (mode !== undefined) env.ACTIONS_CACHE_MODE = mode;
+    const result = spawnSync(process.execPath, [fileURLToPath(script)], {env, encoding: 'utf8', timeout: 5000});
+    assert.ifError(result.error);
+    assert.equal(result.status === 0, pass);
+    if (pass) assert.equal(result.stdout, 'effective cache-mode=none\n');
+    else {
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, '::error::Runner effective cache mode is missing or not none.\n');
+    }
+  }
 });
 
 test('从可信控制器准备依赖、固定 PG 工具与精确候选，不在 runner 执行候选源码', () => {

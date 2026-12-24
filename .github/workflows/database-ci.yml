@@ -93,12 +93,10 @@ jobs:
       subject_tree: ${{ steps.admission.outputs.subject_tree }}
       preset: ${{ steps.admission.outputs.preset }}
     steps:
-      - name: 平台缓存隔离和请求身份必须真实有效
+      - name: 平台请求身份必须真实有效
         shell: bash
         run: |
           set -euo pipefail
-          test "$ACTIONS_CACHE_MODE" = none
-          printf 'effective cache-mode=%s\n' "$ACTIONS_CACHE_MODE"
           test "$GITHUB_REPOSITORY" = gbcdby/boardroom
           test "$GITHUB_REPOSITORY_ID" = 1428690613
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
@@ -115,6 +113,11 @@ jobs:
           path: ci-controller
           fetch-depth: 1
           persist-credentials: false
+
+      # Runner 2.338.2 仅在 Node action 中注入有效 ACTIONS_CACHE_MODE；
+      # controller 代码已固定检出，拒绝缺失或不同的实际值，不使用 shell 伪造。
+      - name: 在准入前验证 runner 有效缓存隔离
+        uses: ./ci-controller/.github/actions/assert-cache-mode
 
       - name: 核对固定 preset、同仓库 PR 和精确主线/候选身份
         id: admission
@@ -165,12 +168,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - name: 核对真实平台缓存隔离与专属 job
+      - name: 核对真实平台专属 job
         shell: bash
         run: |
           set -euo pipefail
-          test "$ACTIONS_CACHE_MODE" = none
-          printf 'effective cache-mode=%s\n' "$ACTIONS_CACHE_MODE"
           test "$GITHUB_JOB" = candidate-pg
 
       - name: 独立检出可信控制器
@@ -182,6 +183,9 @@ jobs:
           path: ci-controller
           fetch-depth: 1
           persist-credentials: false
+
+      - name: 在重新准入和候选检出前验证 runner 有效缓存隔离
+        uses: ./ci-controller/.github/actions/assert-cache-mode
 
       - name: 重新准入并逐字节核对前置回执
         id: initial_admission
@@ -270,6 +274,9 @@ jobs:
           BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
         run: node scripts/ci/verify-pg-fixture.mjs
 
+      - name: 执行前再次验证 runner 有效缓存隔离
+        uses: ./ci-controller/.github/actions/assert-cache-mode
+
       - name: 执行前再次从可信控制器验证精确 PR 与主线未改变
         id: before_launch
         timeout-minutes: 2
@@ -279,7 +286,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$ACTIONS_CACHE_MODE" = none
           umask 077
           fresh="$RUNNER_TEMP/boardroom-candidate-before-launch.json"
           python3 -I -B scripts/ci/candidate_admission.py > "$fresh"

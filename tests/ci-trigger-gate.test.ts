@@ -124,17 +124,21 @@ test("candidate selection requires typed manual mode and a successful independen
   }
 });
 
-test("actual candidate scope shell rejects wrong owner, repository, ref, event or effective cache mode", () => {
+test("actual candidate scope identity shell rejects wrong owner, repository, ref or event before cache observation", () => {
   const valid = {
-    ACTIONS_CACHE_MODE: "none", GITHUB_REPOSITORY: "gbcdby/boardroom",
+    GITHUB_REPOSITORY: "gbcdby/boardroom",
     GITHUB_REPOSITORY_ID: "1428690613", GITHUB_EVENT_NAME: "workflow_dispatch",
     GITHUB_REF: "refs/heads/main", GITHUB_ACTOR_ID: "137158171",
     GITHUB_ACTOR: "gbcdby", GITHUB_TRIGGERING_ACTOR: "gbcdby",
   };
-  const scopeStep = workflow.jobs["candidate-scope"].steps[0].run;
+  const steps = workflow.jobs["candidate-scope"].steps;
+  const scopeStep = steps[0].run;
+  assert.doesNotMatch(scopeStep, /ACTIONS_CACHE_MODE/);
+  assert.equal(steps[1].with.path, "ci-controller");
+  assert.equal(steps[2].uses, "./ci-controller/.github/actions/assert-cache-mode");
+  assert.equal(steps[3].id, "admission");
   for (const [changes, accepted] of [
     [{}, true],
-    [{ ACTIONS_CACHE_MODE: "write" }, false],
     [{ GITHUB_REPOSITORY: "elsewhere/boardroom" }, false],
     [{ GITHUB_REPOSITORY_ID: "1" }, false],
     [{ GITHUB_EVENT_NAME: "issues" }, false],
@@ -143,8 +147,10 @@ test("actual candidate scope shell rejects wrong owner, repository, ref, event o
     [{ GITHUB_ACTOR: "other-owner" }, false],
     [{ GITHUB_TRIGGERING_ACTOR: "other-owner" }, false],
   ] as const) {
+    const env: NodeJS.ProcessEnv = { ...process.env, ...valid, ...changes };
+    delete env.ACTIONS_CACHE_MODE;
     const result = spawnSync("bash", ["-c", scopeStep], {
-      env: { ...process.env, ...valid, ...changes },
+      env,
       encoding: "utf8", timeout: 5000,
     });
     assert.ifError(result.error);
