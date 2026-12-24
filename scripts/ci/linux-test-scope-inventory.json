@@ -173,6 +173,30 @@
       "evidence": "静态引擎范围（NOT_RUN）：L91–312 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/ci-browser-dependencies.test.ts",
+      "scope": "neutral",
+      "blob": "cb8fda7cf6d1018930a4f19794fc2eb36b665085",
+      "evidence": "静态引擎范围（NOT_RUN）：L46–101 L23–26 读取 workflow YAML，L101 gate.run 仅受控模拟 job result/artifact ID shell，未启动 job 或 DB；workflow缺失则 skip；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/ci-native-desktop-apt.test.ts",
+      "scope": "neutral",
+      "blob": "b9e1de08a1c171d5d483c66fd77a672102f5ad15",
+      "evidence": "静态引擎范围（NOT_RUN）：L36–148 L41–58 owned apt-get/timeout/tee/date 替身与 shell 执行日志，非真实 DB；Linux 原生超时检查亦仅进程控制；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/ci-trigger-gate.test.ts",
+      "scope": "neutral",
+      "blob": "a5827ad06d30970b8cc3df4722c9d18a121581d5",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–215 读取 workflow 与平台事件事实；L90/L152/L215 仅执行身份/候选/模式门控 shell，配置 PG 名不是启动数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/ci-ubuntu-apt-https.test.ts",
+      "scope": "neutral",
+      "blob": "6ee0acbc8fb0d2358a916d07671e164f2e7c7258",
+      "evidence": "静态引擎范围（NOT_RUN）：L22–168 APT URI 转换和临时目录 CLI；L130–168 workflow APT step 的 node/apt-get/timeout 替身，不启动 DB；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/collab-graph-canvas-layout.test.ts",
       "scope": "neutral",
       "blob": "fec71a8d81ec35c5af92fbd8cfae876310d198cf",
@@ -225,6 +249,12 @@
       "scope": "neutral",
       "blob": "06d7ab2b2bfc331dd65be9f9235d039adb993081",
       "evidence": "静态引擎范围（NOT_RUN）：L11–177 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/controller-command-takeover.test.ts",
+      "scope": "neutral",
+      "blob": "5f2d6dda435d169e85be20d0954a88494cc16694",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–65 parseControllerCommand 与 worker frame 严格值投影，未启动控制器或 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/coordinated-data.test.ts",
@@ -298,6 +328,12 @@
       "scope": "mixed",
       "blob": "99396158a9a7fda350beec6ded40129784cd119a",
       "evidence": "静态引擎范围（NOT_RUN）：L13–24 实际 PG/SQLite driver 与双引擎注册；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/decision-browser-evidence.test.ts",
+      "scope": "neutral",
+      "blob": "a526b8a011bb8f6db74c85452330b09e0e3a588e",
+      "evidence": "静态引擎范围（NOT_RUN）：L5–90 合成 browser observation/network/facts 经 Python validate_observation；L90 仅执行该校验，不启动浏览器/数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/decisions-concurrency.test.ts",
@@ -462,10 +498,22 @@
       "evidence": "静态引擎范围（NOT_RUN）：L32–136 实际 createDbDriver(dataDir) 默认 SQLite、L75 sqlite 配置，真实 HTTP/stdio；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/environment-management.test.ts",
+      "scope": "legacy",
+      "blob": "719082861d0b96442bdc338cb1eca329520faa26",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–97 真实 SQLite driver/reader；PG 配置在历史管理脚本 L32 即拒绝，inspect-storage 仅 configuration_only；纯控制仍须保留；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/environment-postgres-source-selection.test.ts",
       "scope": "neutral",
       "blob": "deb65b9059baf15a71bde4cb64a2926cc75184a6",
       "evidence": "静态引擎范围（NOT_RUN）：L9–10 仅写SQLite header/PG不可连接descriptor，L23–35 resolveStartupEnvironment/inspectLegacyStorage，不构造数据库client；静态测试路径数据库中立；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/environment.test.ts",
+      "scope": "legacy",
+      "blob": "1a733515afa6622e192b220612a644f475f1eb83",
+      "evidence": "静态引擎范围（NOT_RUN）：L53–236 实际 SQLite 文件、WAL 与 hardlink/descriptor driver，L330–347 PG inventory 只 configuration_only/值，未连接 PG；纯值控制须保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/host-adapter-converge.test.ts",
@@ -622,6 +670,12 @@
       "scope": "mixed",
       "blob": "4c38c73d6fb684753ef6647d369a53ea927f6205",
       "evidence": "静态引擎范围（NOT_RUN）：L9–41 双引擎 memoryFixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/load-pg-diagnostics.test.ts",
+      "scope": "neutral",
+      "blob": "cd62429bbbd2c17bcdfeef554524ec3dc42c0db4",
+      "evidence": "静态引擎范围（NOT_RUN）：L37–515 L19–39 EventEmitter Monitor/mock client；prepareMonitor 使用注入替身，L47 默认诊断仅 ring ctor，PG query prototype 恢复不连接 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/logger.test.ts",
@@ -948,6 +1002,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L26–585 值解析/摘要及子进程执行纯值 API，检查副作用与反射边界，无 DB；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/maintenance-artifact-publication-lifecycle.test.ts",
+      "scope": "neutral",
+      "blob": "87c30ac0242fcb34eb4cc7653fe12d93abd6d434",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–237 L14–17 临时根 ArtifactStore 和文件写入/同步故障；source.kind sqlite 仅对象值；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-backup-lifecycle-postgres.test.ts",
       "scope": "postgres",
       "blob": "7e4e7755d3b1fd99ad159e0376813e2af5d79ac5",
@@ -958,6 +1018,12 @@
       "scope": "legacy",
       "blob": "df41b53b4fe81f5ee29ef8a3f7a453aa60e9aaea",
       "evidence": "静态引擎范围（NOT_RUN）：L12–15 平台 gate，全部 nativeTest 仅 sqliteBackupFixture()；helper L128–142 实际 SQLite source.sqlite/WAL/SQLite adapter。"
+    },
+    {
+      "path": "tests/maintenance-c3-protocol.test.ts",
+      "scope": "neutral",
+      "blob": "696c5e5404366880886ad89e339030e056e971f3",
+      "evidence": "静态引擎范围（NOT_RUN）：L98–446 双后端 raw cell/观察和 controlVector/codec/replay，假 store+对象值；非数据库连接；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-cancel-postgres.test.ts",
@@ -1000,6 +1066,30 @@
       "scope": "legacy",
       "blob": "90eb2174799d87ceb60693667a9f9473ddd0f3dc",
       "evidence": "静态审查（NOT_RUN）：16 个顶层用例显式 recoveryFixture('sqlite')；仅历史 SQLite。"
+    },
+    {
+      "path": "tests/maintenance-control-candidate-context.test.ts",
+      "scope": "neutral",
+      "blob": "475875b335bb87d4fb7f0b698144756f4926fac1",
+      "evidence": "静态引擎范围（NOT_RUN）：L11–84 controlVector/legacyVector 合成候选、严格 decoder 和 replay 值；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-control-candidate-process.test.ts",
+      "scope": "neutral",
+      "blob": "7ee23ccd9bf9a2d856a98b40e1b44114ace22d74",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–30 eventFactsSchema / processDisposition / registeredProcess 仅原始数字/ID schema 值；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-control-candidate.test.ts",
+      "scope": "neutral",
+      "blob": "17ab29d9d5cd7f13699ac72fbaddf1e2baf983b4",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–445 controlVector 与合成 byte/ref closure、codec/replay 值；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-control-darwin-keys.test.ts",
+      "scope": "neutral",
+      "blob": "42ff63b0fb6e58ac20f50f2a5eecbc57ff29d8d9",
+      "evidence": "静态引擎范围（NOT_RUN）：L22–54 合成 Darwin begin/size、owner与 canonical 候选值；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-control-sql-postgres.test.ts",
@@ -1068,6 +1158,18 @@
       "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','revalidate')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
     },
     {
+      "path": "tests/maintenance-controller-executor.test.ts",
+      "scope": "legacy",
+      "blob": "948ee63308698d7b09bd249271e3b0893856005c",
+      "evidence": "静态引擎范围（NOT_RUN）：L31–264 executorFixture L99–111 默认真实 SQLite 文件，postgres 模式 L113–120 仅 descriptor 和替身 worker/service，无 PG DB；控制/协议断言仍须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-controller-factory.test.ts",
+      "scope": "neutral",
+      "blob": "39cdbbe0a5f3d5f4244c43c1eda321bf71b8b7de",
+      "evidence": "静态引擎范围（NOT_RUN）：L7–49 BootstrapAuditFactory 当前 OS identity + adapter/mutex/lock 空对象，只有授权拒绝与 native process facts；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-controller-history-postgres.test.ts",
       "scope": "postgres",
       "blob": "b0e5f0d966de06ee8d377c72fdb4a35a14017044",
@@ -1098,10 +1200,34 @@
       "evidence": "静态审查（NOT_RUN）：L22–23 两引擎共享 13×2 用例，L114 PostgreSQL 专属 view，L505–517 Linux SQLite tmpfs；需分流及严格 PG DSN 防护。"
     },
     {
+      "path": "tests/maintenance-evidence-producer.test.ts",
+      "scope": "legacy",
+      "blob": "547a9b5a15822c2c30b18bd914e49ac5bee7c05d",
+      "evidence": "静态引擎范围（NOT_RUN）：L48–114 真实 identityFixture(sqlite)；publishVerifiedTargetSchemas 亦间接 SQLite DDL；纯 evidence 断言仍须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-evidence.test.ts",
+      "scope": "neutral",
+      "blob": "143193c2d79d72ba670e20bb0bac107603c3a511",
+      "evidence": "静态引擎范围（NOT_RUN）：L76–148 临时 filesystem ArtifactStore 和 evidence 值约束，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-inspect-pre-jq.test.ts",
       "scope": "mixed",
       "blob": "30c97beede9273b47ca0e2519ea63932cd9008c2",
       "evidence": "静态引擎范围（NOT_RUN）：L19/35/51 SQLite inspect fixture，L82–83/257–258 实际 PG inspect fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-journal-values.test.ts",
+      "scope": "neutral",
+      "blob": "56f180f516960952245efa244e599c1bd68b1e61",
+      "evidence": "静态引擎范围（NOT_RUN）：L27–42 legacyVector 合成 receipt/capture 原始值及 decoder，非 native DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-journal.test.ts",
+      "scope": "neutral",
+      "blob": "801744b4fdd9fd54a084c7732c49eb2bfb19bc20",
+      "evidence": "静态引擎范围（NOT_RUN）：L20–525 L20–67 structure-only source，临时 ArtifactStore+synthetic schema/manifests/rows；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-linux-mappings.test.ts",
@@ -1134,6 +1260,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L11 canonical bodies 和临时 filesystem ArtifactStore，非 DB；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/maintenance-plan-selection.test.ts",
+      "scope": "neutral",
+      "blob": "3b5b2e9415db619273dfea7ee9ff38b1e49b165f",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–83 L12–42 fixed fake observation/adapter.observe 值，检查禁止打开路径；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-plan.test.ts",
       "scope": "legacy",
       "blob": "6d63d05e9f9f2bf5891059dbc2b2271c33ea0b74",
@@ -1146,10 +1278,34 @@
       "evidence": "静态引擎范围（NOT_RUN）：L5 parseCapability 仅 Darwin APFS 证据结构值；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/maintenance-postgres-cap01-qualification.test.ts",
+      "scope": "postgres",
+      "blob": "1bada62ba7ba2474f9ef25b22e1424e94bd53a04",
+      "evidence": "静态引擎范围（NOT_RUN）：L129–183 L16 专用 AGENT_STUDIO_PG_RESTART_BIN 缺失则 skip；L182–183 两个 owned PG clusters；fixture L62–65 new pg Client/connect；真实 restore/DDL；非生产资格；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-postgres-catalog-guard-native.test.ts",
       "scope": "postgres",
       "blob": "734c06e7c0a622e151d79252c4a224da604436b4",
       "evidence": "静态引擎范围（NOT_RUN）：L17 owned cluster helper；L31/155 两项实际PG16.15，L167 PG driver；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-postgres-catalog-guard.test.ts",
+      "scope": "neutral",
+      "blob": "ad08eb23153610797758b97a0aa3ae7487dd823f",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–176 fixed SQL bytes/hash、catalogGuardValueFixture 观察值，不执行 SQL；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-postgres-identity.test.ts",
+      "scope": "neutral",
+      "blob": "e5672d114808df76fcfb41bb710cadcd826a026b",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–36 stablePostgresSourceIdentity / capability 纯 descriptor/identity facts；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-postgres-public-directory.test.ts",
+      "scope": "neutral",
+      "blob": "0ae98c665f093f6370c218855513f47a36699fe5",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–13 NativePublicDirectory 与 fixture 真实普通文件/FD 与目录 owner 控制，非 PostgreSQL连接；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-postgres-public-query-budget.test.ts",
@@ -1164,6 +1320,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L17专用测试URL，L39/61/63 真实 PG admin/driver，L169–170 PG source/target，原始 URL防护待补；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/maintenance-postgres-public-toc.test.ts",
+      "scope": "neutral",
+      "blob": "178beb3648d15933963cfb3503e9fbb9263f9725",
+      "evidence": "静态引擎范围（NOT_RUN）：L22–67 auditPublicArchiveToc 对合成文本 TOC 值检查，不执行 restore；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-postgres-r05-native.test.ts",
       "scope": "postgres",
       "blob": "534e6a5e9e61660a00f7deff6a1c84d2f8b46fa3",
@@ -1174,6 +1336,12 @@
       "scope": "postgres",
       "blob": "70f4e7cabb6406c593f05b4dafb50265f3ddf062",
       "evidence": "静态引擎范围（NOT_RUN）：L135/150 唯一真实私有 PG cluster restart 用例；fixture启动实际 PG，不触及SQLite；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-postgres-tools.test.ts",
+      "scope": "neutral",
+      "blob": "bf304778e636665f69ea6b3625af363d2397fe2f",
+      "evidence": "静态引擎范围（NOT_RUN）：L8–72 fixture L8起模拟 Node 工具进程/版本/超时/FD；非真实 psql/PG连接；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-postgres.test.ts",
@@ -1192,6 +1360,24 @@
       "scope": "neutral",
       "blob": "e31ea80d5c355f866db516df744f98ed0a5e6dba",
       "evidence": "静态引擎范围（NOT_RUN）：L3–4 parser/projectRestoreContent，L47/54/77/94 纯投影；静态测试路径数据库中立；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-restore-directory.test.ts",
+      "scope": "neutral",
+      "blob": "001f595750187595c155ee8465d604255e462a59",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–124 native pinned 普通目录/文件 FD 与 rename/link/路径控制，不进行 DB恢复；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-restore-files.test.ts",
+      "scope": "neutral",
+      "blob": "a41a5063f511495ac361a85d6471bfd31a6459b2",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–517 L16–30 临时 session/config 普通字节文件+ArtifactStore；sqlite source.kind 只是值；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-self-maps-diagnostic.test.ts",
+      "scope": "neutral",
+      "blob": "406400675ec0af60bc9a243d62f56e609a169327",
+      "evidence": "静态引擎范围（NOT_RUN）：L13–110 实际 /proc maps 和合成诊断错误，非 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-service-postgres.test.ts",
@@ -1266,6 +1452,18 @@
       "evidence": "静态引擎范围（NOT_RUN）：L19–21 本地 SQLite fixture，L57–369 顶层只该 fixture/adapter、原始编码与 SQLite 文件读；无 PG 连接。"
     },
     {
+      "path": "tests/maintenance-source-clients.test.ts",
+      "scope": "neutral",
+      "blob": "a1ba23fe33e40ae528c4e12d062308707d8fe842",
+      "evidence": "静态引擎范围（NOT_RUN）：L26–209 原始 typed roster / digest / 解析值，不启动数据库连接；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-diagnostic-output.test.ts",
+      "scope": "neutral",
+      "blob": "4851fb6039e13e99fd47330c0a63a4f4b7549cea",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–206 实际 /proc/FD 诊断 + L126/L185 mock adapter/db close；未打开实际 SQLite/PG；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-source-facts-postgres.test.ts",
       "scope": "postgres",
       "blob": "dbfd71f1dffccbe462e36c63d07bd137f2794260",
@@ -1278,10 +1476,58 @@
       "evidence": "静态引擎范围（NOT_RUN）：L31–75 实际 SQLite 文件、SQLite descriptor/adapter/driver 和 native-management child；L459–463 PostgreSQL 字段只是受控坏 roster 负例，不连接 PG。实际历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper historicalControllerProcess/Row L363–409/416–428；测试 L174–177/199–202 明确实际 SQLite。"
     },
     {
+      "path": "tests/maintenance-source-file-close-start.test.ts",
+      "scope": "neutral",
+      "blob": "55eed544ff71be8473cbd18b64502891ef6acf0e",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–147 L19–95 编译 native file bridge + NAPI alloc/close shim、owned 普通文件与 sentinel，非 SQLite 驱动；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-file-native.test.ts",
+      "scope": "neutral",
+      "blob": "4f39a2fc44cfb36183c918a9bad6663ba792dca5",
+      "evidence": "静态引擎范围（NOT_RUN）：L138–1633 native source file / mount / statx / proc 的普通文件操作、编译 shim与原始事实，非数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-file-payload.test.ts",
+      "scope": "neutral",
+      "blob": "f673088d8b1952abf0ac193b109f68933ee86cac",
+      "evidence": "静态引擎范围（NOT_RUN）：L13–272 L13–23临时 ArtifactStore 和 Buffer/file payload/读写同步边界，非数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-file-prepare-native.test.ts",
+      "scope": "neutral",
+      "blob": "b79378e7c22549563f58f615b1b0ba97baa40649",
+      "evidence": "静态引擎范围（NOT_RUN）：L27–28 L26 编译 --source-files，真实普通文件 Buffer L36–40 和 FD同步关闭；非数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-file-preview.test.ts",
+      "scope": "neutral",
+      "blob": "90aa4376d6c86c65d798f5594a839f11343619f2",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–86 isolatedSourcePreview/sourceFilesFixture 构造文件和假锁 L303–307，读 config 文件/合成记录；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-file-writers.test.ts",
+      "scope": "neutral",
+      "blob": "33d5d301352e5db81b8914a517b0a44283653eba",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–338 L19–24 native --source-files build，L26起 config/session 文件和 /proc 控制；非数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-source-files-codec.test.ts",
       "scope": "neutral",
       "blob": "47dd278b99d12d3ffd90e5753ba682f2579a6151",
       "evidence": "静态引擎范围（NOT_RUN）：L3–5 canonical/parseSourceFiles/readSourceFiles，L51/70/82/106 合成Fs v2 codec值；静态测试路径数据库中立；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-files-prepare.test.ts",
+      "scope": "neutral",
+      "blob": "9b142ecfbea49ca93e86051b5a4eb624f2ebab16",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–123 isolatedSourceFiles/sourceFilesFixture 普通文件目录和假 lock L303–307，非数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-source-files.test.ts",
+      "scope": "legacy",
+      "blob": "3df310a2256869c560f5406145a8c44c43c73401",
+      "evidence": "静态引擎范围（NOT_RUN）：L815 末尾 L815 protocolEnterFixture 明确 sqlite，fixture L84 真 Database(file)，此前文件/原生 FD 等中立断言仍需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-source-lock-lifecycle-postgres.test.ts",
@@ -1306,6 +1552,24 @@
       "scope": "legacy",
       "blob": "5d879063d479a4b6152fa6222648448a5a7b1ea3",
       "evidence": "静态引擎范围（NOT_RUN）：L20/63/69/123 实际 SQLite 文件及连接；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-takeover-plan.test.ts",
+      "scope": "legacy",
+      "blob": "314dc0a1f64dafa786859c87cd3624cded4bae4c",
+      "evidence": "静态引擎范围（NOT_RUN）：L80–134 真实 identityFixture(sqlite) 与 target schema verifier，纯计划断言仍须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-verification-journal.test.ts",
+      "scope": "neutral",
+      "blob": "b2403cb452bca29ea424b99e0192348c498165e0",
+      "evidence": "静态引擎范围（NOT_RUN）：L10 controlVector/successorVector 合成 journal codec + ArtifactStore, 不运行 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-verification-replay.test.ts",
+      "scope": "neutral",
+      "blob": "3c1459de1ccb53f6948d09a26a0fd1e7b2c6a23e",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–70 controlVector/successorVector 合成 controls/replay/ref 值，非数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-verification-source-client-binding.test.ts",
@@ -1548,10 +1812,22 @@
       "evidence": "静态引擎范围（NOT_RUN）：L17–19 identityEngines 默认 SQLite+PG；L63–68 另注册实际默认 SQLite driver/reader；不可凭 PG 伴随文件将整文件划 PG；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/memory-object-native.test.ts",
+      "scope": "neutral",
+      "blob": "6c00bbcbdb0a37ad1379a34f857c1cd899430842",
+      "evidence": "静态引擎范围（NOT_RUN）：L20–877 native fixture 编译/普通文件与 worker handles/close lifecycle，非 DB；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/memory-object-ref.test.ts",
       "scope": "neutral",
       "blob": "4005bad06e2ef39ce0bc9b8b229092f074dafe8f",
       "evidence": "静态引擎范围（NOT_RUN）：L3+ ref/encode，L23/40/59/78/93/110 纯 ref和字节；静态测试路径数据库中立；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-object-store.test.ts",
+      "scope": "neutral",
+      "blob": "50a20a2a9c3deedfcc8c1ed1ae3f586122e57404",
+      "evidence": "静态引擎范围（NOT_RUN）：L53–323 platformTest 普通文件、Filesystem object store 及内容/owner/durability，不启动数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/memory-publication-plan.test.ts",
@@ -1732,6 +2008,12 @@
       "scope": "neutral",
       "blob": "e71ab2c4ad29ab93f32749ebf331ddc295399ac9",
       "evidence": "静态引擎范围（NOT_RUN）：L10–69 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/navigation-ui.test.ts",
+      "scope": "neutral",
+      "blob": "e028e1bb5ab70913db5c7740bb3bf27ed48a5065",
+      "evidence": "静态引擎范围（NOT_RUN）：L26–78 L6–23 注入 loadProjects 数组，内存 Router，仅客户端 URL 路由；无 HTTP/DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/org-authz.test.ts",
@@ -1950,16 +2232,52 @@
       "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/resource-web-fixture.test.ts",
+      "scope": "postgres",
+      "blob": "f046b66c1faadda39b358dc632962ef380acc71a",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–14 L9–14 PG专用 AGENT_STUDIO_PG_TEST_URL，require模式无 DSN 拒绝，常规无DSN跳过；child L67 openBrowserTestDatabase，L68 config 真实 PG/独立schema；非整套浏览器验收；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/review-collector.test.ts",
+      "scope": "neutral",
+      "blob": "f135925bc84e0c93ab6d2421fd4ba56da739bcd9",
+      "evidence": "静态引擎范围（NOT_RUN）：L18–156 L18–57 临时合成命令输出 fixtureCli + run-review-axes collector；Git 证据/报告检查，不启动数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/runtime-advanced-mode.test.ts",
+      "scope": "neutral",
+      "blob": "685d7da719c86448323bb0462da5835176be73ee",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–141 宿主 argv/策略、profile parser 与合成隔离进程/pipe 测试，不连接数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/runtime-api.test.ts",
       "scope": "legacy",
       "blob": "9326f4778555b311987a0f9bc43039f641ca4dcd",
       "evidence": "静态引擎范围（NOT_RUN）：L20 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/runtime-filesystem-boundary.test.ts",
+      "scope": "neutral",
+      "blob": "c12f937fcf8c1bc81a198e09fea9bb622eab797c",
+      "evidence": "静态引擎范围（NOT_RUN）：L64–421 真实隔离目录/FD/根观察与 bwrap controls，仅文件与进程，不连接数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/runtime-host.test.ts",
+      "scope": "neutral",
+      "blob": "d958cef996b0689c27cec1f439effbc4fb4df806",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–156 宿主 argv/version/parser+合成 launcher 临时 fixture，无数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/runtime-isolated-gateway.test.ts",
       "scope": "legacy",
       "blob": "cb53eb4cbfaf244f0e1450304fdec9776e73878b",
       "evidence": "静态引擎范围（NOT_RUN）：L37 SqliteDriver实际 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/runtime-isolation.test.ts",
+      "scope": "neutral",
+      "blob": "4cecab4bddf5b2b164146061abad0e0537e50ce2",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–78 局部进程与 pipe/egress 隔离，PG 环境断言仅变量不存在，不连接数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/runtime-lifecycle.test.ts",
@@ -1980,10 +2298,22 @@
       "evidence": "静态引擎范围（NOT_RUN）：L11–75 双引擎真实 fixture，L87–94 另实际 PG 争锁；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/runtime-native-installation.test.ts",
+      "scope": "neutral",
+      "blob": "d5915a210e42845c3d2123390bf590402ffde8ce",
+      "evidence": "静态引擎范围（NOT_RUN）：L30–102 原生安装路径/profile/凭据挂载合成文件和二进制探针，不连接数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/runtime-observability.test.ts",
       "scope": "mixed",
       "blob": "d8ad9bdba62617d12753fba6bbe69b1988235650",
       "evidence": "静态引擎范围（NOT_RUN）：L23 SQLite；L262–267 独立 PG 双连接；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/runtime-process-identity.test.ts",
+      "scope": "neutral",
+      "blob": "cea47f4568087a000e819811892c036f58f84353",
+      "evidence": "静态引擎范围（NOT_RUN）：L12 真实进程身份 PID/namespace/starttime/隔离 child 生命周期，无数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/runtime-project-ui.test.ts",
@@ -2046,6 +2376,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L11–36 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/skill-inventory.test.ts",
+      "scope": "neutral",
+      "blob": "19b8c535073793b0f1e189de4de91bfbec3d93a5",
+      "evidence": "静态引擎范围（NOT_RUN）：L33–239 本地 package/collection/work-suite metadata及文件摘要，L189 inspect-skills CLI 仅读取，不连接数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/skill-preview.test.ts",
       "scope": "mixed",
       "blob": "a07f17b0ecd8e964d0f93ee58976a9918ef7b3c9",
@@ -2056,6 +2392,12 @@
       "scope": "neutral",
       "blob": "d3afb83b216aa6c660fc1f81236f102407d5fb07",
       "evidence": "静态引擎范围（NOT_RUN）：L17–100 resolveSkills 对模拟锁/选择/有向图的值解析；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/skill-snapshot.test.ts",
+      "scope": "neutral",
+      "blob": "bb837ab314bf986953a2290823edb33f056277e7",
+      "evidence": "静态引擎范围（NOT_RUN）：L59–313 L35 resolver 只解析路径/配置；文件技能 snapshot/源码树/临时资源闭包，无 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/source-transfer-planner.test.ts",
@@ -2460,6 +2802,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L14 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/webui-e2e.test.ts",
+      "scope": "legacy",
+      "blob": "aa2b86006377aeb1a15083615e3e994f65ac5a1c",
+      "evidence": "静态引擎范围（NOT_RUN）：L65–315 自行构建临时 dist + startServer L65–70 手工 config 缺省 SQLite；环境 L241，真实 HTTP/重启；纯构建检查需保留；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/work-event-lifecycle-postgres.test.ts",
       "scope": "postgres",
       "blob": "ee10e1833389c551e10acaab392959bddbc02b78",
@@ -2519,6 +2867,12 @@
       "scope": "postgres",
       "blob": "66303fb37231a60c1d0cf43d039c5ddccb6bdf4e",
       "evidence": "静态引擎范围（NOT_RUN）：L2–17 dedicated URL 校验后固定 api/mapping/path/service 四个 registrar(\"postgres\",...)；helper 分别 2/2/3/6 个 engine 用例，不调用 path controls 或 historical copy；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/workspace-preflight.test.ts",
+      "scope": "neutral",
+      "blob": "1a8c7a6e440ba9a799ddb44acac26f179a6366ef",
+      "evidence": "静态引擎范围（NOT_RUN）：L18–98 L10–15 resolver 只解析临时路径；worktree 存储预检、Git 只读命令，不启动数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/workspace-service.test.ts",
