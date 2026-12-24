@@ -20,8 +20,10 @@ write_config() {
     # Codex 0.179.0 advertises model-facing built-ins even with shell_tool
     # disabled. Suppress their declarations at the source for the native
     # zero-tool probe; do not rewrite provider requests in the relay.
-    skill_features=$'view_image = false\nmulti_agent = false\nmulti_agent_v2 = false\ngoals = false\nsend_message_to_user_async = false\n'
-    skill_tools=$'\n[tools.experimental_request_user_input]\nenabled = false\n'
+    # The pinned version deprecates features.multi_agent; disable agents via
+    # its supported setting and explicitly disable the overriding V2 feature.
+    skill_features=$'view_image = false\nmulti_agent_v2 = false\ngoals = false\nsend_message_to_user_async = false\n'
+    skill_tools=$'\n[tools.experimental_request_user_input]\nenabled = false\n\n[agents]\nenabled = false\n'
   fi
   cat >"$phase_config/config.toml" <<EOF
 model = "$model"

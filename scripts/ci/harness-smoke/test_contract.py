@@ -1,4 +1,5 @@
 """Deterministic registry, provider and Codex receipt checks (no network)."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -109,7 +110,7 @@ class HarnessContracts(unittest.TestCase):
         end = source.index("\ncase $1 in", start)
         function = source[start:end]
         expected_features = (
-            "view_image = false", "multi_agent = false", "multi_agent_v2 = false",
+            "view_image = false", "multi_agent_v2 = false",
             "goals = false", "send_message_to_user_async = false",
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -136,6 +137,8 @@ class HarnessContracts(unittest.TestCase):
                     self.assertIn("shell_tool = false\n", body)
                     self.assertIn('web_search = "disabled"\n', body)
                     self.assertIn('base_url = "http://127.0.0.1:12345/v1"\n', body)
+                    self.assertNotIn("multi_agent =", body)
+                    self.assertEqual("[agents]\nenabled = false" in body, mode != "run")
                     for feature in expected_features:
                         self.assertEqual(feature in body, mode != "run")
                     self.assertEqual(
@@ -155,6 +158,10 @@ class HarnessContracts(unittest.TestCase):
                      "message": "Model metadata for qwen-local not found. Unexpected fallback metadata."}}
         wrong_model = {"type": "item.completed", "item": {**warning["item"],
                        "message": warning["item"]["message"].replace("qwen-local", "other-model")}}
+        deprecated = {"type": "item.completed", "item": {"type": "error", "severity": "warning",
+                      "message": "`[features].multi_agent` is deprecated. It still controls the V1 fallback. `[agents].enabled = false` disables subagent tools even when the model selects a subagent version, unless `[features].multi_agent_v2` is enabled."}}
+        self.assertEqual(hashlib.sha256(deprecated["item"]["message"].encode()).hexdigest(),
+                         "10e429c6f7c59a81527dbeb24563d2168aa3281c25988664df5fcc1300aed7f0")
         tool = {"type": "item.completed", "item": {"type": "command_execution"}}
         error = {"type": "item.completed", "item": {"type": "error", "message": "fallback model metadata not found"}}
         with tempfile.TemporaryDirectory() as directory:
@@ -164,6 +171,7 @@ class HarnessContracts(unittest.TestCase):
                 ([thread, text, end], 0, False),
                 ([thread, {"type": "item.completed", "item": {**warning["item"], "type": "agent_message", "text": "outside"}}, start, end], 0, False), ([thread, start, start, text, end], 0, False),
                 ([thread, start, end, text], 0, False), ([thread, start, text, {"type": "unknown"}, end], 0, False),
+                ([thread, start, deprecated, text, end], 0, False),
                 ([thread, start, lookalike, text, end], 0, False), ([thread, start, wrong_model, text, end], 0, False),
                 ([thread, start, tool, text, end], 0, False), ([thread, start, error, text, end], 0, False),
                 ([thread, start, text, end], 1, False), ([thread, start, {"type": "turn.failed"}, text, end], 0, False),
@@ -269,6 +277,77 @@ class HarnessContracts(unittest.TestCase):
            self.assertEqual(receipt["active"],0)
            self.assertEqual(receipt["rejected_requests"],1)
          finally: u.shutdown();t.join()
+
+
+    def test_native_skill_redacted_stop_diagnostic(self):
+        import contextlib
+        import http.server
+        import io
+        import threading
+        import urllib.request
+
+        marker = "BOARDROOM_" + "0" * 24
+        def event(kind, **fields):
+            return ("event: " + kind + "\n" + "data: " +
+                    json.dumps({"type": kind, **fields}) + "\n\n").encode()
+        prefix = b"".join((
+            event("message_start", message={"id": "m1", "type": "message", "role": "assistant", "content": []}),
+            event("content_block_start", index=0, content_block={"type": "text", "text": ""}),
+            event("content_block_delta", index=0, delta={"type": "text_delta", "text": "SYNTHETIC_TEXT_NOT_LOGGED"}),
+            event("content_block_stop", index=0),
+        ))
+        for reason, expected, complete in (("max_tokens", "max_tokens", False),
+                                            ("SYNTHETIC_REASON_NOT_LOGGED", "other", False),
+                                            ("end_turn", "end_turn", True)):
+            with self.subTest(reason=expected):
+                body = prefix + event("message_delta", delta={"stop_reason": reason}, usage={"output_tokens": 96}) + event("message_stop")
+
+                class Upstream(http.server.BaseHTTPRequestHandler):
+                    def do_POST(self):
+                        self.rfile.read(int(self.headers["Content-Length"]))
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+
+                    def log_message(self, *_args):
+                        pass
+
+                with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
+                    thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+                    thread.start()
+                    try:
+                        with native_skill.relay(upstream.server_port, "messages", marker, "negative") as proxy:
+                            req = urllib.request.Request(f"http://127.0.0.1:{proxy.server_port}/v1/messages",
+                                                        b'{"stream":true,"max_tokens":96}')
+                            with urllib.request.urlopen(req, timeout=3) as response:
+                                observed = response.read()
+                            out = io.StringIO()
+                            with contextlib.redirect_stdout(out):
+                                if complete:
+                                    proxy.verify()
+                                else:
+                                    with self.assertRaises(ValueError):
+                                        proxy.verify()
+                            printed = out.getvalue()
+                            receipt = json.loads(printed)
+                            self.assertEqual(receipt["complete"], complete)
+                            self.assertEqual(receipt["message_stop_reason"], expected)
+                            self.assertEqual(receipt["provider_output_tokens"], 96)
+                            self.assertEqual(receipt["last_event"], "message_stop" if complete else "message_delta")
+                            self.assertEqual(receipt["failure_reason"], None if complete else "invalid stop reason")
+                            self.assertEqual(receipt["attempts"], 1)
+                            self.assertNotIn("SYNTHETIC_TEXT_NOT_LOGGED", printed)
+                            self.assertNotIn("SYNTHETIC_REASON_NOT_LOGGED", printed)
+                            if complete:
+                                self.assertEqual(observed, body)
+                    finally:
+                        upstream.shutdown()
+                        thread.join()
+
+        self.assertEqual(native_skill.receipt_failure_reason(ValueError("SYNTHETIC_ERROR_NOT_LOGGED")),
+                         "malformed SSE payload")
 
 
 if __name__ == "__main__":
