@@ -7,25 +7,25 @@
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
       "scope": "postgres",
       "blob": "a57c352d38c01a4e36301f141db001ea55565822",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CleanupFailures('postgres')；C1 helper L130–132 对应 1 个顶层注册，仅 Linux+测试 DSN；captureFixture → enterFixture PostgreSQL 分支。sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。原始 PG DSN 派生链待严格收口，非执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CleanupFailures('postgres')；C1 helper L132–138 对应 1 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L27–32/99–106 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=4ab65a7d0daef865983b332de22c0509853e075a；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
     },
     {
       "path": "tests/00-maintenance-capture-failures-pg-commit.test.ts",
       "scope": "postgres",
       "blob": "a2cac08b27900b5d467bfb8092e0c222191b2617",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CommitFailures('postgres')；C1 helper L45–49 对应 1 个顶层注册，仅 Linux+测试 DSN；captureFixture → enterFixture PostgreSQL 分支。sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。原始 PG DSN 派生链待严格收口，非执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CommitFailures('postgres')；C1 helper L46–51 对应 1 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L27–32/99–106 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=4ab65a7d0daef865983b332de22c0509853e075a；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
     },
     {
       "path": "tests/00-maintenance-capture-failures-pg-prefix.test.ts",
       "scope": "postgres",
       "blob": "36d1546cde122d123e5a70dc28309ac65b451e2d",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1PrefixCases('postgres')；C1 helper L170–230 对应 3 个顶层注册，仅 Linux+测试 DSN；captureFixture → enterFixture PostgreSQL 分支。sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。原始 PG DSN 派生链待严格收口，非执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1PrefixCases('postgres')；C1 helper L173–234 对应 3 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L27–32/99–106 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=4ab65a7d0daef865983b332de22c0509853e075a；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
     },
     {
       "path": "tests/00-maintenance-capture-failures-sqlite.test.ts",
       "scope": "legacy",
       "blob": "3906ac78df82f864a409274de5ba7d7536c5a3af",
-      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；仅历史 SQLite。"
+      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；普通模式保持历史 SQLite。C1 helper L46–51/132–138/173–234 使用登记时 URL，专用 mode 对 SQLite 拒绝；不执行 PG。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=4ab65a7d0daef865983b332de22c0509853e075a；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
     },
     {
       "path": "tests/00-maintenance-capture-replay.test.ts",
