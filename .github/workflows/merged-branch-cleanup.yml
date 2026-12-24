@@ -1,9 +1,8 @@
 name: Archive and clean owned merged branch
 
 on:
-  pull_request_target:
+  issues:
     types: [closed]
-    branches: [main]
 
 permissions: {}
 
@@ -14,23 +13,22 @@ jobs:
           github.ref == 'refs/heads/main' && github.actor == 'gbcdby' &&
           github.actor_id == '137158171' && github.triggering_actor == 'gbcdby' && github.run_attempt == '1' &&
           github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
-          github.event.pull_request.merged == true && github.event.pull_request.merged_by.id == 137158171 &&
-          github.event.pull_request.merged_by.login == 'gbcdby' &&
-          github.event.pull_request.base.repo.id == 1428690613 &&
-          github.event.pull_request.head.repo.id == 1428690613 &&
-          startsWith(github.event.pull_request.head.ref, 'dot/auto-cleanup/') }}
+          github.event.action == 'closed' && github.event.issue.state == 'closed' &&
+          github.event.issue.state_reason == 'completed' && github.event.issue.number == 523 &&
+          format('{0}', github.event.issue.id) == '7248434175' }}
     permissions:
       contents: write
       pull-requests: read
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
-      # pull_request_target checks out the trusted base SHA, never the PR head.
+      # Owner Issue control checks out trusted main SHA, never the PR head.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify owner event and recoverable archive
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,6 +37,7 @@ jobs:
           python3 scripts/ci/merged-branch-cleanup.py prepare
       - name: Upload verified recovery archive before deletion
         id: archive
+        if: ${{ success() && steps.prepare.outputs.eligible == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: owned-merged-branch-${{ github.run_id }}
@@ -47,9 +46,10 @@ jobs:
           retention-days: 90
           compression-level: 0
       - name: Recheck live eligibility and compare-and-delete
-        if: ${{ success() && steps.archive.outcome == 'success' }}
+        if: ${{ success() && steps.prepare.outputs.eligible == 'true' && steps.archive.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SELECTION_SHA256: ${{ steps.prepare.outputs.selection_sha256 }}
           ARCHIVE_ID: ${{ steps.archive.outputs.artifact-id }}
           ARCHIVE_DIGEST: ${{ steps.archive.outputs.artifact-digest }}
         run: |
