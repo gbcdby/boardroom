@@ -26,10 +26,10 @@ spec.loader.exec_module(ci)
 
 FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true"
 BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)"
-BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} }}}}"
-FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} }}}}"
-FULL_MATRIX_AGGREGATE_IF = f"${{{{ always() && ({FULL_MATRIX}) }}}}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) }}}}"
+BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_AGGREGATE_IF = f"${{{{ always() && ({FULL_MATRIX}) && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) && inputs.postgres_regressions != true }}}}"
 
 
 class WholeSuiteBudgetContracts(unittest.TestCase):

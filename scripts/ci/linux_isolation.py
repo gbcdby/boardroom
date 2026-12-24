@@ -27,6 +27,22 @@ import time
 CANDIDATE_REGRESSION = 'maintenance-pg-regressions'
 CANDIDATE_C3 = 'maintenance-ready-readonly'
 CANDIDATE_ENTRIES = (CANDIDATE_REGRESSION, CANDIDATE_C3)
+C1_TESTS = {
+    'c1-private-commit': ('tests/00-maintenance-capture-failures-pg-commit.test.ts', 5),
+    'c1-private-cleanup': ('tests/00-maintenance-capture-failures-pg-cleanup.test.ts', 5),
+    'c1-private-prefix': ('tests/00-maintenance-capture-failures-pg-prefix.test.ts', 9),
+}
+C1_TITLES = {
+    'c1-private-commit': ('#152 C1 postgres: real COMMIT and close failures reject, then a fresh owner reads actual authority',),
+    'c1-private-cleanup': ('#152 C1 postgres: successful callback cannot hide mutex or adapter close failure',),
+    'c1-private-prefix': (
+        '#152 C1 postgres: unknown S close retains original owner across capture and enter',
+        '#152 C1 postgres: original planned prefixes preserve arbitrary original generation and frozen preview semantics',
+        '#152 C1 postgres: planned takeover and every successor after first Jq stay outside C1',
+    ),
+}
+C1_ENTRIES = tuple(C1_TESTS)
+C1_PG_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_c1'
 CANDIDATE_TESTS = {
     CANDIDATE_REGRESSION: {
         'tests/maintenance-backup-lifecycle-postgres.test.ts': 17,
@@ -63,10 +79,11 @@ ENTRY_HOSTED_JOBS = {
     'pg-native': 'database-integration',
     CANDIDATE_REGRESSION: 'candidate-pg',
     CANDIDATE_C3: 'candidate-pg',
+    **{entry: 'postgres-regressions' for entry in C1_ENTRIES},
 }
 ENTRIES = tuple(ENTRY_HOSTED_JOBS)
-PRIVATE_PG_ENTRIES = ('pg-native', *CANDIDATE_ENTRIES)
-LEGACY_ENTRIES = tuple(entry for entry in ENTRIES if entry not in CANDIDATE_ENTRIES)
+PRIVATE_PG_ENTRIES = ('pg-native', *CANDIDATE_ENTRIES, *C1_ENTRIES)
+LEGACY_ENTRIES = tuple(entry for entry in ENTRIES if entry not in (*CANDIDATE_ENTRIES, *C1_ENTRIES))
 FULL_SUITE_PARTITIONS = tuple(f'{index}/16' for index in range(1, 17))
 # CI231 reached 2041 passing top-level tests before the old outer 900s limit.
 # Keep the full-suite budget separate from supervisor setup and final receipts.
@@ -126,6 +143,21 @@ def command_for(entry, partition=None):
                 "tests/maintenance-postgres-cap01-qualification.test.ts "
                 "tests/work-event-wl10-wl11-native.acceptance.ts "
                 "2>&1 | tee .agent-output/maintenance-pg-restart/native-restart.log")
+    if entry in C1_ENTRIES:
+        path, _ = C1_TESTS[entry]
+        output = f'.agent-output/linux-ci-isolation/{entry}/c1'
+        return '\n'.join([
+            f'mkdir -p {output}',
+            f'node scripts/ci/verify-c1-private-service.mjs before {output}/before.json',
+            f'BOARDROOM_C1_GUARD_LOG="$PWD/{output}/canary.log" NODE_OPTIONS="--require=$PWD/scripts/ci/c1-no-sqlite.cjs" node scripts/ci/c1-guard-canary.cjs',
+            f'export BOARDROOM_C1_GUARD_LOG="$PWD/{output}/guard.log"',
+            'export NODE_OPTIONS="--require=$PWD/scripts/ci/c1-no-sqlite.cjs"',
+            'set +e',
+            f'node --test --test-concurrency=1 --test-reporter=tap {path} 2>&1 | tee {output}/test.tap',
+            'test_rc=$?', 'set -e',
+            f'node scripts/ci/verify-c1-private-service.mjs after {output}/after.json',
+            'exit "$test_rc"',
+        ])
     if entry in CANDIDATE_ENTRIES:
         output = f'.agent-output/linux-ci-isolation/{entry}/candidate-tap'
         # One file per invocation, no shell/user-supplied path or regex. The
@@ -160,6 +192,13 @@ def child_environment(request, stage):
         if request.get('pg_url') != PG_URL:
             raise IsolationError('Candidate regression requires the temporary CI PostgreSQL service URL')
         env['AGENT_STUDIO_PG_TEST_URL'] = PG_URL
+    elif request['entry'] in C1_ENTRIES:
+        if request.get('pg_url') != C1_PG_URL or not re.fullmatch(r'[0-9]{1,24}', request.get('c1_service_id', '')) or \
+           not isinstance(request.get('c1_postmaster_started'), str) or not request['c1_postmaster_started']:
+            raise IsolationError('C1 requires the exact owned private service receipt')
+        env.update(AGENT_STUDIO_PG_TEST_URL=C1_PG_URL, BOARDROOM_TEST_PG_C1_PRIVATE='1',
+                   BOARDROOM_C1_SERVICE_IDENTIFIER=request['c1_service_id'],
+                   BOARDROOM_C1_POSTMASTER_STARTED=request['c1_postmaster_started'])
     elif request.get('pg_url') is not None:
         raise IsolationError('Only fixed service-backed PG entries may acquire the temporary CI PostgreSQL service URL')
     if request['entry'] in CANDIDATE_ENTRIES:
@@ -856,6 +895,11 @@ def child(stage):
                   cwd=str(workspace), complete_proc=True, supervisor_visible=True,
                   node=request['node'], node_sha256=request['node_sha256'],
                   kernel=os.uname().release, architecture=os.uname().machine)
+    if request['entry'] in C1_ENTRIES:
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        if boot != request.get('c1_boot_id') or not re.fullmatch(r'[0-9a-f-]{36}', boot):
+            raise IsolationError('C1 hosted VM identity changed')
+        actual.update(boot_id=boot, scope='PARTIAL_PG')
     if request['entry'] in CANDIDATE_ENTRIES:
         actual.update(controller_sha=request['candidate_admission']['controller_sha'],
                       subject_sha=request['head'], subject_tree=request['tree'])
@@ -1030,6 +1074,11 @@ def supervise(stage, cleanup_only=False):
                         report['candidate_tap'] = candidate_tap_receipts(stage / WORKSPACE, request['entry'], state['uid'])
                     except Exception as error:
                         report['errors'].append('candidate TAP: ' + str(error))
+                if request['entry'] in C1_ENTRIES and not cleanup_only:
+                    try:
+                        report['c1'] = c1_receipts(stage / WORKSPACE, request, state['uid'])
+                    except Exception as error:
+                        report['errors'].append('C1 evidence: ' + str(error))
                 report['artifacts'] = archive_artifacts(stage / WORKSPACE, stage / 'artifacts.tar', state['uid'])
         except Exception as error:
             report['errors'].append('artifact collection: ' + str(error))
@@ -1198,6 +1247,63 @@ def candidate_tap_receipts(workspace, entry, uid):
     return rows
 
 
+def c1_receipts(workspace, request, uid):
+    output = workspace / '.agent-output/linux-ci-isolation' / request['entry'] / 'c1'
+    for directory in (workspace / '.agent-output', output.parents[1], output.parent, output):
+        real_directory(directory)
+        if directory.stat().st_uid != uid:
+            raise IsolationError('C1 evidence directory not child-owned')
+    def bounded(name, limit):
+        fd = os.open(output / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != uid or not 0 < info.st_size <= limit:
+                raise IsolationError('C1 evidence file identity or bound')
+            with os.fdopen(fd, 'rb', closefd=False) as stream:
+                payload = stream.read(limit + 1)
+            if len(payload) != info.st_size:
+                raise IsolationError('C1 evidence changed')
+            return payload
+        finally:
+            os.close(fd)
+    path, expected = C1_TESTS[request['entry']]
+    tap = bounded('test.tap', 32 * 1024 * 1024)
+    text = tap.decode('utf-8')
+    counts = candidate_tap_summary(text, expected)
+    titles = tuple(line.removeprefix('# Subtest: ') for line in text.splitlines() if line.startswith('# Subtest: '))
+    if counts['tests'] != expected or counts['suites'] != 0 or titles != tuple(title.replace('#', r'\#') for title in C1_TITLES[request['entry']]):
+        raise IsolationError('C1 exact test count mismatch')
+    def guard(name, canary):
+        rows = bounded(name, 1024 * 1024).decode('ascii').splitlines()
+        if not all(re.fullmatch(r'(startup|child|attempt):[1-9][0-9]*', r) for r in rows):
+            raise IsolationError('C1 malformed SQLite guard evidence')
+        attempts = sum(r.startswith('attempt:') for r in rows)
+        startups = {r.split(':')[1] for r in rows if r.startswith('startup:')}
+        children = {r.split(':')[1] for r in rows if r.startswith('child:')}
+        if attempts != (1 if canary else 0) or not startups or not children <= startups or \
+           (canary and (len(rows) != 2 or not rows[0].startswith('startup:') or rows[1] != rows[0].replace('startup:', 'attempt:'))) or \
+           (not canary and not children):
+            raise IsolationError('C1 SQLite constructor guard failure')
+        return {'attempts': attempts, 'records': len(rows)}
+    identity = {'systemIdentifier': request['c1_service_id'], 'postmasterStartedAt': request['c1_postmaster_started']}
+    rows = {}
+    def unique_pairs(pairs):
+        row = {}
+        for key, value in pairs:
+            if key in row:
+                raise IsolationError('C1 duplicate service receipt field')
+            row[key] = value
+        return row
+    for phase in ('before', 'after'):
+        row = json.loads(bounded(phase + '.json', 8192), object_pairs_hook=unique_pairs)
+        if row != {'phase': phase, 'status': 'PASS', **identity, 'database': 'boardroom_c1',
+                   'user': 'boardroom', 'otherClients': 0, 'prepared': 0, 'databases': ['boardroom_c1', 'postgres', 'template0', 'template1']}:
+            raise IsolationError('C1 service/cleanup readback mismatch')
+        rows[phase] = row
+    return {'scope': 'PARTIAL_PG', 'path': path, 'tap': counts | {'sha256': hashlib.sha256(tap).hexdigest()},
+            'canary': guard('canary.log', True), 'guard': guard('guard.log', False), 'service': rows}
+
+
 def candidate_controller(workspace, cleanup=False):
     controller = real_directory(workspace / 'ci-controller')
     launcher = controller / 'scripts/ci/linux_isolation.py'
@@ -1282,6 +1388,12 @@ def hosted_context(entry):
     if not sys.platform.startswith('linux') or os.getuid() == 0 or \
        os.environ.get('GITHUB_ACTIONS') != 'true' or not allowed_job:
         raise IsolationError('This launcher requires the nonroot Linux GitHub Actions job for the fixed entry')
+    if job == 'postgres-regressions' and any(os.environ.get(key) != value for key, value in {
+        'GITHUB_REPOSITORY': 'gbcdby/boardroom', 'GITHUB_REPOSITORY_ID': '1428690613',
+        'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+        'GITHUB_ACTOR_ID': '137158171', 'GITHUB_ACTOR': 'gbcdby', 'GITHUB_TRIGGERING_ACTOR': 'gbcdby',
+    }.items()):
+        raise IsolationError('C1 runner requires the exact owner main manual job')
     run_id, attempt = os.environ.get('GITHUB_RUN_ID', ''), os.environ.get('GITHUB_RUN_ATTEMPT', '')
     if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not re.fullmatch(r'[1-9][0-9]{0,9}', attempt):
         raise IsolationError('Missing exact hosted run identity')
@@ -1314,7 +1426,8 @@ def frontend(entry):
     validate_stage_parent()
     if entry == 'cleanup':
         errors = []
-        cleanup_entries = CANDIDATE_ENTRIES if os.environ.get('GITHUB_JOB') == 'candidate-pg' else LEGACY_ENTRIES
+        cleanup_entries = (CANDIDATE_ENTRIES if os.environ.get('GITHUB_JOB') == 'candidate-pg'
+                           else C1_ENTRIES if os.environ.get('GITHUB_JOB') == 'postgres-regressions' else LEGACY_ENTRIES)
         for name in cleanup_entries:
             stage = stage_directory(run_id, attempt, name)
             try:
@@ -1348,18 +1461,38 @@ def frontend(entry):
     if not node.is_file() or node.stat().st_mode & (stat.S_ISUID | stat.S_ISGID):
         raise IsolationError('Node must be an ordinary prepared executable')
     stage = stage_directory(run_id, attempt, entry)
-    stage.mkdir(mode=0o700)  # Exclusive: an unfinished entry is recovered, never replayed.
-    info = stage.stat()
     request = {'entry': entry, 'head': head, 'tree': tree, 'run_id': run_id, 'attempt': attempt,
                'source': str(source), 'runner_temp': str(temporary), 'runner_uid': os.getuid(), 'runner_gid': os.getgid(),
-               'directory_identity': [info.st_dev, info.st_ino], 'name': job_name(run_id, attempt, entry),
+               'name': job_name(run_id, attempt, entry),
                'token': secrets.token_hex(16), 'pid_namespace': os.readlink('/proc/self/ns/pid'),
                'node': str(node), 'node_dir': str(node.parent), 'node_sha256': digest(node),
                'pg_url': os.environ.get('AGENT_STUDIO_PG_TEST_URL'), 'partition': partition,
                'archives': {}, 'protected_sha256': {}}
+    if entry in C1_ENTRIES:
+        try:
+            fixture = read_json(source / '.agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json')
+            readback = fixture['readback']
+            if fixture.get('status') != 'PASS' or fixture.get('role') != 'read-only-owned-c1-service-preflight' or \
+               fixture.get('stage') != 'complete' or readback.get('database') != 'boardroom_c1' or readback.get('user') != 'boardroom':
+                raise IsolationError('Missing exact C1 service verification')
+            boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
+                raise IsolationError('Invalid C1 hosted VM boot identity')
+            service_id, started = readback['systemIdentifier'], readback['postmasterStartedAt']
+            if not isinstance(service_id, str) or not re.fullmatch(r'[0-9]{1,24}', service_id) or \
+               not isinstance(started, str) or not started.strip() or len(started) > 512 or any(c in started for c in '\r\n\0'):
+                raise IsolationError('Invalid C1 service identity')
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            raise IsolationError('Missing or invalid C1 service verification') from error
+        request.update(c1_boot_id=boot_id, c1_service_id=service_id, c1_postmaster_started=started)
+        # No directory/account/DB mutation before every C1 preflight passes.
+        child_environment(request, stage)
     if admission is not None:
         request['candidate_admission'] = admission
         request['candidate_diff_paths'] = changed_paths
+    stage.mkdir(mode=0o700)  # Exclusive: an unfinished entry is recovered, never replayed.
+    info = stage.stat()
+    request['directory_identity'] = [info.st_dev, info.st_ino]
     # Validate PG scope before creating transport or privileged resources.
     write_json(stage / 'request.json', request)
     child_environment(request, stage)  # Reject wrong PG scope before privileged initialization.

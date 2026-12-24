@@ -50,6 +50,7 @@ EVENT = {
         "full_matrix": "true",
         "macos_native": "false",
         "postgres_web_only": "false",
+        "postgres_regressions": "false",
     },
 }
 PR = {
@@ -151,6 +152,7 @@ class AdmissionContracts(unittest.TestCase):
             ("browser_preview", "true"), ("browser_preview_candidate", "other"),
             ("macos_native", "true"), ("full_matrix", "no"),
             ("postgres_web_only", "true"), ("postgres_web_only", False),
+            ("postgres_regressions", "true"), ("postgres_regressions", False),
             ("arbitrary_command", "echo hi"),
         ):
             with self.subTest(key=key, value=value):

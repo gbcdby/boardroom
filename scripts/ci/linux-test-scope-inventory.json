@@ -175,7 +175,7 @@
     {
       "path": "tests/ci-browser-dependencies.test.ts",
       "scope": "neutral",
-      "blob": "cb8fda7cf6d1018930a4f19794fc2eb36b665085",
+      "blob": "a7a039be31c9d5da9509a4b812dd245721a41965",
       "evidence": "静态引擎范围（NOT_RUN）：L46–101 L23–26 读取 workflow YAML，L101 gate.run 仅受控模拟 job result/artifact ID shell，未启动 job 或 DB；workflow缺失则 skip；仅范围审计，不具备执行资格。"
     },
     {
@@ -187,8 +187,8 @@
     {
       "path": "tests/ci-trigger-gate.test.ts",
       "scope": "neutral",
-      "blob": "a5827ad06d30970b8cc3df4722c9d18a121581d5",
-      "evidence": "静态引擎范围（NOT_RUN）：L14–215 读取 workflow 与平台事件事实；L90/L152/L215 仅执行身份/候选/模式门控 shell，配置 PG 名不是启动数据库；仅范围审计，不具备执行资格。"
+      "blob": "e9096bba8452d5ebd45f4529622b5db2524da7b8",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–263 读取 workflow 与平台事件事实；L90/L152/L215/L256 仅执行身份/候选/模式门控 shell（含新增 C1 PARTIAL_PG 互斥门），配置 PG 名不是启动数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/ci-ubuntu-apt-https.test.ts",
