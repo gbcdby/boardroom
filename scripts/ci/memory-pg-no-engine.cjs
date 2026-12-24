@@ -7,7 +7,8 @@ const path = require("node:path");
 const log = process.env.BOARDROOM_MEMORY_GUARD_LOG;
 const guardRoot = path.join(process.cwd(), ".agent-output/linux-ci-isolation/memory-data/guard");
 const validNames = new Set(["canary-cjs.log", "canary-esm.log", "canary-native.log", "canary-child.log",
-  "memory-repository-postgres.test.ts.log", "memory-durable-head-commit-postgres.test.ts.log"]);
+  "memory-repository-postgres.test.ts.log", "memory-durable-head-commit-postgres.test.ts.log",
+  "memory-domain-postgres.test.ts.log", "memory-http-postgres.test.ts.log"]);
 if (typeof log !== "string" || path.dirname(log) !== guardRoot || !validNames.has(path.basename(log)) ||
     process.env.NODE_OPTIONS !== "--no-experimental-sqlite --require=" + path.join(process.cwd(), "scripts/ci/memory-pg-no-engine.cjs"))
   process.exit(97);

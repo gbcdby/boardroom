@@ -38,7 +38,14 @@ class MemoryContracts(unittest.TestCase):
         self.assertNotIn(ci.MEMORY_ENTRY, ci.CANDIDATE_ENTRIES)
         ci.require_active_entry(ci.MEMORY_ENTRY)
         command = ci.command_for(ci.MEMORY_ENTRY)
-        self.assertEqual(list(ci.MEMORY_TESTS.values()), [16, 6])
+        self.assertEqual(ci.MEMORY_GROUPS, {
+            'repo': ('tests/memory-repository-postgres.test.ts',16),
+            'durable': ('tests/memory-durable-head-commit-postgres.test.ts',6),
+            'domain': ('tests/memory-domain-postgres.test.ts',14),
+            'http': ('tests/memory-http-postgres.test.ts',2)})
+        self.assertEqual(list(ci.MEMORY_TESTS.values()), [16, 6, 14, 2])
+        self.assertEqual(sum(ci.MEMORY_TESTS.values()), 38)
+        self.assertEqual(command.count('node '+ci.MEMORY_PREP+' '), 8)
         for path in ci.MEMORY_TESTS:
             self.assertEqual(command.count('--test-reporter=tap ' + path + ' '), 1)
         for forbidden in ('npm ', 'pg_dump', 'pg_restore', 'build/maintenance-platform', 'memory-reader', 'memory-runtime'):
@@ -93,7 +100,7 @@ class MemoryContracts(unittest.TestCase):
             return target
         for label in ('cjs','esm','native','child'):
             write('guard/canary-'+label+'.log','startup:1\nattempt:1\n')
-        for label, (file, count) in zip(('repo','durable'),ci.MEMORY_TESTS.items()):
+        for label, (file, count) in ci.MEMORY_GROUPS.items():
             name = Path(file).name
             write('tap/'+name+'.tap', tap(count))
             write('guard/'+name+'.log','startup:2\nstartup:3\nchild:3\n')
@@ -111,9 +118,10 @@ class MemoryContracts(unittest.TestCase):
             workspace = Path(d).resolve()
             request, output, write = self.create_receipts(workspace)
             valid = ci.memory_data_receipts(workspace,request,os.getuid())
-            self.assertEqual(sum(row['tap']['tests'] for row in valid['tests'].values()),22)
+            self.assertEqual(sum(row['tap']['tests'] for row in valid['tests'].values()),38)
+            self.assertEqual(set(valid['tests']),set(ci.MEMORY_TESTS))
             self.assertEqual(len(valid['canaries']),4)
-            self.assertEqual(len(valid['service_readback']),4)
+            self.assertEqual(len(valid['service_readback']),8)
             first = Path(next(iter(ci.MEMORY_TESTS))).name
             cases = [('tap/'+first+'.tap',tap(15)),('tap/'+first+'.tap',tap(17)),
                      ('tap/'+first+'.tap',tap(16).replace('# skipped 0','# skipped 1')),
@@ -123,7 +131,14 @@ class MemoryContracts(unittest.TestCase):
                      ('guard/canary-child.log','startup:1\nattempt:2\n'),
                      ('service/repo-after.json',(output/'service/repo-after.json').read_text().replace('"otherClients": 0','"otherClients": 1')),
                      ('service/durable-after.json',(output/'service/durable-after.json').read_text().replace('"public"','"extra"')),
-                     ('service/durable-before.json',(output/'service/durable-before.json').read_text().replace('"1234"','"4321"'))]
+                     ('service/durable-before.json',(output/'service/durable-before.json').read_text().replace('"1234"','"4321"')),
+                     ('tap/memory-domain-postgres.test.ts.tap',tap(13)),
+                     ('tap/memory-domain-postgres.test.ts.tap',tap(15)),
+                     ('tap/memory-http-postgres.test.ts.tap',tap(1)),
+                     ('tap/memory-http-postgres.test.ts.tap',tap(3)),
+                     ('guard/memory-http-postgres.test.ts.log','startup:2\nstartup:3\nchild:3\nattempt:3\n'),
+                     ('service/domain-after.json',(output/'service/domain-after.json').read_text().replace('"prepared": 0','"prepared": 1')),
+                     ('service/http-after.json',(output/'service/http-after.json').read_text().replace('"publicObjects": 0','"publicObjects": 1'))]
             for path, bad in cases:
                 with self.subTest(path=path):
                     saved=(output/path).read_text()
@@ -131,6 +146,13 @@ class MemoryContracts(unittest.TestCase):
                     with self.assertRaises(ci.IsolationError):
                         ci.memory_data_receipts(workspace,request,os.getuid())
                     write(path,saved)
+            for missing in ('tap/memory-domain-postgres.test.ts.tap', 'guard/memory-http-postgres.test.ts.log',
+                            'service/domain-before.json', 'service/http-after.json'):
+                saved=(output/missing).read_text()
+                (output/missing).unlink()
+                with self.assertRaises(FileNotFoundError):
+                    ci.memory_data_receipts(workspace,request,os.getuid())
+                write(missing,saved)
             write('guard/unexpected.log','startup:5\n')
             with self.assertRaises(ci.IsolationError):
                 ci.memory_data_receipts(workspace,request,os.getuid())
@@ -220,9 +242,11 @@ class MemoryContracts(unittest.TestCase):
                 self.assertEqual(rows[1],rows[0].replace('startup:','attempt:'))
             fixture=workspace/'synthetic.test.mjs'
             fixture.write_text('import test from "node:test";test("pure",()=>{});')
-            rows=run('memory-repository-postgres.test.ts',['--test',str(fixture)],0)
-            self.assertEqual(len(rows),3)
-            self.assertEqual(rows[2],rows[1].replace('startup:','child:'))
+            for label in ('memory-repository-postgres.test.ts','memory-domain-postgres.test.ts','memory-http-postgres.test.ts'):
+                rows=run(label,['--test',str(fixture)],0)
+                self.assertEqual(len(rows),3)
+                self.assertEqual(rows[2],rows[1].replace('startup:','child:'))
+            self.assertEqual(run('memory-reader-postgres.test.ts',['--test',str(fixture)],97),[])
             fixture.write_text('import {spawn} from "node:child_process";import test from "node:test";test("negative",()=>spawn("/nonexistent/fixture"));')
             rows=run('memory-durable-head-commit-postgres.test.ts',['--test',str(fixture)],1)
             self.assertEqual(len(rows),4)

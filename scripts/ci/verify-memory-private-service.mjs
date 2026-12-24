@@ -4,7 +4,7 @@ import { Client } from "pg";
 import { writeFileSync } from "node:fs";
 const [phase, output] = process.argv.slice(2);
 assert.equal(process.argv.length, 4);
-assert.match(phase, /^(?:repo|durable)-(?:before|after)$/);
+assert.match(phase, /^(?:repo|durable|domain|http)-(?:before|after)$/);
 assert.equal(output, ".agent-output/linux-ci-isolation/memory-data/service/" + phase + ".json");
 const url = "postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_memory_pg";
 assert.equal(process.env.AGENT_STUDIO_PG_TEST_URL, url);
