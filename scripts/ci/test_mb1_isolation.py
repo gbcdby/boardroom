@@ -50,7 +50,7 @@ class Tests(unittest.TestCase):
             for changes, fields, ok in [({}, {},True),({"GITHUB_REF":"refs/heads/dev"},{},False),
                  ({"GITHUB_EVENT_NAME":"issues"},{},False),({"GITHUB_ACTOR_ID":"1"},{},False),
                  ({"GITHUB_RUN_ATTEMPT":"2"},{},False),({},{"full_matrix":"true"},False),
-                 ({},{"candidate_mode":"true"},False),({},{"postgres_regressions":"true"},False),({},{"postgres_regression_preset":"memory-data"},False),({},{"postgres_regression_preset":"transaction-data"},False),
+                 ({},{"candidate_mode":"true"},False),({},{"postgres_regressions":"true"},False),({},{"postgres_regression_preset":"memory-data"},False),({},{"postgres_regression_preset":"transaction-data"},False),({},{"postgres_regression_preset":"decision-data"},False),
                  ({},{"postgres_web_only":"true"},False),({},{"browser_preview":"true"},False),
                  ({},{"macos_native":"true"},False),({},{"candidate_pr":"1"},False),
                  ({},{"mb1_isolation":True},False),({},{"extra":"x"},False)]:

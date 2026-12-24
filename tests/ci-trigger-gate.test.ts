@@ -32,7 +32,8 @@ test("historical jobs remain defined but unconditionally retired; #390 cannot al
     "(github.run_attempt == '1' && ((github.event.issue.number == 519 && format('{0}', github.event.issue.id) == '7248061001') || " +
     "(github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') || " +
     "(github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404') || " +
-    "(github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916'))))) }}";
+    "(github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916') || " +
+    "(github.event.issue.number == 532 && format('{0}', github.event.issue.id) == '7251325114'))))) }}";
   assert.equal(gate.if.replace(/\s+/g, " ").trim(), expectedAdmission, "unrelated Issue closures must pre-skip");
   assert.doesNotMatch(workflow.concurrency.group, /boardroom-manual-ci-main|github.event_name == 'issues'/);
   assert.match(workflow.concurrency.group, /format\('boardroom-ignored-\{0\}', github\.run_id\)/);
@@ -51,7 +52,7 @@ test("every non-MB1 executable job is behind the explicit dispatch gate, with ex
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...retired, "mb1-isolation", "dispatch-scope",
     "candidate-scope", "candidate-pg", "browser-preview-scope", "browser-preview-producer",
     "browser-preview-consumer", "browser-preview-aggregate", "browser-dependencies",
-    "managed-web-browser", "postgres-regressions", "postgres-memory-data", "postgres-transaction-data"].sort());
+    "managed-web-browser", "postgres-regressions", "postgres-memory-data", "postgres-transaction-data", "postgres-decision-data"].sort());
   for (const id of Object.keys(workflow.jobs)) {
     if ([...retired, "dispatch-scope", "mb1-isolation"].includes(id)) continue;
     assert.ok(ancestry(id).has("dispatch-scope"), id);
@@ -87,7 +88,7 @@ test("C1 private regression retains exact three groups and owned PostgreSQL serv
 
 test("fixed memory data mode is disjoint from default C1 and runs only trusted exact owner main", () => {
   const inputs = workflow.on.workflow_dispatch.inputs;
-  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data","transaction-data"]);
+  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data","transaction-data","decision-data"]);
   assert.equal(inputs.postgres_regression_preset.default, "c1-private");
   const c1 = workflow.jobs["postgres-regressions"];
   assert.match(c1.if, /needs.dispatch-scope.outputs.mode == 'c1-private'/);
@@ -129,6 +130,30 @@ test("fixed transaction data mode is independent, strict, and uses no native or 
   assert.doesNotMatch(JSON.stringify(job), /npm run build|prepare-ci-pg16-tools|candidate_head|AGENT_STUDIO_PG_CONNECTION_STRING|boardroom_memory_pg/);
 });
 
+test("fixed Decision data mode is independent, strict, and uses no historical or arbitrary lane", () => {
+  const job = workflow.jobs["postgres-decision-data"];
+  assert.equal(job.needs, "dispatch-scope");
+  assert.equal(job.if, "${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'decision-data' && github.run_attempt == '1' }}");
+  assert.deepEqual(job.permissions, { contents: "read" });
+  assert.equal(job["cache-mode"], "none");
+  assert.equal(job.strategy, undefined);
+  assert.deepEqual(job.services.postgres.ports, ["127.0.0.1:55432:5432"]);
+  assert.equal(job.services.postgres.env.POSTGRES_DB, "boardroom_decision_pg");
+  assert.equal(job.services.postgres.env.POSTGRES_INITDB_ARGS, "--set=autovacuum=off --set=max_prepared_transactions=8");
+  assert.equal(job.services.postgres.image, workflow.jobs["postgres-transaction-data"].services.postgres.image);
+  assert.equal(job.steps[0].with.ref, "${{ github.sha }}");
+  assert.equal(job.steps[0].with["persist-credentials"], false);
+  assert.equal(job.steps[1].uses, "./.github/actions/assert-cache-mode");
+  assert.equal(job.steps[2].with["package-manager-cache"], false);
+  assert.equal(job.steps.find((s: any) => s.id === "decision_run").run,
+    "python3 -I -B scripts/ci/linux_isolation.py decision-data");
+  assert.equal(job.steps.find((s: any) => s.id === "decision_run").env.AGENT_STUDIO_PG_TEST_URL,
+    "postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_decision_pg");
+  assert.match(job.steps.find((s: any) => s.id === "decision_cleanup").if, /always\(\)/);
+  assert.match(job.steps.find((s: any) => s.run?.includes("--verify-decision-result")).run, /test "\$DECISION_RUN" = success[\s\S]*test "\$DECISION_CLEANUP" = success/);
+  assert.doesNotMatch(JSON.stringify(job), /npm run build|prepare-ci-pg16-tools|candidate_head|AGENT_STUDIO_PG_CONNECTION_STRING|boardroom_memory_pg|boardroom_transaction_pg/);
+});
+
 const owner = {
   GITHUB_REPOSITORY: "gbcdby/boardroom", GITHUB_REPOSITORY_ID: "1428690613", GITHUB_REF: "refs/heads/main",
   GITHUB_ACTOR_ID: "137158171", GITHUB_ACTOR: "gbcdby", GITHUB_TRIGGERING_ACTOR: "gbcdby",
@@ -136,12 +161,12 @@ const owner = {
 };
 const payloadBase = { repository: { id: 1428690613 }, sender: { id: 137158171, login: "gbcdby" } };
 
-test("actual MB1 raw gate accepts omitted/default regression preset only, rejects memory-data conflict", () => {
+test("actual MB1 raw gate accepts omitted/default regression preset only, rejects fixed data preset conflicts", () => {
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-mb1-default-"));
   const file = join(root, "event.json");
   try {
     for (const [extra, expected] of [[{}, true], [{postgres_regression_preset: "c1-private"}, true],
-      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: "transaction-data"}, false], [{postgres_regression_preset: ""}, false],
+      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: "transaction-data"}, false], [{postgres_regression_preset: "decision-data"}, false], [{postgres_regression_preset: ""}, false],
       [{postgres_regression_preset: null}, false]] as const) {
       writeFileSync(file, JSON.stringify({...payloadBase, inputs: {mb1_isolation: "true", full_matrix: "false", ...extra}}));
       const result = spawnSync("bash", ["-c", workflow.jobs["mb1-isolation"].steps[0].run],
@@ -174,6 +199,61 @@ test("actual #390 gate fails RETIRED/NOT_RUN only for the exact authorized histo
       assert.ifError(result.error);
       assert.notEqual(result.status, 0);
       assert.equal(result.stdout.includes("RETIRED/NOT_RUN: #390"), retired, JSON.stringify({ changes, payload, stderr: result.stderr }));
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("actual #532 closure admits only the exact owner-bound Decision data mode", () => {
+  const root = mkdtempSync(join(tmpdir(), "boardroom-ci-decision-control-"));
+  const path = join(root, "event.json"), output = join(root, "output");
+  const valid = { ...payloadBase, action: "closed", issue: { number: 532, id: 7251325114,
+    state: "closed", state_reason: "completed", body: "$(exit 1)" } };
+  const run = (payload: unknown, changes: NodeJS.ProcessEnv = {}, raw?: string) => {
+    writeFileSync(path, raw ?? JSON.stringify(payload));
+    writeFileSync(output, "");
+    const result = spawnSync("bash", ["-c", gate.steps[0].run], { env: { ...process.env, ...owner,
+      GITHUB_EVENT_NAME: "issues", GITHUB_EVENT_PATH: path, GITHUB_OUTPUT: output, ...changes },
+      encoding: "utf8", timeout: 5000 });
+    assert.ifError(result.error);
+    return { ...result, modeOutput: readFileSync(output, "utf8") };
+  };
+  try {
+    const positive = run(valid);
+    assert.equal(positive.status, 0, positive.stderr);
+    assert.equal(positive.modeOutput, "mode=decision-data\n");
+    assert.match(positive.stdout, /control_issue=532\/7251325114/);
+    for (const invalid of [
+      { ...valid, issue: { ...valid.issue, number: 533 } },
+      { ...valid, issue: { ...valid.issue, id: 7251325115 } },
+      { ...valid, issue: { ...valid.issue, id: "7251325114" } },
+      { ...valid, issue: { ...valid.issue, state: "open" } },
+      { ...valid, issue: { ...valid.issue, state_reason: "not_planned" } },
+      { ...valid, sender: { ...valid.sender, id: 1 } },
+      { ...valid, sender: { ...valid.sender, login: "other" } },
+      { ...valid, repository: { id: 1 } }, { ...valid, action: "reopened" },
+      { ...valid, inputs: { postgres_regressions: "true", postgres_regression_preset: "decision-data" } },
+    ]) {
+      const result = run(invalid);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.modeOutput, "");
+    }
+    for (const changes of [{ GITHUB_REF: "refs/heads/other" }, { GITHUB_RUN_ATTEMPT: "2" },
+      { GITHUB_TRIGGERING_ACTOR: "other" }, { GITHUB_ACTOR_ID: "1" }, { GITHUB_ACTOR: "other" },
+      { GITHUB_REPOSITORY_ID: "1" }, { GITHUB_EVENT_NAME: "issue_comment" }]) {
+      const result = run(valid, changes);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.modeOutput, "");
+    }
+    const raw = JSON.stringify(valid).replace('"id":7251325114', '"id":1,"id":7251325114');
+    const malformed = run(valid, {}, raw);
+    assert.notEqual(malformed.status, 0);
+    assert.equal(malformed.modeOutput, "");
+    // Other authorized controls remain distinct, and cannot select Decision.
+    for (const [number, id, mode] of [[519, 7248061001, "c1-private"], [520, 7248061300, "memory-data"],
+      [521, 7248062404, "postgres-web-only"], [529, 7250578916, "transaction-data"]] as const) {
+      const other = run({ ...valid, issue: { ...valid.issue, number, id } });
+      assert.equal(other.status, 0, other.stderr);
+      assert.equal(other.modeOutput, "mode=" + mode + "\n");
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -238,6 +318,17 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
     assert.notEqual(run({ ...candidate, postgres_regression_preset: "memory-data" }).status, 0);
     assert.notEqual(run({ postgres_web_only: "true", postgres_regression_preset: "memory-data" }).status, 0);
     assert.notEqual(run({ browser_preview: "true", browser_preview_candidate: "approved-candidate", postgres_regression_preset: "memory-data" }).status, 0);
+    const decision = { postgres_regressions: "true", postgres_regression_preset: "decision-data" };
+    const decisionResult = run(decision);
+    assert.equal(decisionResult.status, 0, decisionResult.stderr);
+    assert.equal(decisionResult.modeOutput, "mode=decision-data\n");
+    assert.match(decisionResult.stdout, /scope=decision-data/);
+    for (const conflict of [{ postgres_regressions: "false" }, { postgres_web_only: "true" },
+      { mb1_isolation: "true" }, { browser_preview: "true", browser_preview_candidate: "approved-candidate" }, candidate])
+      assert.notEqual(run({ ...decision, ...conflict }).status, 0);
+    for (const denied of [{ GITHUB_RUN_ATTEMPT: "2" }, { PG_REGRESSION_PRESET: "transaction-data" },
+      { GITHUB_TRIGGERING_ACTOR: "other" }, { GITHUB_ACTOR_ID: "1" }, { GITHUB_REF: "refs/heads/dev" }])
+      assert.notEqual(run(decision, denied).status, 0);
     const c3 = run({ ...candidate, candidate_preset: "maintenance-ready-readonly" });
     assert.equal(c3.status, 0, c3.stderr);
     assert.match(c3.stdout, /scope=candidate-pg/);
