@@ -89,10 +89,22 @@
       "evidence": "静态引擎范围（NOT_RUN）：L3+ 内存限流器，L33–97 群组计数/时间窗口；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/api-mutation-atomic.test.ts",
+      "scope": "legacy",
+      "blob": "878356f88ab38b86f6852ebec8822083dd9357fd",
+      "evidence": "静态引擎范围（NOT_RUN）：L22–46 三次 memoryFixture 未传引擎，helper L14–22 缺省 SQLite；真实事务回滚；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/audit-compensation.test.ts",
       "scope": "mixed",
       "blob": "c9d1ba87590bfe1303e8d1f21b1a3579df239f62",
       "evidence": "静态引擎范围（NOT_RUN）：L33 SQLite，L209–225 实际 PG driver 与竞争者；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/audit-ui.test.ts",
+      "scope": "neutral",
+      "blob": "95e5aa31f2438b2cda29efc96c9e9eda7de43b9a",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–105 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/audit.test.ts",
@@ -105,6 +117,12 @@
       "scope": "neutral",
       "blob": "97e4a75ea29b395fde8729fca446f2e7800d36f4",
       "evidence": "静态引擎范围（NOT_RUN）：L3–5 actor/authorize，L31+ 构造 Member 数据测试映射；静态测试路径数据库中立；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/authorize-callsites.test.ts",
+      "scope": "legacy",
+      "blob": "41903df0bb1dea7d9603645b8e3b57c541520cde",
+      "evidence": "静态引擎范围（NOT_RUN）：L35 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/authorize-guard.test.ts",
@@ -131,6 +149,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L27–81 双引擎 memoryFixture(engine)；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/chat-http-ws.test.ts",
+      "scope": "legacy",
+      "blob": "e5f6b5e68de4b1fd89eb0df8c9e9d643700e2036",
+      "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/chat-routing-mcp.test.ts",
       "scope": "legacy",
       "blob": "23e3455888a360f8a571b1d49a170ced279df954",
@@ -141,6 +165,12 @@
       "scope": "neutral",
       "blob": "2c7de8e49f2507e8516da8920971d367fae3d87e",
       "evidence": "静态引擎范围（NOT_RUN）：L3+ mention/route纯函数，L32–78 构造成员消息；静态测试路径数据库中立；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/chat-viewport-ui.test.ts",
+      "scope": "neutral",
+      "blob": "1004fdbbb55ab3e37354aae56d60a16765b00152",
+      "evidence": "静态引擎范围（NOT_RUN）：L91–312 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-canvas-layout.test.ts",
@@ -179,10 +209,34 @@
       "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 977adba9ae1fa476fe724d58c5d9b0edb8cd05c7），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154 仅 readFile HomeView.vue（blob 73255ad6921d45e1614c9e402fe6d75d02055064）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/config.test.ts",
+      "scope": "neutral",
+      "blob": "fdb84cbeeadc90bb6ac9695555f763282355e72a",
+      "evidence": "静态引擎范围（NOT_RUN）：L20–247 loadConfig 仅配置文件、env/值解析；连接串为测试值，不打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/confirm-dialog-focus.test.ts",
+      "scope": "neutral",
+      "blob": "d642b7b8c396650bfeac77e72f25ef9fd8aae40e",
+      "evidence": "静态引擎范围（NOT_RUN）：L54–144 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/confirmation-ui.test.ts",
+      "scope": "neutral",
+      "blob": "06d7ab2b2bfc331dd65be9f9235d039adb993081",
+      "evidence": "静态引擎范围（NOT_RUN）：L11–177 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/coordinated-data.test.ts",
       "scope": "mixed",
       "blob": "73676386cb3e982252b0517479eda652b57c8254",
       "evidence": "静态引擎范围（NOT_RUN）：L13–25 双 driver 实际连接；L54 双引擎注册；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/current-project-ui.test.ts",
+      "scope": "neutral",
+      "blob": "fae0ba668b9e5044b14fc5ef35fabeabe39e7151",
+      "evidence": "静态引擎范围（NOT_RUN）：L36–113 L12–19 注入 loadProjects 数组、内存 Router；纯客户端导航；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/database-read-snapshot-postgres.test.ts",
@@ -208,6 +262,12 @@
       "scope": "legacy",
       "blob": "38b00e9994f7c8ea5a169d3df210ac6d64b3a295",
       "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerCases(\"sqlite\")，共享 registrar 转发 engine，PG另有文件；若存在纯值/控制断言需保留，不表示整文件可删除；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/database.test.ts",
+      "scope": "legacy",
+      "blob": "d36c8a1de3d8c0e91557af21b46a3b472007bb7c",
+      "evidence": "静态引擎范围（NOT_RUN）：L22–92 openDatabase 实际原生 SQLite 文件/WAL；database.ts L27–47 new Database；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/db-driver.test.ts",
@@ -396,6 +456,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L30/56–58 SQLite方法替身仅用于禁止误连/启动次序，L210 实际PG seed，L265–296 PG真实入口读写（无SQLite实际连接）；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/environment-entrypoints.test.ts",
+      "scope": "legacy",
+      "blob": "51cfd1b5f0d5f8025dd0794d8a88de587b072e5e",
+      "evidence": "静态引擎范围（NOT_RUN）：L32–136 实际 createDbDriver(dataDir) 默认 SQLite、L75 sqlite 配置，真实 HTTP/stdio；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/environment-postgres-source-selection.test.ts",
       "scope": "neutral",
       "blob": "deb65b9059baf15a71bde4cb64a2926cc75184a6",
@@ -406,6 +472,18 @@
       "scope": "legacy",
       "blob": "c43b94c66155b00b01e44dada62a955157aacec8",
       "evidence": "静态引擎范围（NOT_RUN）：L52 SqliteDriver实际 fixture，host adapter convergence；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/host-adapter.test.ts",
+      "scope": "neutral",
+      "blob": "09eb27492cc40a4c7ffb878f4ede1c370fc36aec",
+      "evidence": "静态引擎范围（NOT_RUN）：L30–111 内存注册表、adapter 属性与回退，仅枚举/配置值；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/host-adapters-modules.test.ts",
+      "scope": "neutral",
+      "blob": "f422b99da7e027a973ac51f45874d820c3993600",
+      "evidence": "静态引擎范围（NOT_RUN）：L25–80 固定宿主模块的 transports/capabilities 证据表属性，无 host/database 启动；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/http.test.ts",
@@ -436,6 +514,12 @@
       "scope": "mixed",
       "blob": "93dc371fa94cfa32d2d7c8925769d2b216f8ddf6",
       "evidence": "静态引擎范围（NOT_RUN）：L21–60 identityEngines + identityFixture(engine)，3 个双引擎 v24 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/config-authority-values.test.ts",
+      "scope": "neutral",
+      "blob": "c37d3c35866cabf7a0685007ceebb6172f0ee1fc",
+      "evidence": "静态引擎范围（NOT_RUN）：L48–116 纯 authority row/deferred receipt 的 values 校验及 hash；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/identity/config-takeover-commit.test.ts",
@@ -564,10 +648,100 @@
       "evidence": "静态引擎范围（NOT_RUN）：L134/341 SQLite内存库；其他 PostgreSQL 分支仅构造 pg-binary 值而非连接；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/m2-config-values.test.ts",
+      "scope": "neutral",
+      "blob": "79d7e1746afa5749a61764940cdc10c0a0377ec3",
+      "evidence": "静态引擎范围（NOT_RUN）：L23–83 输入普通 config/legacy ref 值解析，无 DB；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/m2-control-schema-sql.test.ts",
       "scope": "mixed",
       "blob": "de9db6b508ae565add83925453474e307f7d7421",
       "evidence": "静态引擎范围（NOT_RUN）：L34/155/178 实际 SQLite，L215 identityEngines 独立真实连接；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-advanced-origin.test.ts",
+      "scope": "legacy",
+      "blob": "02c673653c1b100dc57e338533d35121356d2ba7",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–104 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-canonical-input.test.ts",
+      "scope": "neutral",
+      "blob": "072fa39e76bb7710f4250cff010d07e0250dff85",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–20 C-R3 canonical lexical scanner 输入字符串/值，无 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-clients.test.ts",
+      "scope": "legacy",
+      "blob": "220ea9b2d7b657087506b44875ae6732463b627c",
+      "evidence": "静态引擎范围（NOT_RUN）：L7–164 m2ClientFactsFixture L23 调 m2OriginFixture，继而真实 SQLite 内存库；PG binary frames仅值；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-current.test.ts",
+      "scope": "legacy",
+      "blob": "73f511e5ad76236a9dc1b568b73325d30755ef45",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–135 m2DurableCurrentFixture L26 调 m2OriginFixture，继而真实 SQLite 内存库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-graph.test.ts",
+      "scope": "legacy",
+      "blob": "7ddcbcc5d279fd5a0fa991b073395ce859112ae6",
+      "evidence": "静态引擎范围（NOT_RUN）：L9 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-origin-prefix.test.ts",
+      "scope": "legacy",
+      "blob": "27c0ad12f9aa533a1153a0386e398b8a97f787f5",
+      "evidence": "静态引擎范围（NOT_RUN）：L16 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-origin.test.ts",
+      "scope": "legacy",
+      "blob": "d6247fc7e4f252561132eb386ce566631320f77a",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–30 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-owner-origin.test.ts",
+      "scope": "legacy",
+      "blob": "b0d0d33fcc54903fe132089b6d328da7f27f380c",
+      "evidence": "静态引擎范围（NOT_RUN）：L42–232 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-shared-request.test.ts",
+      "scope": "legacy",
+      "blob": "a6cf042f169a0e9fa8c6085d200c907c4ae715f7",
+      "evidence": "静态引擎范围（NOT_RUN）：L10 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-transformation.test.ts",
+      "scope": "legacy",
+      "blob": "a98de3f8560dd7e23ccd470bb7e06137b52e2de1",
+      "evidence": "静态引擎范围（NOT_RUN）：L12 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-durable-values-budget.test.ts",
+      "scope": "legacy",
+      "blob": "1aef418c0b929e3d5cecbee80c5f45d269f84495",
+      "evidence": "静态引擎范围（NOT_RUN）：L14 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-history-carrier.test.ts",
+      "scope": "neutral",
+      "blob": "38c4b86e1217ece30c079e0e4e8208e8bb043dbb",
+      "evidence": "静态引擎范围（NOT_RUN）：L39–297 61/72 raw graph carrier 的合成输入、类型/编码/预算，不持久化；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-history-closure-deletion.test.ts",
+      "scope": "legacy",
+      "blob": "decb1598d421fd5e30ec4f31c7ae5c499c741031",
+      "evidence": "静态引擎范围（NOT_RUN）：L44–98 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-history-closure.test.ts",
+      "scope": "legacy",
+      "blob": "3314cbcdbf4b43b6e6ea11d44ec7e8538dae1190",
+      "evidence": "静态引擎范围（NOT_RUN）：L39–145 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/m2-history-column-contracts-native.test.ts",
@@ -576,16 +750,166 @@
       "evidence": "静态引擎范围（NOT_RUN）：L13–14 identityFixture(\"sqlite\") 与真实只读Database；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/m2-history-column-contracts.test.ts",
+      "scope": "neutral",
+      "blob": "3ee6dfd74e41d81a6c789b2b4e2943281b4e00b5",
+      "evidence": "静态引擎范围（NOT_RUN）：L6 冻结 catalog 纯列合同；SQLite 类型是数据，不开库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/m2-history-values.test.ts",
       "scope": "legacy",
       "blob": "299c984941e144e1d5080862f2725bcbe8822dd5",
       "evidence": "静态引擎范围（NOT_RUN）：L110 SQLite内存库；L54/74/214 dual backend synthetic observation，不是PG连接；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/m2-migration-values.test.ts",
+      "scope": "neutral",
+      "blob": "659cda04db7b01bf3674838804896a6968d6db9a",
+      "evidence": "静态引擎范围（NOT_RUN）：L51–448 buildM2Migration22Values/ProfileValues 与迁移定义引用均为值构造；L475 动态加载处理控制模块；不执行 DDL；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-origin-fixture.test.ts",
+      "scope": "legacy",
+      "blob": "8c05fee2b56eacb6613e9f5e6b8f5ca1cc6ea195",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–115 m2OriginP0Fixture/m2OriginFixture 实际调用，真实 SQLite 内存库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-owned-byte-data.test.ts",
+      "scope": "legacy",
+      "blob": "4a6a6ad5789f9cee99fd473847105dd84075f47f",
+      "evidence": "静态引擎范围（NOT_RUN）：L13 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-owned-history-observation.test.ts",
+      "scope": "legacy",
+      "blob": "54021a0a7e673b29d54c9ed612a2c460907a3695",
+      "evidence": "静态引擎范围（NOT_RUN）：L56 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-owned-json.test.ts",
+      "scope": "legacy",
+      "blob": "4d0a0b69377aa4949844c6bc77fee9dace42c473",
+      "evidence": "静态引擎范围（NOT_RUN）：L76–81 p0ArtifactFixture 以及 m2OriginFixture 真实 SQLite，另含值编码控制；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-owned-s4-json.test.ts",
+      "scope": "legacy",
+      "blob": "506e9cb41f2ac446db1b6a3a79a7ea5c5afc7b1d",
+      "evidence": "静态引擎范围（NOT_RUN）：L74 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-owned-selected-bytes.test.ts",
+      "scope": "legacy",
+      "blob": "91dbfad30f23759f334abc680fce64f97f65d6f7",
+      "evidence": "静态引擎范围（NOT_RUN）：L50 m2OriginFixture 已实际调用，L22 调用 m2OriginP0Fixture，后者 L67 new Database(\":memory:\")；值级 PG 字样不是 PG DB；原纯值检查必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-owned-source-size.test.ts",
+      "scope": "legacy",
+      "blob": "fde5c74cda44f32685cb942d06712419c88cd924",
+      "evidence": "静态引擎范围（NOT_RUN）：L13 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-admission-sharing.test.ts",
+      "scope": "neutral",
+      "blob": "c9adbb7c53829df62ca503f1dc6f040009e9d4b8",
+      "evidence": "静态引擎范围（NOT_RUN）：L8–134 P0 测试使用 p0Fixture 原始行/图/Buffer 值，L7–21 仅构造对象，两后端 raw cell 为数据，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-artifacts-clients.test.ts",
+      "scope": "legacy",
+      "blob": "d876547a23d98497be622c4e2a9452ee9ac3f6b7",
+      "evidence": "静态引擎范围（NOT_RUN）：L29–49 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-artifacts-cost.test.ts",
+      "scope": "neutral",
+      "blob": "20fe6b07cb4a4e9220a762e211e59ad3a00ffcd0",
+      "evidence": "静态引擎范围（NOT_RUN）：L28–349 P0 测试使用 p0Fixture 原始行/图/Buffer 值，L7–21 仅构造对象，两后端 raw cell 为数据，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-artifacts-domains.test.ts",
+      "scope": "neutral",
+      "blob": "72b8ebbe1c19fd8530ec764f707d437308d58d85",
+      "evidence": "静态引擎范围（NOT_RUN）：L64–101 P0 测试使用 p0Fixture 原始行/图/Buffer 值，L7–21 仅构造对象，两后端 raw cell 为数据，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-artifacts.test.ts",
+      "scope": "legacy",
+      "blob": "d05a3610835193cd1ed5a67bb5167e639a028403",
+      "evidence": "静态引擎范围（NOT_RUN）：L33–132 实际 p0ArtifactFixture, helper L68–69 原生内存 SQLite；部分合成双后端数据不构成 PostgreSQL 连接；保留全部纯值断言；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-audit-budget.test.ts",
+      "scope": "legacy",
+      "blob": "af56bff9b7d1fb84df25e454e75cb2b363709af1",
+      "evidence": "静态引擎范围（NOT_RUN）：L14 before fixture 初始化 makeP0DFixture L27→makeP0CHumanFixture L138→identityFixture(sqlite)；实际历史数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-audit-memory.test.ts",
+      "scope": "legacy",
+      "blob": "24eb517f2c75b4c97c64ff70d893bf53ff41c7a2",
+      "evidence": "静态引擎范围（NOT_RUN）：L15 before fixture 初始化 makeP0DFixture L27→makeP0CHumanFixture L138→identityFixture(sqlite)；实际历史数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-closure-encoding.test.ts",
+      "scope": "neutral",
+      "blob": "ca703f7627b133e8b05c67ead638beafeb97e999",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–150 P0 测试使用 p0Fixture 原始行/图/Buffer 值，L7–21 仅构造对象，两后端 raw cell 为数据，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-completion.test.ts",
+      "scope": "neutral",
+      "blob": "48e1f1fea7bd5af77d03a142076c0f5a642f515d",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–70 storageFixture L98 为合成历史值与图（非签发真实执行来源），错误/反射和 row metadata 控制；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-config-family.test.ts",
+      "scope": "legacy",
+      "blob": "2a626878b785050061a97fa275ac31adfbbd4de9",
+      "evidence": "静态引擎范围（NOT_RUN）：L230–257 实际 SQLite identityFixture；双方言普通值消费者仍须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-foundation.test.ts",
+      "scope": "neutral",
+      "blob": "e7010495453a4aa6071fc4cf3b36a041c7ca7230",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–212 P0 测试使用 p0Fixture 原始行/图/Buffer 值，L7–21 仅构造对象，两后端 raw cell 为数据，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-identity-family.test.ts",
+      "scope": "neutral",
+      "blob": "6a121a6456fe015159de5442af672647d14eaff6",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–305 P0 测试使用 p0Fixture 原始行/图/Buffer 值，L7–21 仅构造对象，两后端 raw cell 为数据，不打开 DB；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/m2-p0-keys.test.ts",
       "scope": "legacy",
       "blob": "473450dfa9daa046dda5de518c26ba93ddb493e4",
       "evidence": "静态引擎范围（NOT_RUN）：L42/159 SQLite内存库；L77/85/99 dual backend synthetic值，不打开PG；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-sort.test.ts",
+      "scope": "neutral",
+      "blob": "fec060bb1a4ef1983144a53dbe256ebfdb18275f",
+      "evidence": "静态引擎范围（NOT_RUN）：L5 纯字符串排序/预算计数；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p0-task-decision-work-events.test.ts",
+      "scope": "legacy",
+      "blob": "5b5478a5cbe1f8b45a924607dd27074ee203cd8a",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–420 before fixture makeP0CFixture，且 Pending/Human fixture，helper L89/100/138 为 identityFixture(sqlite)，实际 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p1-migration-plan.test.ts",
+      "scope": "neutral",
+      "blob": "742cc58bb6abd5b5822e8e401dafd329e63aabb9",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–33 纯输入列契约和按差异计算操作列表/摘要，不执行 DDL；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-p1-schema-gap.test.ts",
+      "scope": "neutral",
+      "blob": "cfa00369a17e367ca4fb76c8d30f10ed246bd865",
+      "evidence": "静态引擎范围（NOT_RUN）：L7–17 合成 expected/actual 列数组差异，非真实 catalog 连接；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/m2-p1-tx-collector.test.ts",
@@ -600,10 +924,28 @@
       "evidence": "静态引擎范围（NOT_RUN）：L61–271 identityEngines 循环实际 identityFixture(engine)，L288–326 SQLite 及 L350 PG独立连接；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/m2-row-codecs.test.ts",
+      "scope": "neutral",
+      "blob": "cda18dd7b0b0ded18c70ac3950274bb21f2b3627",
+      "evidence": "静态引擎范围（NOT_RUN）：L25–674 行值编码/解码及子进程仅加载 codec 执行纯值/反射副作用探针，非数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/m2-takeover-a-ddl.test.ts",
       "scope": "legacy",
       "blob": "790e3de38edee1deb07d2270b4fcb33d8244fc73",
       "evidence": "静态引擎范围（NOT_RUN）：L14 SQLite内存库 actual DDL；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-takeover-artifacts.test.ts",
+      "scope": "neutral",
+      "blob": "4459f144e7a1490faba10bf08413be2b9b3877f8",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–21 升级描述符/guard transition 引用与摘要纯值构造；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/m2-value-codecs.test.ts",
+      "scope": "neutral",
+      "blob": "bb22e080df86f4bdba5217c3ad096bc3c36bb7ed",
+      "evidence": "静态引擎范围（NOT_RUN）：L26–585 值解析/摘要及子进程执行纯值 API，检查副作用与反射边界，无 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-backup-lifecycle-postgres.test.ts",
@@ -786,10 +1128,22 @@
       "evidence": "静态引擎范围（NOT_RUN）：L15–32 fixture 文件 new Database、SQLite adapter、独立 SQLite reader；L36–420 顶层只原 SQLite mutex/source ownership。"
     },
     {
+      "path": "tests/maintenance-objects.test.ts",
+      "scope": "neutral",
+      "blob": "1da4d6523006153182f7f72297032d18d21e9b0f",
+      "evidence": "静态引擎范围（NOT_RUN）：L11 canonical bodies 和临时 filesystem ArtifactStore，非 DB；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/maintenance-plan.test.ts",
       "scope": "legacy",
       "blob": "6d63d05e9f9f2bf5891059dbc2b2271c33ea0b74",
       "evidence": "静态引擎范围（NOT_RUN）：L24–30 真实 SQLite writer与adapter；L115–120 PostgreSQL descriptor/mock observe 不是真实PG连接；若存在纯值/控制断言需保留，不表示整文件可删除；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-platform.test.ts",
+      "scope": "neutral",
+      "blob": "3366201c6b6d4c6728dce9b608d4a4d1675feb04",
+      "evidence": "静态引擎范围（NOT_RUN）：L5 parseCapability 仅 Darwin APFS 证据结构值；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/maintenance-postgres-catalog-guard-native.test.ts",
@@ -978,10 +1332,40 @@
       "evidence": "静态引擎范围（NOT_RUN）：L14–19 平台 gate + SQLite fixture，L68/161/168 显式 SQLite restore target/source；全部注册仅 SQLite adapter。"
     },
     {
+      "path": "tests/management-ui.test.ts",
+      "scope": "neutral",
+      "blob": "10bb72f988932504ad1a246e0c25f49b2df29fed",
+      "evidence": "静态引擎范围（NOT_RUN）：L6–143 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/mcp-batched-delivery.test.ts",
       "scope": "mixed",
       "blob": "64aa114077348b25ccca750a235a25ad5a9a5445",
       "evidence": "静态引擎范围（NOT_RUN）：L122 SQLite计量；L156–274 双引擎实际投递 fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/mcp-capability-catalog.test.ts",
+      "scope": "neutral",
+      "blob": "487278f944fd82fea6108049acf17c046a1ae5d5",
+      "evidence": "静态引擎范围（NOT_RUN）：L8–132 目录 schema/版本/投影纯值解析；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/mcp-capability-plan.test.ts",
+      "scope": "neutral",
+      "blob": "578b4313813dd07286bd43f17798c79e04524fa9",
+      "evidence": "静态引擎范围（NOT_RUN）：L30–170 构造目录与选择计划，纯数据裁剪、schema preview；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/mcp-catalog-state.test.ts",
+      "scope": "neutral",
+      "blob": "6414b585f951ae99bb4a54be2365ac37f6665ebd",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–165 注入 MCP API transport 和 state，HTTP 结果为响应值，无真实 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/mcp-catalog-ui.test.ts",
+      "scope": "neutral",
+      "blob": "8fd119e5e515382d106cd4688fdf2f2853b0ae85",
+      "evidence": "静态引擎范围（NOT_RUN）：L7–84 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/mcp-connections-api.test.ts",
@@ -1006,6 +1390,18 @@
       "scope": "legacy",
       "blob": "146cc2ecbe30b454e80785c6792232b16865c9b6",
       "evidence": "静态引擎范围（NOT_RUN）：L51 SqliteDriver实际 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/mcp-discovery.test.ts",
+      "scope": "neutral",
+      "blob": "a0a263d35eaa813f0249ebcf74bbd7fc4f6240ee",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–87 仅测试自建 HTTP discovery server 分页协议，非 Boardroom DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/mcp-http.test.ts",
+      "scope": "legacy",
+      "blob": "aa0f3f18f3add0b89388df816e2222b3d5ede7f5",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–235 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/mcp-join-settlement.test.ts",
@@ -1078,6 +1474,12 @@
       "scope": "legacy",
       "blob": "203ea4874068b6633174046502d6bf232df3e0c2",
       "evidence": "静态引擎范围（NOT_RUN）：L125 identityFixture(\"sqlite\")；L135 SQLite实际只读文件；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-config.test.ts",
+      "scope": "neutral",
+      "blob": "bad72dbe003a1bda92ee80b358b7182ea42e4719",
+      "evidence": "静态引擎范围（NOT_RUN）：L8 loadConfig 仅配置优先级/范围的值解析；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/memory-domain-postgres.test.ts",
@@ -1236,6 +1638,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerMemoryCases(\"sqlite\")，helper L12–119 四个 engine 注册，L122–137 额外历史注入默认 SQLite；memoryFixture L14–17 固定 driver；仅范围审计，不具备执行资格。"
     },
     {
+      "path": "tests/memory-stdio-diagnostics.test.ts",
+      "scope": "neutral",
+      "blob": "864e2b7ee579969a56d151b968099295e057c575",
+      "evidence": "静态引擎范围（NOT_RUN）：L5–59 合成日志/观察事件解析；kind=sqlite 等字段只是输入 JSON 值；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/memory-stdio-postgres.test.ts",
       "scope": "postgres",
       "blob": "bb6784bd0c54f706e88ceef4d935159ca2c7db4c",
@@ -1258,6 +1666,12 @@
       "scope": "legacy",
       "blob": "f5dbd01562bd620c7b5f9dbc40e0819f7ed8cbc5",
       "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerMemoryCases(\"sqlite\")，helper L14–148 五个 engine 注册；memoryFixture L14–17 固定 driver；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-ui.test.ts",
+      "scope": "neutral",
+      "blob": "415cd05161730d8ee789a3fa199b8820bd050a0e",
+      "evidence": "静态引擎范围（NOT_RUN）：L38–327 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/memory-unreferenced-report.test.ts",
@@ -1314,6 +1728,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L21 实际SQLite文件，管理互斥；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/navigation-creation-ui.test.ts",
+      "scope": "neutral",
+      "blob": "e71ab2c4ad29ab93f32749ebf331ddc295399ac9",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–69 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/org-authz.test.ts",
       "scope": "legacy",
       "blob": "8dcd6271f46feb1a173d3b1e937c38c4787b8bd1",
@@ -1342,6 +1762,12 @@
       "scope": "legacy",
       "blob": "77de311e29304b2594b0a5f52ec9a339b6809236",
       "evidence": "静态引擎范围（NOT_RUN）：L30 SqliteDriver实际 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/overview-t4.test.ts",
+      "scope": "legacy",
+      "blob": "3df1eefc8c2a1ee264862b6548e5b09733646fbf",
+      "evidence": "静态引擎范围（NOT_RUN）：L32–252 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/persistence.test.ts",
@@ -1410,6 +1836,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L3 规则组合与输入规范化，纯schema值；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/policy-preview.test.ts",
+      "scope": "legacy",
+      "blob": "156136daf5c96d13b98136ab0643a552deeaf46e",
+      "evidence": "静态引擎范围（NOT_RUN）：L17 真实 better-sqlite3 内存库；其余策略值仍需保留；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/policy-rules.test.ts",
       "scope": "neutral",
       "blob": "8038ac0364237d7be5ff028f996d6a46df0780e1",
@@ -1434,6 +1866,54 @@
       "evidence": "Post-#420 four-file isolated PG16.15 / 7 pass, 0 skips"
     },
     {
+      "path": "tests/profile-authority-values.test.ts",
+      "scope": "neutral",
+      "blob": "1943171bee0e308d2850327ac8cd06ea17bfb0d6",
+      "evidence": "静态引擎范围（NOT_RUN）：L54–384 authority import 与 preservation manifests 的纯值解析/摘要；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/profile-commit-journal.test.ts",
+      "scope": "neutral",
+      "blob": "c6e570cbf6237235b18ef8c26ce8bd2bad4a6fea",
+      "evidence": "静态引擎范围（NOT_RUN）：L24–52 buildProfileCommitJournal 纯输入和日志引用构造；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/profile-takeover-commit.test.ts",
+      "scope": "legacy",
+      "blob": "34540668600b8dbbd3844a725e297ec645e50a01",
+      "evidence": "静态引擎范围（NOT_RUN）：L43–89 identityFixture(sqlite) 与 native SQLite Database(file) 原生读写；纯值断言必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/profile-takeover-reentry.test.ts",
+      "scope": "neutral",
+      "blob": "37f386eeac33a9ca638dab2416ea50d8f5a7c38b",
+      "evidence": "静态引擎范围（NOT_RUN）：L8 alreadyCommitted 纯 authority/control/activation 输入条件，不执行 takeover 服务；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/profile-terminal-values.test.ts",
+      "scope": "neutral",
+      "blob": "bdcc3c20af1765e8119faf32d4df0a6de71a3f08",
+      "evidence": "静态引擎范围（NOT_RUN）：L66–318 terminal binding 与 journal 值解码/拒绝 hostile input；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/project-lifecycle.test.ts",
+      "scope": "legacy",
+      "blob": "2e6ac7b8588b71b81ed544a05a80aeffe61f0478",
+      "evidence": "静态引擎范围（NOT_RUN）：L34–273 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/projects-api.test.ts",
+      "scope": "legacy",
+      "blob": "ec066bb43fec3363dd404931c7c8ba0527e8a62e",
+      "evidence": "静态引擎范围（NOT_RUN）：L29 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/protocol-activate.test.ts",
+      "scope": "legacy",
+      "blob": "e0da2965ced57133b7bd7af27d3934c70f12f6b2",
+      "evidence": "静态引擎范围（NOT_RUN）：L24–26 identityFixture(sqlite,21) + native Database(file)，真实 SQLite；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/purge-confirmation.test.ts",
       "scope": "mixed",
       "blob": "ffd91e5d67c69b318331035bb9b351114862a752",
@@ -1450,6 +1930,30 @@
       "scope": "mixed",
       "blob": "c5d49bb1eca44f9ca40866903d5caed84c819bf0",
       "evidence": "静态引擎范围（NOT_RUN）：L12–15 双 driver，L27–57 双引擎 withDb；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/resource-http-ws.test.ts",
+      "scope": "legacy",
+      "blob": "26677939608755576e521aca0198879e0a4f40dc",
+      "evidence": "静态引擎范围（NOT_RUN）：L15 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/resource-reconciliation.test.ts",
+      "scope": "neutral",
+      "blob": "feaa5698886007f866a7761d062fdeff7699c476",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–124 注入浏览器与响应，对账 state/timeout；真实服务未启动；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/resource-stdio.test.ts",
+      "scope": "legacy",
+      "blob": "e18cfa5f51a4951cea815b2c02284d5e05bb45e6",
+      "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/runtime-api.test.ts",
+      "scope": "legacy",
+      "blob": "9326f4778555b311987a0f9bc43039f641ca4dcd",
+      "evidence": "静态引擎范围（NOT_RUN）：L20 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/runtime-isolated-gateway.test.ts",
@@ -1482,6 +1986,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L23 SQLite；L262–267 独立 PG 双连接；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/runtime-project-ui.test.ts",
+      "scope": "neutral",
+      "blob": "491a3041c4475476230c5a8959f0603c00b31eab",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–68 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/runtime-repository.test.ts",
       "scope": "mixed",
       "blob": "b5e53a1a4153d944400a3586b9978011c1ad51f5",
@@ -1500,16 +2010,88 @@
       "evidence": "静态引擎范围（NOT_RUN）：L79/100/117/182/202/264 等实际 SQLite driver；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/scope-mutation-ui.test.ts",
+      "scope": "neutral",
+      "blob": "85502836d065f9031f39feb87f3c5da100b3883c",
+      "evidence": "静态引擎范围（NOT_RUN）：L37–221 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/settings-http.test.ts",
+      "scope": "neutral",
+      "blob": "89f3118e1a81de4178c9913e6a16893eb409b4f8",
+      "evidence": "静态引擎范围（NOT_RUN）：L11 自建 HTTP server 仅 createSettingsApi + buildEffectiveSettings 的配置值，无数据库启动；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/settings-server.test.ts",
+      "scope": "legacy",
+      "blob": "9519a49ea56aaf9171e84dbe6614c04c41d30538",
+      "evidence": "静态引擎范围（NOT_RUN）：L58–114 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/settings-ui.test.ts",
+      "scope": "neutral",
+      "blob": "e1c4a723e42d6bc0813bcf2d7595e464d6f241b3",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–100 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/settings.test.ts",
+      "scope": "neutral",
+      "blob": "28b7e3de3cdf22b837790c532ffd8c999b14b7d1",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–46 loadConfig 和 buildEffectiveSettings 解析/脱敏，不启动连接；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/sidebar-directory-ui.test.ts",
+      "scope": "neutral",
+      "blob": "7c20e0d7eda5092e3a82269b8c4faf67ab975c2e",
+      "evidence": "静态引擎范围（NOT_RUN）：L11–36 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/skill-preview.test.ts",
       "scope": "mixed",
       "blob": "a07f17b0ecd8e964d0f93ee58976a9918ef7b3c9",
       "evidence": "静态引擎范围（NOT_RUN）：L12–13 identityEngines 双引擎真实 fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/skill-resolver.test.ts",
+      "scope": "neutral",
+      "blob": "d3afb83b216aa6c660fc1f81236f102407d5fb07",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–100 resolveSkills 对模拟锁/选择/有向图的值解析；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/source-transfer-planner.test.ts",
+      "scope": "neutral",
+      "blob": "95821e61602d506bb1ed86604b606eb3e90ee275",
+      "evidence": "静态引擎范围（NOT_RUN）：L39–300 合成 structural fixture 与 transfer values 计划，不执行 DDL/DML；SQLite 语义是输入合同；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/sql-dialect.test.ts",
+      "scope": "legacy",
+      "blob": "a27b6aa3c8ba18976b33b79a58fbcd33454329f3",
+      "evidence": "静态引擎范围（NOT_RUN）：L57 唯一实际引擎 SQLite；两方言纯 SQL 字符串仍须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/sqlite-exec-counts.test.ts",
+      "scope": "legacy",
+      "blob": "0246b4498c9f61ab7edef9d53a176c6dee06cde1",
+      "evidence": "静态引擎范围（NOT_RUN）：L10 createDbDriver({dataDir}) 缺省 SQLite，实际事务/DDL；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/sqlite-path-observation.test.ts",
       "scope": "legacy",
       "blob": "ede6f033fc4773b54a45fcb6cb56b1192ca9fede",
       "evidence": "静态引擎范围（NOT_RUN）：L31/93 实际SQLite文件和记录；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/sqlite-profile-admission-values.test.ts",
+      "scope": "neutral",
+      "blob": "610a5b39ab6100c3abf1cac3b5e9e0816881c960",
+      "evidence": "静态引擎范围（NOT_RUN）：L8–150 观察 fixture 只构造类型化输入值；backend sqlite 标识不代表实际 DB；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/sqlite-profile-client-owner.test.ts",
+      "scope": "legacy",
+      "blob": "30aeab58425c0bf6c2f031f75ffa09a6590110ae",
+      "evidence": "静态引擎范围（NOT_RUN）：L22 实际 inspectIsolatedSqliteProfileClientLifecycle 调内部 native Database，L253；合成值 guard 仍须保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/sqlite-profile-guard-source.test.ts",
@@ -1524,10 +2106,22 @@
       "evidence": "静态引擎范围（NOT_RUN）：L33/86/87/94 SQLite库、WAL及独立写入；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/sqlite-profile-owner.test.ts",
+      "scope": "legacy",
+      "blob": "b6625b7b1c4e1961a04357d3af9cfb3c555c54fe",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–448 真实 native sqlite typed transport，源 L110 new Database(\":memory:\")；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/sqlite-profile-read-source.test.ts",
       "scope": "legacy",
       "blob": "6231ad2a4345e993cd0cabb117e7755123501540",
       "evidence": "静态引擎范围（NOT_RUN）：L188/220/241 SQLite内存库；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/static-stream-lifecycle.test.ts",
+      "scope": "legacy",
+      "blob": "db5e1efa5bfbe66e710a726b5357cf282951c9bb",
+      "evidence": "静态引擎范围（NOT_RUN）：L83 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/status-domain.test.ts",
@@ -1540,6 +2134,24 @@
       "scope": "legacy",
       "blob": "8c2d8dd25bcb7cb61fa66c588d46ce7cb18a3dbe",
       "evidence": "静态引擎范围（NOT_RUN）：L37/131 SqliteDriver实际 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/status-loop.test.ts",
+      "scope": "legacy",
+      "blob": "aeb6a2ba56d3c1f9b8cd4fdc3466c8dc0a4ff33a",
+      "evidence": "静态引擎范围（NOT_RUN）：L31 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/status-ui.test.ts",
+      "scope": "neutral",
+      "blob": "617fc332d7006b131735949e1ca308ff8d80a9c6",
+      "evidence": "静态引擎范围（NOT_RUN）：L34 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/status-ws.test.ts",
+      "scope": "legacy",
+      "blob": "6d67c0164d4a7aa8812a05b44e0616c896158dc0",
+      "evidence": "静态引擎范围（NOT_RUN）：L27 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/storage-entrypoint-drain.test.ts",
@@ -1578,10 +2190,40 @@
       "evidence": "静态引擎范围（NOT_RUN）：L29/33 SQLite实际 driver 与 control；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/t5-restart-http.test.ts",
+      "scope": "legacy",
+      "blob": "0cc6cddf3f2a3b52c055d02ff3752835de334138",
+      "evidence": "静态引擎范围（NOT_RUN）：L109–185 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/t5-restart-recovery.test.ts",
       "scope": "legacy",
       "blob": "fcd0cbad50087b45cffc3e25ba3b248a1b05a4ed",
       "evidence": "静态引擎范围（NOT_RUN）：L52 SqliteDriver实际 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/t8-human-wake.test.ts",
+      "scope": "legacy",
+      "blob": "b9c37d793caffca273def0255e6067fd128bfe70",
+      "evidence": "静态引擎范围（NOT_RUN）：L71–126 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/takeover-evidence-verifier.test.ts",
+      "scope": "legacy",
+      "blob": "8b050370dfd23ea784eb5e5881777cc7f2a13dec",
+      "evidence": "静态引擎范围（NOT_RUN）：L70 实际 identityFixture(sqlite)；其余摘要/拒绝值不应删除；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/takeover-plan-artifact.test.ts",
+      "scope": "legacy",
+      "blob": "4efd8c67e3f011fec6d4496f24e5ebd32d01252c",
+      "evidence": "静态引擎范围（NOT_RUN）：L57 L53–92 调用 commitAP1Fixture，helper L5–6 明确 identityFixture(sqlite,21)，实际 DB；纯结构断言需保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/takeover-plan-producer.test.ts",
+      "scope": "neutral",
+      "blob": "8c7589887e5210479cf0d6abc5b5239720c84366",
+      "evidence": "静态引擎范围（NOT_RUN）：L54–100 构造并投影 canonical JSON 计划、digest/codec，无实际提交或 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/task-authoritative-refresh-ui.test.ts",
@@ -1594,6 +2236,30 @@
       "scope": "legacy",
       "blob": "5887d66c4022dc40565134de3c723ed41fafb30e",
       "evidence": "静态引擎范围（NOT_RUN）：L42 identityFixture() 默认SQLite；L222+ 模拟浏览器控制仍须保留；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/task-scroll-ui.test.ts",
+      "scope": "neutral",
+      "blob": "aa985b049666bccbc08bf032598144e96cd09c3d",
+      "evidence": "静态引擎范围（NOT_RUN）：L15 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/task-ui.test.ts",
+      "scope": "neutral",
+      "blob": "d381312510ff38b375d40aada9de3addac0797bb",
+      "evidence": "静态引擎范围（NOT_RUN）：L33–408 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/tasks-authz.test.ts",
+      "scope": "neutral",
+      "blob": "6b19819945278f2b556aeff7a720dfd3278a3800",
+      "evidence": "静态引擎范围（NOT_RUN）：L7–13 authorize 纯 Actor/target 规则，不建立数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/tasks-candidate.test.ts",
+      "scope": "neutral",
+      "blob": "e57f05823ce50f381c731968164e07872652c140",
+      "evidence": "静态引擎范围（NOT_RUN）：L27–117 隔离临时 Git 仓库、固定 diff/commit/canary，无数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/tasks-http.test.ts",
@@ -1650,6 +2316,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L3–4 读取JS并vm运行；L39–87 测试偏好和存储模拟，无数据库；仅审计，未取得执行资格。"
     },
     {
+      "path": "tests/theme-settings-ui.test.ts",
+      "scope": "neutral",
+      "blob": "ba7e029c8433127a97d3bbd2b2a30f28dc402254",
+      "evidence": "静态引擎范围（NOT_RUN）：L23 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/toast-store.test.ts",
       "scope": "neutral",
       "blob": "49fd11a3f542e2530d8bb2d27e21fbf06611ffe4",
@@ -1660,6 +2332,18 @@
       "scope": "mixed",
       "blob": "3240622144c71a91267602b2c8e33d7c6f2d57bb",
       "evidence": "静态引擎范围（NOT_RUN）：L74 SQLite；L86–91 实际 PG；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/v25-add-column-ddl.test.ts",
+      "scope": "neutral",
+      "blob": "39aa1444a0b51f3d0f9de0e94f7776603fa3124f",
+      "evidence": "静态引擎范围（NOT_RUN）：L5–31 buildV25AddColumnDdl 的单条 ALTER TABLE 字符串/digest 值生成，不执行；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-catalog-digests.test.ts",
+      "scope": "legacy",
+      "blob": "4a02bc9a470fd7c0c77e029c306d1ad196bc63ab",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–11 identityFixture(sqlite) 与 native SQLite Database(file) 原生读写；纯值断言必须保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/v25-create-index-ddl.test.ts",
@@ -1674,10 +2358,46 @@
       "evidence": "静态引擎范围（NOT_RUN）：L7 SQLite内存库执行guard；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/v25-rebuild-guard.test.ts",
+      "scope": "neutral",
+      "blob": "29a081ef232b7cec7acf7e5484b85f4fd47874a0",
+      "evidence": "静态引擎范围（NOT_RUN）：L11–17 冻结列合同与合成 view 额外列判断，不执行 DDL；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-actions.test.ts",
+      "scope": "neutral",
+      "blob": "75c2049a584223c0fe7c0705c01a93f34f36792c",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–38 buildV25TakeoverActions/Steps 输入值与引用/digest，不执行；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/v25-takeover-apply.test.ts",
       "scope": "legacy",
       "blob": "a9e95f0cfc9bea94a3055811b26255e637af81ae",
       "evidence": "静态引擎范围（NOT_RUN）：L26/42/65/84/99 SQLite内存库；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-archive.test.ts",
+      "scope": "legacy",
+      "blob": "9adc798df1a926c24e41b5bb5fa5b283b1a05303",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–34 identityFixture(sqlite) 与 native SQLite Database(file) 原生读写；纯值断言必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-artifacts.test.ts",
+      "scope": "legacy",
+      "blob": "ee121d95b98b5b3c0ee19d808d7749810c7d37ac",
+      "evidence": "静态引擎范围（NOT_RUN）：L16–17 identityFixture(sqlite) 与 native SQLite Database(file) 原生读写；纯值断言必须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-command.test.ts",
+      "scope": "neutral",
+      "blob": "446dcd91df64a605d7d9644bc3443490e78db4ac",
+      "evidence": "静态引擎范围（NOT_RUN）：L22–26 parseControllerCommand 仅结构值解析，未调真实 controller；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-commit.test.ts",
+      "scope": "neutral",
+      "blob": "aa6baa9e561c96b5127f354468f1878c31b8619c",
+      "evidence": "静态引擎范围（NOT_RUN）：L26–55 L16–37 mockTx 使用本地 row 和 SQL 正则模拟 CAS；真实 commit consumer 仍只接 mock transaction，不开启 DB；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/v25-takeover-completion.test.ts",
@@ -1690,6 +2410,54 @@
       "scope": "legacy",
       "blob": "a5c7e704110324d8aea7578eac420fa34082b561",
       "evidence": "静态引擎范围（NOT_RUN）：L27 固定 serviceFixture(\"sqlite\")，L100–102 SQLite descriptor/实际 raw库；若存在纯值/控制断言需保留，不表示整文件可删除；仅审计，未取得执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-journal.test.ts",
+      "scope": "neutral",
+      "blob": "451b8c6fc86c61201dbab3eda6411ac0b378b5cf",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–34 buildV25TakeoverJournal 的合成前态/引用值构造；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-migration.test.ts",
+      "scope": "neutral",
+      "blob": "cc80c7ac7cd09f6ca6e8805f7eca8c78de6ee01c",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–26 contract/artifact/operations 纯值构造，不执行 SQL；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-steps.test.ts",
+      "scope": "neutral",
+      "blob": "d785d91442887eeb3216fbc36a319e9004589905",
+      "evidence": "静态引擎范围（NOT_RUN）：L27–50 buildV25TakeoverSteps/verifiedTargetSchemaRef 仅计划值与引用；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-takeover-target-schema.test.ts",
+      "scope": "legacy",
+      "blob": "619303af407175e58a62fe51f7d5086477a02f79",
+      "evidence": "静态引擎范围（NOT_RUN）：L48–104 verifySqliteTargetSchema 明确真实内存 SQLite，L105–109 执行 CREATE TABLE/读 catalog；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-target-ddl-materializer.test.ts",
+      "scope": "legacy",
+      "blob": "1e07c48c60980777c9b8523eb420297a64af8cdb",
+      "evidence": "静态引擎范围（NOT_RUN）：L40–108 materializer L142 调 verifySqliteTargetSchema，真实内存 SQLite；mock store 非数据库隔离替代；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-target-schema-loader.test.ts",
+      "scope": "neutral",
+      "blob": "d67647b82c0b68cdbcdbd7f7ced34c6b900af62f",
+      "evidence": "静态引擎范围（NOT_RUN）：L23–44 L17–21 假 store 返回 JSON，loadVerifiedTargetSchemas 仅验证引用，不打开数据库；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/v25-target-schema-publisher.test.ts",
+      "scope": "legacy",
+      "blob": "db1a0a0742e198de982f5fe2d2e4bd200a8e76d5",
+      "evidence": "静态引擎范围（NOT_RUN）：L54–92 publisher L46 调 verifySqliteTargetSchema，真实内存 SQLite；非仅假 store；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/websocket.test.ts",
+      "scope": "legacy",
+      "blob": "0dffbfd070d75d6a87a15d75823f1d6405d2da28",
+      "evidence": "静态引擎范围（NOT_RUN）：L14 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/work-event-lifecycle-postgres.test.ts",
@@ -1721,6 +2489,12 @@
       "scope": "postgres",
       "blob": "58d2896a493c80d99f3fd89cd3cda38e62ce23e5",
       "evidence": "静态引擎范围（NOT_RUN）：L21–26 WL09 固定 PG identityFixture；L34–50 WL10/11 源目标 m1Postgres 均PG，专用测试URL防护仍需独立资格；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/work-event-migration.test.ts",
+      "scope": "legacy",
+      "blob": "6cf20eb01c8c9fb70a8a7298e10bcd8bc4b473d2",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–19 WL09 identityFixture(sqlite)，WL10/11 m1Sqlite source/target 真实 SQLite；PG counterpart 独立；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/workspace-api.test.ts",
