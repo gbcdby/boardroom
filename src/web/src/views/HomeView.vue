@@ -321,7 +321,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             />
           </div>
           <div class="graph-footer">
-            <ul class="graph-legend" aria-label="关系图图例"><li><span class="legend-line" aria-hidden="true"></span>协作关系</li><li><span class="legend-line legend-arrow" aria-hidden="true"></span>消息方向</li><li><span class="legend-dot ok" aria-hidden="true"></span>连接正常</li></ul>
+            <ul class="graph-legend" aria-label="关系图图例"><li><span class="legend-line" aria-hidden="true"></span>协作关系</li><li><span class="legend-line legend-arrow" aria-hidden="true"></span>消息方向</li><li><span class="legend-dot ok" aria-hidden="true"></span>MCP 连接正常</li></ul>
             <p class="graph-layer-status small muted" data-testid="p01-message-layer-status">{{ messageLayerStatus }}</p>
             <div class="graph-controls" role="group" aria-label="画布操作">
               <button type="button" aria-label="缩小画布" data-testid="p01-zoom-out" :disabled="graphLoading || !!graphError || graph.groups.length === 0 || graphZoom <= GRAPH_ZOOM_MIN" @click="changeGraphZoom(-1)">−</button>
@@ -403,7 +403,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
         <template v-else>
           <section v-if="selectedMemberId || selectedGroupId" class="panel side-panel conversation-panel" aria-labelledby="conversation-title" data-testid="p02-conversation">
             <div class="side-heading"><h2 id="conversation-title">群内检查器<span class="real-chip">仅 Boardroom 消息</span></h2><button type="button" class="inspector-close" aria-label="关闭会话检查器" @click="closeConversation"><AppIcon name="close" :size="16" /></button></div>
-            <div class="conv-person"><span class="avatar conv-avatar" :class="`avatar-${selectedNode?.avatar ?? 0}`">{{ selectedNode?.initials ?? '群' }}</span><span class="conv-person-copy"><strong>{{ inspectorState?.memberName ?? inspectorState?.groupName ?? '未选择' }}</strong><small>{{ inspectorState?.memberName ? `${inspectorState?.groupName} · ` : '' }}真实群绑定 · 未接入宿主完整会话</small></span><span v-if="selectedNode" class="status-badge" :class="selectedNode.tone === 'active' ? 'active' : selectedNode.tone === 'wait' ? 'wait' : 'ok'">{{ selectedNode.status }}</span></div>
+            <div class="conv-person"><span class="avatar conv-avatar" :class="[`avatar-${selectedNode?.avatar ?? 0}`, { 'connection-ok': selectedNode?.connectionHealthy }]">{{ selectedNode?.initials ?? '群' }}</span><span class="conv-person-copy"><strong>{{ inspectorState?.memberName ?? inspectorState?.groupName ?? '未选择' }}</strong><small>{{ inspectorState?.memberName ? `${inspectorState?.groupName} · ` : '' }}真实群绑定 · 未接入宿主完整会话</small><small v-if="selectedNode">{{ selectedNode.connectionLabel ?? "连接未观测" }}</small></span><span v-if="selectedNode" class="status-badge" :class="selectedNode.tone">{{ selectedNode.status }}</span></div>
             <button type="button" class="conv-task" aria-disabled="true" title="阶段 2 未接通" @click="explainUnavailable('当前任务')"><span class="conv-task-icon"><AppIcon name="layers" :size="16" /></span><span>当前任务：未接入（阶段 2）</span><AppIcon name="chevron" :size="14" /></button>
             <p class="conv-sync muted small">仅展示已持久保存且允许读取的 Boardroom 群消息：发送者、正文、来源消息 ID 与时间。UI 阅读标记不代表业务送达、领取或完成。</p>
             <div class="conv-tabs" role="tablist" aria-label="群内检查器内容"><button type="button" role="tab" aria-selected="true">会话</button><button type="button" role="tab" aria-selected="false" aria-disabled="true" @click="explainUnavailable('活动')">活动（未接通）</button><button type="button" role="tab" aria-selected="false" aria-disabled="true" @click="explainUnavailable('产物')">产物（未接通）</button></div>
@@ -474,9 +474,9 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 .real-chip { display: inline-block; margin-left: 8px; padding: 2px 7px; border-radius: 5px; background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); font-size: .68rem; font-weight: 600; vertical-align: middle; }
 .graph-empty { margin: 0; padding: 30px 16px; border: 1px dashed var(--border); border-radius: 10px; font-size: .86rem; line-height: 1.7; text-align: center; overflow-wrap: anywhere; }.graph-empty a { color: var(--accent); }
 .graph-canvas { flex: none; display: block; height: auto; min-height: 0; border: 0; border-radius: 0; background: transparent; padding: 0; overflow: visible; }
-.avatar:not(.avatar-0)::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); border: 2px solid var(--card-bg); }
+.avatar.connection-ok::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); border: 2px solid var(--card-bg); }
 .status-badge { flex: none; font-size: .7rem; padding: 2px 7px; border-radius: 20px; white-space: nowrap; font-weight: 600; }
-.status-badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }.status-badge.active { color: var(--accent); background: var(--accent-soft); }.status-badge.wait { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.status-badge.idle { color: var(--muted); background: var(--surface-subtle); }.status-badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }.status-badge.active { color: var(--accent); background: var(--accent-soft); }.status-badge.wait { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .graph-canvas :deep(.graph-canvas-shell) { min-height: 0; }
 .graph-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 14px; }
 .graph-layer-status { margin: 0; font-size: .78rem; overflow-wrap: anywhere; }

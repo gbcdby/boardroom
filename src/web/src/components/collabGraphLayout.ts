@@ -5,6 +5,8 @@ export interface GraphMemberVM {
   name: string;
   initials: string;
   status: string;
+  connectionLabel?: string;
+  connectionHealthy?: boolean;
   tone: GraphTone;
   avatar: number;
   role?: string | undefined;
