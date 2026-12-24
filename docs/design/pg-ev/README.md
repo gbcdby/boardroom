@@ -23,3 +23,7 @@ python3 -B .agents/skills/worker-tla/scripts/run_tlc.py \
 ```
 
 No fairness/liveness claim, no actual catalog/DDL/lock/ArtifactStore/canonical byte identity proof, no A/K composition or unbounded concurrency claim. The current implementation must independently establish required closed authority, same-transaction physical evidence and atomic commit; unsupported authority remains BLOCKED. Real tests and release remain unverified.
+
+## Current implementation boundary
+
+The detached read-only catalog observation component is implemented; actual catalog facts from isolated PostgreSQL are distinct from qualification of a production source. See [closed-authority proof obligations (O2 R2)](o2-authority-proof-r2.md) and [source pins](source-pins.txt). The current product is **BLOCKED_AUTHORITY**: no public migration execution, Commit B, PUT, terminal activation or new release.

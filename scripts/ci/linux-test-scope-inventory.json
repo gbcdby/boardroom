@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 476,
-  "digest": "3fe4d0c744e2ea613d4cd669387253db97f309cccd840c24e975197ee1e415d8",
+  "count": 477,
+  "digest": "d373c4817873b69994fc65bb13609243dc6b28a503455e5bcf13a6fd1d4e55a4",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -2056,6 +2056,12 @@
       "scope": "legacy",
       "blob": "90e80c330b35b141a9ece975c0ca92757a8453c3",
       "evidence": "静态引擎范围（NOT_RUN）：L23/55/81/93 SqliteDriver 实际创建/重开/reader；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/pg-takeover-catalog-observer.test.ts",
+      "scope": "neutral",
+      "blob": "6528a273f6ff654855651996a0a6aa3d03beb754",
+      "evidence": "静态引擎范围（NOT_RUN，非执行资格）：测试仅 Node 标准库/Zod 与固定 mock 查询；纯目录 fact 解析和 P 比较，不连接 DB 或执行 SQL。独立实际 task-owned PG16 观察证据另存，不使本 mock 测试成为 actual DB qualification。固定源依赖 blobs：src/server/storage/maintenance/pg-takeover-observe.ts=dbaa553fa7e9965db0a2b50259418ea185690c18；src/server/identity/pg-takeover-key-plan.ts=ca06b7c1a5db6eab36b7dc4f52d0f07f0ae1cd90；src/server/identity/internal/m2-durable-catalog.json=d9dba51daf7503a8dc4bb724f4430b734fb5ecfe。"
     },
     {
       "path": "tests/pg-takeover-contract.test.ts",
