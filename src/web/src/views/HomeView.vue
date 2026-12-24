@@ -278,7 +278,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 
     <div class="collab-workspace">
       <div class="collab-main">
-        <section v-if="activeView === 'members'" class="panel graph-panel" aria-label="协作关系图（当前项目真实数据）">
+        <section v-show="activeView === 'members'" class="panel graph-panel" aria-label="协作关系图（当前项目真实数据）">
           <div class="graph-canvas" data-testid="p01-graph-canvas">
             <p v-if="graphError" class="graph-empty error" role="alert" data-testid="p01-graph-error">关系图读取失败：{{ graphError }} <button type="button" class="text-button" @click="loadGraph()">重试</button></p>
             <p v-else-if="graphLoading" class="graph-empty muted" role="status" data-testid="p01-graph-loading">正在读取当前项目的真实成员与群…</p>
@@ -303,7 +303,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
                 {{ group.name }} <span class="small muted">{{ !group.members.length ? "暂无成员" : group.id && collapsedGroupIds.has(group.id) ? `已折叠 · 隐藏 ${group.members.length} 名成员` : `已展开 · ${group.members.length} 名成员` }}</span>
               </button>
             </section>
-            <!-- 保持画布实例跨刷新存活：新逻辑 ID 才能触发一次流动标记，历史重载不重放。 -->
+            <!-- 保持画布实例跨同项目 tab 切换和刷新存活：新逻辑 ID 才能触发一次流动标记，历史重载不重放。 -->
             <CollabGraphCanvas
               v-show="!graphError && !graphLoading && graph.groups.length > 0"
               :data="filteredCanvasData"
@@ -331,7 +331,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             </div>
           </div>
         </section>
-        <section v-else class="panel taskflow-panel" aria-labelledby="taskflow-title" data-testid="p03-taskflow">
+        <section v-if="activeView === 'tasks'" class="panel taskflow-panel" aria-labelledby="taskflow-title" data-testid="p03-taskflow">
           <div class="section-heading">
             <h2 id="taskflow-title">任务流转<span class="real-chip">真实数据</span></h2>
             <span class="board-scope small muted" data-testid="p03-board-source">来源：当前项目「{{ graphScopeName || '未选择项目' }}」的只读任务 API</span>

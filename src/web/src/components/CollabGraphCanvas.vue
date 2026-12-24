@@ -71,6 +71,7 @@ const avatarCache = new Map<number, HTMLImageElement>();
 let observer: ResizeObserver | null = null;
 let frame = 0;
 let disposed = false;
+let resetScrollPending = false;
 
 interface Palette {
   fg: string; muted: string; border: string; cardBg: string; surfaceSubtle: string;
@@ -464,7 +465,9 @@ function draw(): void {
   const shellElement = shell.value;
   const element = canvas.value;
   if (!shellElement || !element || disposed) return;
-  const viewportWidth = Math.max(1, Math.round(shellElement.clientWidth));
+  // 同项目任务视图隐藏画布时宽度为零；不要重算几何、清空原横滚或消耗动画帧。
+  const viewportWidth = Math.round(shellElement.clientWidth);
+  if (viewportWidth <= 0) return;
   if (width.value !== viewportWidth) width.value = viewportWidth;
   const graph = layout.value;
   const size = displaySize.value;
@@ -514,8 +517,13 @@ function onMove(event: MouseEvent): void {
 function measure(): void {
   const element = shell.value;
   if (!element) return;
-  const next = Math.max(1, Math.round(element.clientWidth));
+  const next = Math.round(element.clientWidth);
+  if (next <= 0) return;
   if (width.value !== next) width.value = next;
+  if (resetScrollPending && viewport.value) {
+    viewport.value.scrollLeft = 0;
+    resetScrollPending = false;
+  }
   scheduleDraw();
 }
 onMounted(() => {
@@ -550,7 +558,11 @@ watch(() => [
 // 缩放只重画当前布局，不触发消息登记/重播。仅显式适应画布或切项目重置横向视图。
 watch(() => props.zoom, scheduleDraw);
 watch(() => props.collapsedGroupIds, scheduleDraw);
-watch(() => props.fitRevision, () => { if (viewport.value) viewport.value.scrollLeft = 0; }, { flush: "post" });
+watch(() => props.fitRevision, () => {
+  // 隐藏期间项目切换/fit 不把旧横滚带入下一次可见画布。
+  resetScrollPending = true;
+  measure();
+}, { flush: "post" });
 </script>
 
 <template>

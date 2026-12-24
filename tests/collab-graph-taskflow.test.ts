@@ -166,3 +166,9 @@ test("任务卡内容模型、可访问名与选中态非颜色标记有静态�
   assert.match(home, /@media \(max-width: 1200px\) \{ \.board-scope \{ white-space: normal; \} \}/);
   assert.doesNotMatch(board, /\.board-scope/);
 });
+
+test("成员/任务切换隐藏而不是卸载已有真实画布", async () => {
+  const home = await readFile(new URL("../src/web/src/views/HomeView.vue", import.meta.url), "utf8");
+  assert.match(home, /<section v-show="activeView === 'members'" class="panel graph-panel"/);
+  assert.match(home, /<section v-if="activeView === 'tasks'" class="panel taskflow-panel"/);
+});
