@@ -2072,8 +2072,8 @@
     {
       "path": "tests/pg-client.test.ts",
       "scope": "neutral",
-      "blob": "efd76fbdf7b2f21684763114906e2c88185c0109",
-      "evidence": "静态范围：固定实际纯 JavaScript pg 模块导入与 NODE_PG_FORCE_NATIVE 显式拒绝；禁止 native/旧数据库模块解析、不创建连接池或 Client、不使用 DSN、不连接数据库。PostgresDriver import seam only；不代表其他入口或 PG native integration 验收。"
+      "blob": "ba54b2afb611cd82d87b6f6047101277b18d610a",
+      "evidence": "静态范围：固定实际纯 JavaScript pg 模块导入与 NODE_PG_FORCE_NATIVE 显式拒绝；覆盖 PostgresDriver、maintenance adapter、source client 及 Memory reader child 的 import-only 路径；禁止 native/旧数据库模块解析与网络连接，不创建连接池或 Client、不使用 DSN、不启动 worker IPC。仅移除测试内新增的 message/disconnect handlers；不代表真实 PG 业务或维护验收。"
     },
     {
       "path": "tests/pg-takeover-authority-gate.test.ts",

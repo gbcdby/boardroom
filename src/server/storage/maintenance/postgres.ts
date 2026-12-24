@@ -3,7 +3,7 @@ import { channel } from "node:diagnostics_channel";
 import { constants, fstatSync, type BigIntStats } from "node:fs";
 import { lstat, open, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Client } from "pg";
+import { Client } from "../../db/pg-client.ts";
 import type { DbTransaction, DbRow } from "../../db/driver.ts";
 import { renderPlaceholders } from "../../db/dialect.ts";
 import { assertOrdinaryPostgresDatabase, assertOrdinaryPostgresSchema, parseStorageMaintenanceState, readPostgresMaintenanceState, StorageMaintenanceError, type StorageMaintenanceState } from "../admission.ts";
