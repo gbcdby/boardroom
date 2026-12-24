@@ -17,18 +17,54 @@ import { registerStorageSourceClient } from "../../src/server/storage/source-cli
 import type { OperationMutex } from "../../src/server/storage/maintenance/types.ts";
 const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
 
+/** Dedicated admin contact only; no source database, filesystem or fixture allocation. */
+export async function openPostgresAuditAdmin(requirePreparedTransactions = false) {
+  const testUrl = maintenanceTestPostgresUrl();
+  if (!testUrl) throw new Error("explicit private PostgreSQL URL required");
+  const admin = new Client({ connectionString: testUrl });
+  admin.on("error", () => {});
+  try {
+    await admin.connect();
+    if (requirePreparedTransactions) {
+      const result = await admin.query("SHOW max_prepared_transactions");
+      const value: unknown = result.rows[0]?.max_prepared_transactions;
+      assert(result.rows.length === 1 && typeof value === "string" &&
+        /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= 2_147_483_647,
+        "the private PostgreSQL audit fixture must enable real prepared transactions");
+    }
+    return { testUrl, admin };
+  } catch (error) {
+    try { await admin.end(); }
+    catch (cleanup) { throw new AggregateError([error, cleanup], "PostgreSQL audit preflight and admin cleanup failed", { cause: error }); }
+    throw error;
+  }
+}
+
 /** Real private database and ordinary registration. The fixture alone creates its v2 enter anchor. */
 export async function postgresAuditFixture(encoding: "UTF8" | "LATIN1" | "SQL_ASCII" = "UTF8",
   options?: { clientCount?: number; beforeRegister?: (descriptor: { kind: "postgres"; connectionString: string }) => Promise<void>;
-    configSource?: "file" | "none" }) {
-  const testUrl = maintenanceTestPostgresUrl();
-  if (!testUrl) throw new Error("explicit private PostgreSQL URL required");
+    configSource?: "file" | "none"; requirePreparedTransactions?: boolean }) {
+  const { testUrl, admin } = await openPostgresAuditAdmin(options?.requirePreparedTransactions === true);
   const database = `br_a12b_${randomUUID().replaceAll("-", "")}`;
-  const directory = await realpath(await mkdtemp(path.join(tmpdir(), "br-source-audit-pg-")));
-  const dataDir = path.join(directory, "data"); await mkdir(dataDir);
+  let ownedDirectory: string | undefined;
+  let directory: string;
+  let dataDir: string;
+  try {
+    ownedDirectory = await mkdtemp(path.join(tmpdir(), "br-source-audit-pg-"));
+    directory = await realpath(ownedDirectory);
+    dataDir = path.join(directory, "data"); await mkdir(dataDir);
+  } catch (error) {
+    // Both owners are independent; one failed cleanup cannot suppress the other.
+    const failures: unknown[] = [error];
+    try { await admin.end(); } catch (cleanup) { failures.push(cleanup); }
+    if (ownedDirectory !== undefined) {
+      try { await rm(ownedDirectory, { recursive: true }); } catch (cleanup) { failures.push(cleanup); }
+    }
+    if (failures.length > 1) throw new AggregateError(failures, "PostgreSQL audit allocation and cleanup failed", { cause: error });
+    throw error;
+  }
   const sourceUrl = new URL(testUrl); sourceUrl.pathname = `/${database}`;
   const descriptor = { kind: "postgres" as const, connectionString: sourceUrl.toString() };
-  const admin = new Client({ connectionString: testUrl }); admin.on("error", () => {}); await admin.connect();
   const clients = new Set<Client>(); let created = false;
   let adapter: Awaited<ReturnType<typeof createPostgresMaintenanceAdapter>> | undefined;
   let sourceClient: Awaited<ReturnType<typeof registerStorageSourceClient>> | undefined;
@@ -115,5 +151,6 @@ export async function postgresAuditFixture(encoding: "UTF8" | "LATIN1" | "SQL_AS
 
 export function protocolPostgresAuditFixture(encoding: Parameters<typeof postgresAuditFixture>[0] = "UTF8",
   options: Parameters<typeof postgresAuditFixture>[1] = {}) {
-  return postgresAuditFixture(encoding, { configSource: process.platform === "darwin" ? "none" : "file", ...options });
+  return postgresAuditFixture(encoding, { configSource: process.platform === "darwin" ? "none" : "file", ...options,
+    requirePreparedTransactions: true });
 }
