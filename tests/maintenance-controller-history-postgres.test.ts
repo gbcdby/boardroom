@@ -6,7 +6,8 @@ import { protocolPostgresAuditFixture as postgresAuditFixture } from "./fixtures
 import { controllerWriterFixture, historicalControllerProcess, historicalControllerRow } from "./fixtures/maintenance-controller-history.ts";
 import type { ControllerCommandScope } from "../src/server/storage/maintenance/controller-write.ts";
 import type { SourceLock } from "../src/server/storage/maintenance/types.ts";
-const pgTest = process.env.AGENT_STUDIO_PG_TEST_URL ? test : test.skip;
+import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "./helpers/decisions-test-postgres-url.ts";
+const pgTest = maintenanceTestPostgresUrl() ? test : test.skip;
 
 // Only these new capture/restore engineering fixtures use the Linux source-FD bridge.
 // The existing native audit cases keep their original cross-platform gate.

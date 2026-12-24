@@ -7,7 +7,8 @@ import { applyUntrustedControlSql, controlSqlOutcome, resolveUntrustedControlSql
 import { createPostgresMaintenanceAdapter } from "../src/server/storage/maintenance/postgres.ts";
 import { MaintenanceFailure } from "../src/server/storage/maintenance/error.ts";
 import type { SourceLock } from "../src/server/storage/maintenance/types.ts";
-const pgTest = process.env.AGENT_STUDIO_PG_TEST_URL ? test : test.skip;
+import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "./helpers/decisions-test-postgres-url.ts";
+const pgTest = maintenanceTestPostgresUrl() ? test : test.skip;
 const invokeQuery = (query: typeof Client.prototype.query, client: Client, args: unknown[]) => Reflect.apply(query, client, args) as Promise<QueryResult>;
 const invokeEnd = (end: typeof Client.prototype.end, client: Client) => Reflect.apply(end, client, []) as Promise<void>;
 
