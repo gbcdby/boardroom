@@ -2390,8 +2390,8 @@
     {
       "path": "tests/scope-mutation-ui.test.ts",
       "scope": "neutral",
-      "blob": "85502836d065f9031f39feb87f3c5da100b3883c",
-      "evidence": "静态引擎范围（NOT_RUN）：L37–221 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+      "blob": "f8d781c479d3f0eeb01c2fadde55a362f71d3c0e",
+      "evidence": "静态引擎范围（NOT_RUN）：L37–221 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。 L219+ 真RouterView内存卸载重建、当前项目负责人筛选与状态/布局并存、草稿保护和跨项目恢复。 固定 TasksView.vue=60d295d2a436205a54a47d702a4285fe26759c5d；useTaskListViewState.ts=92e5d88ca000c829b892e3fd9086245cd0115f38；无实际DB/HTTP。"
     },
     {
       "path": "tests/settings-http.test.ts",
@@ -2636,8 +2636,8 @@
     {
       "path": "tests/task-ui.test.ts",
       "scope": "neutral",
-      "blob": "d381312510ff38b375d40aada9de3addac0797bb",
-      "evidence": "静态引擎范围（NOT_RUN）：L33–408 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+      "blob": "8b10442208a12521a74b3a07a7ed705f64353897",
+      "evidence": "静态引擎范围（NOT_RUN）：L33–408 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。 L420+ 真SFC/内存renderer注入null/非空不可用/状态/列表/看板/清空控件，筛选零读取写入。 固定 TasksView.vue=60d295d2a436205a54a47d702a4285fe26759c5d；useTaskListViewState.ts=92e5d88ca000c829b892e3fd9086245cd0115f38；无实际DB/HTTP。"
     },
     {
       "path": "tests/tasks-authz.test.ts",
