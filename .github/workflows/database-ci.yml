@@ -87,7 +87,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Unrelated Issue closures must not replace the queued authorized run.
+  # All Issue controls use run-id isolation: no unrelated or forged closure can
+  # replace a queued manual or owner-control run. Each PG job owns its service.
   group: >-
     ${{ github.repository_id == '1428690613' && github.event_name == 'workflow_dispatch' &&
         github.ref == 'refs/heads/main' && github.actor_id == '137158171' && github.actor == 'gbcdby' &&
@@ -645,20 +646,26 @@ jobs:
 
   dispatch-scope:
     name: PostgreSQL · 显式入口与历史退役门禁
-    # 唯一例外是 MB1 自己的互斥准入。手动无模式也必须明确失败；
-    # 仅旧 #390 的真实所有者关闭事件分配一个轻量拒绝 runner。
+    # MB1 retains its separate exclusive admission. Fixed owner Issue
+    # controls select only the three main PG lanes; #390 remains retired.
     if: >-
       ${{ (github.event_name == 'workflow_dispatch' && inputs.mb1_isolation != true) ||
-          (github.repository_id == '1428690613' && (github.event_name == 'issues' &&
+          (github.repository_id == '1428690613' && github.event_name == 'issues' &&
             github.ref == 'refs/heads/main' && github.event.action == 'closed' &&
-            github.event.issue.state_reason == 'completed' &&
-            github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
+            github.event.issue.state == 'closed' && github.event.issue.state_reason == 'completed' &&
             github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
-            github.triggering_actor == 'gbcdby')) }}
+            github.actor_id == '137158171' && github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
+            ((github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726') ||
+             (github.run_attempt == '1' && ((github.event.issue.number == 519 && format('{0}', github.event.issue.id) == '7248061001') ||
+              (github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') ||
+              (github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    outputs:
+      mode: ${{ steps.admission.outputs.mode }}
     steps:
       - name: 核对平台事件与唯一显式模式，不从 Issue 正文取指令
+        id: admission
         env:
           PG_WEB_ONLY: ${{ inputs.postgres_web_only }}
           PG_REGRESSIONS: ${{ inputs.postgres_regressions }}
@@ -716,15 +723,32 @@ jobs:
               type(sender.get("id")) is not int or sender["id"] != 137158171 or
               sender.get("login") != "gbcdby"):
               deny()
+          def publish(mode, scope):
+              # Only fixed constants are emitted. Never derive a selector from
+              # Issue body/title/labels, input, ref, or arbitrary command.
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("mode=" + mode + "\n")
+              print("scope=" + scope + " source=" + os.environ["GITHUB_SHA"] + " run=" + os.environ["GITHUB_RUN_ID"])
+
           if os.environ["GITHUB_EVENT_NAME"] == "issues":
               issue = payload.get("issue")
               if (payload.get("action") != "closed" or type(issue) is not dict or
-                  type(issue.get("id")) is not int or issue["id"] != 7078908726 or
-                  type(issue.get("number")) is not int or issue["number"] != 390 or
-                  issue.get("state") != "closed" or issue.get("state_reason") != "completed"):
+                  type(issue.get("id")) is not int or type(issue.get("number")) is not int or
+                  issue.get("state") != "closed" or issue.get("state_reason") != "completed" or
+                  "inputs" in payload):
                   deny()
-              print("RETIRED/NOT_RUN: #390 historical mixed full matrix; choose an explicit PostgreSQL mode.")
-              raise SystemExit(1)
+              identity = (issue["number"], issue["id"])
+              if identity == (390, 7078908726):
+                  print("RETIRED/NOT_RUN: #390 historical mixed full matrix; choose an explicit PostgreSQL mode.")
+                  raise SystemExit(1)
+              fixed = {(519, 7248061001): ("c1-private", "PARTIAL_PG"),
+                       (520, 7248061300): ("memory-data", "memory-data"),
+                       (521, 7248062404): ("postgres-web-only", "postgres-web-only")}
+              if identity not in fixed or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+                  deny()
+              publish(*fixed[identity])
+              print("control_issue=%d/%d" % identity)
+              raise SystemExit(0)
           if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
               deny()
           defaults = {
@@ -779,7 +803,7 @@ jobs:
                                             os.environ.get("GITHUB_RUN_ATTEMPT") != "1"):
               deny()
           scope = "memory-data" if preset == "memory-data" else modes[mode][1]
-          print("scope=" + scope + " source=" + os.environ["GITHUB_SHA"] + " run=" + os.environ["GITHUB_RUN_ID"])
+          publish(preset if mode == "postgres_regressions" else scope, scope)
           PY
 
   browser-preview-scope:
@@ -1452,7 +1476,7 @@ jobs:
   browser-dependencies:
     name: 浏览器同候选依赖准备
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true && inputs.postgres_regressions != true }}
+    if: ${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'postgres-web-only' }}
     runs-on: ubuntu-24.04
     cache-mode: none
     env:
@@ -1531,7 +1555,7 @@ jobs:
   postgres-regressions:
     name: PostgreSQL C1 · PARTIAL_PG · ${{ matrix.entry }}
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true && (inputs.postgres_regression_preset == 'c1-private' || inputs.postgres_regression_preset == '') }}
+    if: ${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'c1-private' }}
     permissions:
       contents: read
     cache-mode: none
@@ -1649,7 +1673,7 @@ jobs:
   postgres-memory-data:
     name: PostgreSQL Memory Data · 38 fixed assertions
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true && inputs.postgres_regression_preset == 'memory-data' && github.run_attempt == '1' }}
+    if: ${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'memory-data' && github.run_attempt == '1' }}
     permissions:
       contents: read
     cache-mode: none
@@ -2102,7 +2126,7 @@ jobs:
   managed-web-browser:
     name: Chromium · 工作台与托管 Agent 页面
     needs: [dispatch-scope, browser-dependencies]
-    if: ${{ !cancelled() && needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true && inputs.postgres_regressions != true }}
+    if: ${{ !cancelled() && needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'postgres-web-only' }}
     runs-on: ubuntu-24.04
     cache-mode: none
     timeout-minutes: 15

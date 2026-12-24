@@ -24,11 +24,13 @@ spec = importlib.util.spec_from_file_location('linux_isolation', Path(__file__).
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true"
-BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
+# Both owner manual dispatch and exact permanent Issue controls are mapped
+# to a fixed mode by dispatch-scope before any browser job can allocate.
+BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'postgres-web-only'"
+BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} }}}}"
 FULL_MATRIX_IF = "${{ false }}"
 FULL_MATRIX_AGGREGATE_IF = "${{ false }}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && {BROWSER_MATRIX} }}}}"
 
 
 

@@ -24,10 +24,14 @@ test("historical jobs remain defined but unconditionally retired; #390 cannot al
     "github.event.sender.id == 137158171", "github.event.sender.login == 'gbcdby'", "github.triggering_actor == 'gbcdby'"])
     assert.ok(gate.if.includes(marker), marker);
   const expectedAdmission = "${{ (github.event_name == 'workflow_dispatch' && inputs.mb1_isolation != true) || " +
-    "(github.repository_id == '1428690613' && (github.event_name == 'issues' && github.ref == 'refs/heads/main' && " +
-    "github.event.action == 'closed' && github.event.issue.state_reason == 'completed' && github.event.issue.number == 390 && " +
-    "format('{0}', github.event.issue.id) == '7078908726' && github.event.sender.id == 137158171 && " +
-    "github.event.sender.login == 'gbcdby' && github.triggering_actor == 'gbcdby')) }}";
+    "(github.repository_id == '1428690613' && github.event_name == 'issues' && github.ref == 'refs/heads/main' && " +
+    "github.event.action == 'closed' && github.event.issue.state == 'closed' && github.event.issue.state_reason == 'completed' && " +
+    "github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' && " +
+    "github.actor_id == '137158171' && github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' && " +
+    "((github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726') || " +
+    "(github.run_attempt == '1' && ((github.event.issue.number == 519 && format('{0}', github.event.issue.id) == '7248061001') || " +
+    "(github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') || " +
+    "(github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404'))))) }}";
   assert.equal(gate.if.replace(/\s+/g, " ").trim(), expectedAdmission, "unrelated Issue closures must pre-skip");
   assert.doesNotMatch(workflow.concurrency.group, /boardroom-manual-ci-main|github.event_name == 'issues'/);
   assert.match(workflow.concurrency.group, /format\('boardroom-ignored-\{0\}', github\.run_id\)/);
@@ -67,13 +71,13 @@ test("every non-MB1 executable job is behind the explicit dispatch gate, with ex
   for (const id of ["browser-preview-scope", "browser-preview-producer", "browser-preview-consumer", "browser-preview-aggregate"])
     assert.match(workflow.jobs[id].if, /github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true/, id);
   for (const id of ["browser-dependencies", "managed-web-browser"])
-    assert.match(workflow.jobs[id].if, /needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true/, id);
+    assert.match(workflow.jobs[id].if, /needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'postgres-web-only'/, id);
 });
 
 test("C1 private regression retains exact three groups and owned PostgreSQL service", () => {
   const c1 = workflow.jobs["postgres-regressions"];
   assert.equal(c1.needs, "dispatch-scope");
-  assert.match(c1.if, /needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true/);
+  assert.match(c1.if, /needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'c1-private'/);
   assert.deepEqual(c1.strategy.matrix.entry, ["c1-private-commit", "c1-private-cleanup", "c1-private-prefix"]);
   assert.equal(c1.strategy["fail-fast"], false);
   assert.deepEqual(c1.services.postgres.ports, ["55432:5432"]);
@@ -85,10 +89,10 @@ test("fixed memory data mode is disjoint from default C1 and runs only trusted e
   assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data"]);
   assert.equal(inputs.postgres_regression_preset.default, "c1-private");
   const c1 = workflow.jobs["postgres-regressions"];
-  assert.match(c1.if, /inputs.postgres_regression_preset == 'c1-private' \|\| inputs.postgres_regression_preset == ''/);
+  assert.match(c1.if, /needs.dispatch-scope.outputs.mode == 'c1-private'/);
   const job = workflow.jobs["postgres-memory-data"];
   assert.equal(job.needs, "dispatch-scope");
-  assert.match(job.if, /inputs.postgres_regression_preset == 'memory-data' && github.run_attempt == '1'/);
+  assert.match(job.if, /needs.dispatch-scope.outputs.mode == 'memory-data' && github.run_attempt == '1'/);
   assert.deepEqual(job.permissions, { contents: "read" });
   assert.equal(job["cache-mode"], "none");
   assert.equal(job.strategy, undefined);
@@ -155,6 +159,7 @@ test("actual #390 gate fails RETIRED/NOT_RUN only for the exact authorized histo
 test("actual dispatch gate truth table rejects no mode, conflicting modes and every retired flag, accepts only fixed engine-free preparation modes", () => {
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-mode-"));
   const path = join(root, "event.json");
+  const output = join(root, "output");
   const base = { full_matrix: "false", macos_native: "false", mb1_isolation: "false", postgres_web_only: "false",
     postgres_regressions: "false", browser_preview: "false", candidate_mode: "false",
     browser_preview_candidate: "", candidate_preset: "maintenance-pg-regressions", candidate_pr: "", candidate_head: "", candidate_base: "", candidate_tree: "" };
@@ -162,14 +167,15 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
   const run = (fields: Record<string, unknown>, overrides: NodeJS.ProcessEnv = {}, raw?: string) => {
     const inputs = { ...base, ...fields };
     writeFileSync(path, raw ?? JSON.stringify({ ...payloadBase, inputs }));
+    writeFileSync(output, "");
     const result = spawnSync("bash", ["-c", gate.steps[0].run], { env: { ...process.env, ...owner,
-      GITHUB_EVENT_PATH: path, PG_WEB_ONLY: String(inputs.postgres_web_only ?? "false"),
+      GITHUB_EVENT_PATH: path, GITHUB_OUTPUT: output, PG_WEB_ONLY: String(inputs.postgres_web_only ?? "false"),
       PG_REGRESSIONS: String(inputs.postgres_regressions ?? "false"),
       PG_REGRESSION_PRESET: String((inputs as Record<string, unknown>).postgres_regression_preset ?? "c1-private"),
       BROWSER_PREVIEW: String(inputs.browser_preview ?? "false"), CANDIDATE_MODE: String(inputs.candidate_mode ?? "false"), ...overrides },
       encoding: "utf8", timeout: 5000 });
     assert.ifError(result.error);
-    return result;
+    return { ...result, modeOutput: readFileSync(output, "utf8") };
   };
   try {
     for (let bits = 0; bits < 16; bits++) {
@@ -180,6 +186,7 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
       const pass = [1, 2, 4, 8].includes(bits);
       if (bits === 8) assert.match(result.stdout, /scope=candidate-pg/);
       assert.equal(result.status === 0, pass, JSON.stringify({ fields, stderr: result.stderr }));
+      assert.equal(result.modeOutput, pass ? `mode=${({1:"postgres-web-only",2:"c1-private",4:"browser-preview",8:"candidate-pg"} as Record<number,string>)[bits]}\n` : "");
       if (!pass) assert.match(result.stdout, /NOT_RUN/);
       for (const flag of ["full_matrix", "macos_native"]) {
         const retired = run({ ...fields, [flag]: "true" });
@@ -193,6 +200,7 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
     const memoryResult = run(memory);
     assert.equal(memoryResult.status, 0, memoryResult.stderr);
     assert.match(memoryResult.stdout, /scope=memory-data/);
+    assert.equal(memoryResult.modeOutput, "mode=memory-data\n");
     assert.match(run({ postgres_regressions: "true" }).stdout, /scope=PARTIAL_PG/);
     assert.match(run({ postgres_regressions: "true", postgres_regression_preset: "c1-private" }).stdout, /scope=PARTIAL_PG/);
     for (const bad of [

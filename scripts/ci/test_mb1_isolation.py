@@ -122,7 +122,9 @@ class Tests(unittest.TestCase):
                 else:
                     payload["inputs"]=dict(INPUTS,mb1_isolation=mb1,postgres_web_only=web,postgres_regressions=c1)
                 path.write_text(json.dumps(payload))
-                env=dict(os.environ,**ENV,GITHUB_EVENT_PATH=str(path),PG_WEB_ONLY=web,PG_REGRESSIONS=c1)
+                output=Path(d)/"output"
+                output.write_text("")
+                env=dict(os.environ,**ENV,GITHUB_EVENT_PATH=str(path),GITHUB_OUTPUT=str(output),PG_WEB_ONLY=web,PG_REGRESSIONS=c1)
                 env["GITHUB_EVENT_NAME"]=event
                 r=subprocess.run(["bash","-c",gate],env=env,capture_output=True)
                 self.assertEqual(r.returncode==0,ok,(event,web,c1,mb1,r.stderr))

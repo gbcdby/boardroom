@@ -1756,6 +1756,44 @@ def candidate_receipt(entry, source, temporary, run_id, attempt):
     return receipt, paths
 
 
+def require_owned_pg_issue(job):
+    """Revalidate the true bounded event, never spoof workflow_dispatch."""
+    expected = {'postgres-regressions': (519, 7248061001),
+                'postgres-memory-data': (520, 7248061300)}.get(job)
+
+    def unique_object(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError('duplicate event key')
+            value[key] = item
+        return value
+
+    def invalid_constant(_):
+        raise ValueError('invalid JSON constant')
+
+    try:
+        with open(os.environ['GITHUB_EVENT_PATH'], 'rb') as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError('event too large')
+        event = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object,
+                           parse_constant=invalid_constant)
+    except (OSError, KeyError, UnicodeError, ValueError, RecursionError) as error:
+        raise IsolationError('Invalid fixed PG Issue event') from error
+    if type(event) is not dict:
+        raise IsolationError('Invalid fixed PG Issue event')
+    repo, sender, issue = (event.get(key) for key in ('repository', 'sender', 'issue'))
+    if (expected is None or os.environ.get('GITHUB_RUN_ATTEMPT') != '1' or
+        type(repo) is not dict or type(repo.get('id')) is not int or repo['id'] != 1428690613 or
+        type(sender) is not dict or type(sender.get('id')) is not int or sender['id'] != 137158171 or
+        sender.get('login') != 'gbcdby' or type(issue) is not dict or
+        type(issue.get('number')) is not int or type(issue.get('id')) is not int or
+        (issue['number'], issue['id']) != expected or event.get('action') != 'closed' or
+        issue.get('state') != 'closed' or issue.get('state_reason') != 'completed' or 'inputs' in event):
+        raise IsolationError('Invalid fixed PG Issue identity or mode')
+
+
 def hosted_context(entry):
     job = os.environ.get('GITHUB_JOB')
     # Only the job that owns an entry may launch it. Both runner jobs need
@@ -1765,12 +1803,18 @@ def hosted_context(entry):
     if not sys.platform.startswith('linux') or os.getuid() == 0 or \
        os.environ.get('GITHUB_ACTIONS') != 'true' or not allowed_job:
         raise IsolationError('This launcher requires the nonroot Linux GitHub Actions job for the fixed entry')
-    if job in ('postgres-regressions', 'postgres-memory-data') and any(os.environ.get(key) != value for key, value in {
-        'GITHUB_REPOSITORY': 'gbcdby/boardroom', 'GITHUB_REPOSITORY_ID': '1428690613',
-        'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
-        'GITHUB_ACTOR_ID': '137158171', 'GITHUB_ACTOR': 'gbcdby', 'GITHUB_TRIGGERING_ACTOR': 'gbcdby',
-    }.items()):
-        raise IsolationError('Fixed main PG runner requires the exact owner main manual job')
+    if job in ('postgres-regressions', 'postgres-memory-data'):
+        if any(os.environ.get(key) != value for key, value in {
+            'GITHUB_REPOSITORY': 'gbcdby/boardroom', 'GITHUB_REPOSITORY_ID': '1428690613',
+            'GITHUB_REF': 'refs/heads/main', 'GITHUB_ACTOR_ID': '137158171',
+            'GITHUB_ACTOR': 'gbcdby', 'GITHUB_TRIGGERING_ACTOR': 'gbcdby',
+        }.items()):
+            raise IsolationError('Fixed main PG runner requires the exact owner main job')
+        event = os.environ.get('GITHUB_EVENT_NAME')
+        if event == 'issues':
+            require_owned_pg_issue(job)
+        elif event != 'workflow_dispatch':
+            raise IsolationError('Fixed main PG runner requires manual or exact owner Issue control')
     run_id, attempt = os.environ.get('GITHUB_RUN_ID', ''), os.environ.get('GITHUB_RUN_ATTEMPT', '')
     if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not re.fullmatch(r'[1-9][0-9]{0,9}', attempt):
         raise IsolationError('Missing exact hosted run identity')
