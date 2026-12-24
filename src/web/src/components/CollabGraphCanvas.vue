@@ -2,12 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useTheme } from "../composables/useTheme.ts";
 import {
-  hitTestMember, hitTestGroup, layoutGraph,
+  hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan,
   type GraphCanvasData, type GraphLayout, type GraphMemberVM, type GraphTone, type Rect,
 } from "./collabGraphLayout.ts";
 import {
   MESSAGE_ANIMATION_MS, buildMessageDirectionLayer, messageAggregateLabel, messageMarkerLabel,
-  resolveMessagePresentation, type MessageDirectionLayer,
+  resolveMessagePresentation, visibleMessageCounts, type MessageDirectionLayer,
 } from "../composables/messageDirectionLayer.ts";
 
 const props = defineProps<{
@@ -33,6 +33,10 @@ const relationLayer = computed(() => props.relationLayer ?? true);
 const messageLayer = computed(() => props.messageLayer ?? true);
 const markers = computed(() => messageLayer.value ? direction.value.markers : []);
 const aggregates = computed(() => messageLayer.value ? direction.value.aggregates : []);
+// 筛选只改呈现；原 messageDirection 仍用于登记已见 ID/播放时钟。
+const visibleGroupIds = computed(() => new Set(props.data.groups.map(group => group.id)));
+const accessibleMessages = computed(() => direction.value.traceable.filter(item => visibleGroupIds.value.has(item.groupId)));
+const accessibleAggregates = computed(() => direction.value.aggregates.filter(item => visibleGroupIds.value.has(item.groupId)));
 const accessibleMembers = computed(() => props.data.groups.flatMap(group => group.members.map(member => ({ member, groupName: group.name }))));
 const reducedMotion = ref(typeof window !== "undefined" && typeof window.matchMedia === "function"
   && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -45,8 +49,9 @@ let motionQuery: MediaQueryList | null = null;
 const ariaLabel = computed(() => {
   const groups = props.data.groups.map(group => group.name).join("、");
   const lead = props.data.root?.name ? `项目负责人${props.data.root.name}` : "未配置项目负责人";
+  const counts = visibleMessageCounts(direction.value, visibleGroupIds.value);
   const layer = messageLayer.value
-    ? `真实消息 ${direction.value.totalCount} 条，可见标记 ${markers.value.length} 条${direction.value.overflowCount ? `，聚合 ${direction.value.overflowCount} 条` : ""}`
+    ? `项目真实消息 ${counts.projectTotal} 条，当前显示标记 ${counts.markers} 条${counts.aggregated ? `，聚合 ${counts.aggregated} 条` : ""}`
     : `消息层已关闭，真实消息 ${direction.value.totalCount} 条仍照常更新`;
   return `协作关系图：${lead}；${groups ? `群组：${groups}` : "当前没有可读取的群组"}。${layer}${presentation.value.animate ? "" : "；动态已暂停，静态箭头与计数仍可读"}。节点来自真实只读数据；点击成员或群入口查看该群已保存的 Boardroom 消息。`;
 });
@@ -229,11 +234,9 @@ function drawEdges(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
   for (let row = 0; row < graph.rowTrunkYs.length; row += 1) {
     const trunkY = graph.rowTrunkYs[row];
     if (trunkY === undefined || trunkY < 0) continue;
-    const rowGroups = graph.groups.filter(group => group.row === row);
-    if (!rowGroups.length) continue;
-    const centers = rowGroups.map(group => group.x + group.w / 2);
-    const left = centers[0]!;
-    const right = centers[centers.length - 1]!;
+    const span = rowTrunkSpan(graph, row);
+    if (!span || span.left === span.right) continue;
+    const { left, right } = span;
     ctx.moveTo(left, trunkY);
     ctx.lineTo(right, trunkY);
   }
@@ -572,7 +575,7 @@ watch(() => [
       >查看{{ item.member.name }}（{{ item.groupName }}）的成员会话</button>
       <div role="group" aria-label="真实消息方向标记">
         <button
-          v-for="item in direction.traceable"
+          v-for="item in accessibleMessages"
           :key="`message-${item.id}`"
           type="button"
           :data-message-id="item.id"
@@ -584,7 +587,7 @@ watch(() => [
       </div>
       <div role="group" aria-label="同方向聚合消息计数">
         <button
-          v-for="item in direction.aggregates"
+          v-for="item in accessibleAggregates"
           :key="`aggregate-${item.key}`"
           type="button"
           :data-aggregate-key="item.key"

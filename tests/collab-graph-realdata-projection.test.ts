@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { GroupDto, MemberDto, MemberStatusDto, MessageDto, OrgNodeDto, ProjectDto } from "../src/web/src/api/client.ts";
 import type { RuntimeViewDto } from "../src/web/src/api/runtimes.ts";
-import { buildCollabGraphSnapshot, toGraphCanvasData } from "../src/web/src/composables/collabGraphProjection.ts";
+import { buildCollabGraphSnapshot, toGraphCanvasData, filterGraphCanvasGroup } from "../src/web/src/composables/collabGraphProjection.ts";
 
 function member(id: string, name: string, projectId = "p1"): MemberDto {
   return {
@@ -92,6 +92,16 @@ test("同名 Agent 在不同群保留两个真实节点，不按姓名合并", (
   assert.ok(ids.includes("g1:agent-same"));
   assert.ok(ids.includes("g2:agent-other"));
   assert.notEqual(canvas.groups[0]!.members[0]!.name, undefined);
+  // A view filter must keep real group/member identity, not merge names or
+  // modify the source snapshot. A missing/revoked ID never produces a node.
+  const before = structuredClone(canvas);
+  const filtered = filterGraphCanvasGroup(canvas, "g2");
+  assert.deepEqual(filtered.groups.map(g => g.id), ["g2"]);
+  assert.equal(filtered.groups[0]!.members[0]!.id, "g2:agent-other");
+  assert.strictEqual(filtered.groups[0], canvas.groups[1]);
+  assert.deepEqual(filterGraphCanvasGroup(canvas, "not-authorized").groups, []);
+  assert.strictEqual(filterGraphCanvasGroup(canvas, null), canvas);
+  assert.deepEqual(canvas, before);
 });
 
 test("消息边保留真实逻辑 ID、时间与 sender→群方向，不生成私聊边", () => {

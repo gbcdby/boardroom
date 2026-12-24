@@ -135,3 +135,12 @@ export function messageMarkerLabel(marker: MessageDirectionMarker): string {
 export function messageAggregateLabel(aggregate: MessageDirectionAggregate): string {
   return `同向聚合：${aggregate.sender} 发往 ${aggregate.groupName}，${aggregate.count} 条；最新 ${messageTimeLabel(aggregate.latestCreatedAt)}；消息 ID ${aggregate.messageIds.join("、")}`;
 }
+
+/** 表现层计数，不重建方向层或改变原逻辑消息 ID/已见时钟。 */
+export function visibleMessageCounts(layer: MessageDirectionLayer, groupIds: ReadonlySet<string | undefined>) {
+  return {
+    markers: layer.markers.filter(marker => groupIds.has(marker.groupId)).length,
+    aggregated: layer.aggregates.reduce((count, item) => count + (groupIds.has(item.groupId) ? item.count : 0), 0),
+    projectTotal: layer.totalCount,
+  };
+}

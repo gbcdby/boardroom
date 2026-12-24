@@ -5,7 +5,7 @@ import type { RuntimeViewDto } from "../src/web/src/api/runtimes.ts";
 import { buildCollabGraphSnapshot, toGraphCanvasData, type MessageEdge } from "../src/web/src/composables/collabGraphProjection.ts";
 import {
   MAX_VISIBLE_MESSAGE_MARKERS, MESSAGE_ANIMATION_MS,
-  buildMessageDirectionLayer, mergeMessageEdges, resolveMessagePresentation,
+  buildMessageDirectionLayer, mergeMessageEdges, resolveMessagePresentation, visibleMessageCounts,
 } from "../src/web/src/composables/messageDirectionLayer.ts";
 
 const BASE = Date.UTC(2026, 10, 22, 4, 0, 0);
@@ -156,4 +156,16 @@ test("减少动态与暂停只改变表现：静态箭头/计数替代流动，�
   assert.equal(layer.totalCount, 2);
   assert.equal(resolveMessagePresentation(true, true).animate, false);
   assert.equal(layer.totalCount, 2);
+});
+
+test("群筛选计数区分当前可见标记、所选群聚合及项目真实总数", () => {
+  const layer = buildMessageDirectionLayer([
+    edge("g1-new", "g1", "m1", 4000), edge("g2-new", "g2", "m1", 3000),
+    edge("g1-old", "g1", "m1", 2000), edge("g2-old", "g2", "m1", 1000),
+  ], { maxMarkers: 2 });
+  const before = structuredClone(layer);
+  assert.deepEqual(visibleMessageCounts(layer, new Set(["g1"])), { markers: 1, aggregated: 1, projectTotal: 4 });
+  assert.deepEqual(visibleMessageCounts(layer, new Set(["g1", "g2"])), { markers: 2, aggregated: 2, projectTotal: 4 });
+  assert.deepEqual(visibleMessageCounts(layer, new Set()), { markers: 0, aggregated: 0, projectTotal: 4 });
+  assert.deepEqual(layer, before);
 });
