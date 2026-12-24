@@ -38,10 +38,11 @@ def seed(page, origin):
         request(page, origin, "PUT", f"/api/org/nodes/{root_node['id']}/assignee", {"memberId": members[0]["id"]})
         request(page, origin, "PUT", f"/api/org/nodes/{child['id']}/assignee", {"memberId": members[1]["id"]})
         groups = [request(page, origin, "POST", f"/api/projects/{pid}/groups", {"name": label, "participantMemberIds": [m["id"] for m in members]})["group"] for label in ["产品协作", "设计讨论"]]
-        fixture_message_ids = []
+        fixture_message_ids = {group["id"]: [] for group in groups}
         for group, text in zip(groups, ["新的协作从这里开始。\n先整理目标，再一起推进。", "这条消息只属于设计讨论。"]):
             message = request(page, origin, "POST", f"/api/groups/{group['id']}/messages", {"senderMemberId": members[0]["id"], "text": text})["message"]
             record_fixture_message_id(fixture_message_ids, message, group["id"])
+            expected_fixture_message_ids(fixture_message_ids, 1, group["id"])
         expected_fixture_message_ids(fixture_message_ids, 2)
         records.append({"project": project, "members": members, "groups": groups, "fixtureMessageIds": fixture_message_ids})
     return records
@@ -949,6 +950,8 @@ def exercise_workbench_scope(page, origin, records, output, report):
             message = request(page,origin,"POST",f"/api/groups/{group_a}/messages",{"senderMemberId":records[0]["members"][0]["id"],"text":"工作台切换时的独立合成消息"})["message"]
             record_fixture_message_id(records[0]["fixtureMessageIds"], message, group_a)
             expected_fixture_message_ids(records[0]["fixtureMessageIds"], 3)
+            expected_fixture_message_ids(records[0]["fixtureMessageIds"], 2, group_a)
+            expected_fixture_message_ids(records[0]["fixtureMessageIds"], 1, group_b)
         expect(page.get_by_test_id("p01-graph-refreshing")).to_be_visible()
         page.wait_for_function("paths=>paths.every(path=>window.__scopeProbe.some(r=>r.path===path&&r.captured))",arg=paths)
         page.on("request",collect)
@@ -1123,6 +1126,13 @@ def exercise_canvas_zoom(page, origin, records, output, report):
     page.set_viewport_size({"width":1440,"height":1000})
 
 
+def assert_graph_message_facts(page, expected_ids, project_total):
+    """Verify exact write-derived marker IDs and project total; no DOM-derived expectations."""
+    expect(page.get_by_test_id("p01-message-accessible")).to_have_count(len(expected_ids))
+    page.wait_for_function("""ids => JSON.stringify([...document.querySelectorAll('[data-testid=p01-message-accessible]')].map(el=>el.dataset.messageId).sort())===JSON.stringify(ids)""", arg=expected_ids, timeout=5000)
+    expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text(f"当前显示 {len(expected_ids)} 条标记 · 项目共 {project_total} 条")
+
+
 def exercise_group_fold(page, origin, records, output, report):
     """真实快照内折叠只改变画布成员行，搜索/检查器/消息事实仍保持。"""
     pid = records[0]["project"]["id"]
@@ -1142,17 +1152,13 @@ def exercise_group_fold(page, origin, records, output, report):
     # message in this project. Verify all exact returned IDs, independent of
     # message ordering, both before and after folding (never infer from DOM).
     expected_ids = expected_fixture_message_ids(records[0]["fixtureMessageIds"], 3)
-    def assert_message_facts():
-        expect(page.get_by_test_id("p01-message-accessible")).to_have_count(len(expected_ids))
-        page.wait_for_function("""ids => JSON.stringify([...document.querySelectorAll('[data-testid=p01-message-accessible]')].map(el=>el.dataset.messageId).sort())===JSON.stringify(ids)""", arg=expected_ids, timeout=5000)
-        expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text(f"当前显示 {len(expected_ids)} 条标记 · 项目共 {len(expected_ids)} 条")
     for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
         page.set_viewport_size({"width":width,"height":height})
         page.emulate_media(color_scheme=color,reduced_motion="reduce")
         page.goto(origin+"/")
         expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
         expect(fold).to_be_enabled()
-        assert_message_facts()
+        assert_graph_message_facts(page, expected_ids, 3)
         settle_viewport(page,width,height)
         original_height = canvas.evaluate("el => el.getBoundingClientRect().height")
         page.get_by_test_id("p01-zoom-in").click()
@@ -1179,7 +1185,7 @@ def exercise_group_fold(page, origin, records, output, report):
             expect(page.get_by_test_id("p01-fold-status")).to_contain_text("隐藏 2 个群成员")
             assert canvas.get_attribute("aria-label").find(f"{group_name}已折叠 2 名成员")>=0
             expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
-            assert_message_facts()
+            assert_graph_message_facts(page, expected_ids, 3)
             expect(accessible).to_have_count(1)
             settle_viewport(page,width,height)
             if width==390:
@@ -1358,6 +1364,11 @@ def exercise_graph_tab_restore(page, origin, records, output, report):
     pid=records[0]["project"]["id"]
     gid=records[0]["groups"][0]["id"]
     group_name=records[0]["groups"][0]["name"]
+    # The earlier scoped POST belongs to this same group: two selected markers,
+    # three project messages. Preserve the exact returned identities across tabs.
+    message_ids = records[0]["fixtureMessageIds"]
+    expected_fixture_message_ids(message_ids, 3)
+    expected_ids = expected_fixture_message_ids(message_ids, 2, gid)
     page.goto(origin+f"/projects/{pid}/overview")
     page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
     canvas=page.get_by_test_id("p01-graph-canvas-element")
@@ -1390,6 +1401,7 @@ def exercise_graph_tab_restore(page, origin, records, output, report):
         page.wait_for_function("el=>el.scrollWidth>el.clientWidth",arg=viewport.element_handle())
         pan=viewport.evaluate("el=>{el.scrollLeft=Math.min(80,el.scrollWidth-el.clientWidth);return el.scrollLeft}")
         assert pan>0
+        assert_graph_message_facts(page, expected_ids, 3)
         canvas.evaluate("el=>window.__tabGraphCanvas=el")
         requests=[]
         def collect(req):
@@ -1419,7 +1431,7 @@ def exercise_graph_tab_restore(page, origin, records, output, report):
             expect(page.get_by_test_id("p02-inspector-messages")).to_be_visible()
             expect(page.get_by_test_id("p02-conversation")).to_contain_text(group_name)
             assert viewport.evaluate("el=>el.scrollLeft")==pan,(width,color,pan,viewport.evaluate("el=>el.scrollLeft"))
-            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
+            assert_graph_message_facts(page, expected_ids, 3)
             assert requests==[],requests
             key=f"graph-tab-restore-{width}-{color}"
             report["layouts"].append(layout(page,key,strict=True))
@@ -1439,6 +1451,7 @@ def exercise_graph_tab_restore(page, origin, records, output, report):
     expect(fold).to_have_attribute("aria-expanded","false")
     assert viewport.evaluate("el=>el.scrollLeft")==0
     expect(page.get_by_test_id("p02-conversation")).to_have_count(0)
+    assert_graph_message_facts(page, expected_fixture_message_ids(records[1]["fixtureMessageIds"], 2), 2)
     page.goto(origin+f"/projects/{pid}/overview")
     page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
     page.emulate_media(color_scheme="light",reduced_motion="no-preference")
@@ -1460,7 +1473,10 @@ def exercise_member_status(page, origin, records, output, report, workdir):
     binding=runtime["bindings"][0]
     assert binding["binding"]["desiredState"]=="stopped" and binding["runner"]["state"]=="stopped"
     agent_id=binding["binding"]["memberId"]
-    request(page,origin,"POST",f"/api/groups/{gid}/messages",{"senderMemberId":human["id"],"text":"只读状态验收历史消息"})
+    status_message_ids = {gid: []}
+    status_message = request(page,origin,"POST",f"/api/groups/{gid}/messages",{"senderMemberId":human["id"],"text":"只读状态验收历史消息"})["message"]
+    record_fixture_message_id(status_message_ids, status_message, gid)
+    expected_status_ids = expected_fixture_message_ids(status_message_ids, 1, gid)
     statuses=request(page,origin,"GET",f"/api/projects/{pid}/member-statuses")["memberStatuses"]
     status_by_id={item["memberId"]:item for item in statuses}
     agent=status_by_id.get(agent_id)
@@ -1503,7 +1519,7 @@ def exercise_member_status(page, origin, records, output, report, workdir):
         assert canvas.get_attribute("aria-label").count("顶级主管岗位")==1
         expect(agent_button).to_have_attribute("aria-description",f"成员状态：{agent_state}；连接：{agent_connection}")
         expect(human_button).to_have_attribute("aria-description",f"成员状态：{human_state}；连接：人工无需 MCP")
-        expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
+        assert_graph_message_facts(page, expected_status_ids, 1)
         key=f"member-status-{width}-{color}"
         report["layouts"].append(layout(page,key,strict=True))
         page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
@@ -1632,12 +1648,16 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
     expect(draft).to_be_enabled()
     report["checks"].append("UI-04: 发送身份仅含群参与者，读取失败不可发送且支持重试")
     before = request(page, origin, "GET", f"/api/groups/{group_a}/messages")["messages"]
+    expected_chat_ids = expected_fixture_message_ids(records[0]["fixtureMessageIds"], 2, group_a)
+    assert sorted(item["id"] for item in before) == expected_chat_ids
     draft.fill("输入法确认不应发送")
     draft.dispatch_event("compositionstart", {"data": "确认"})
     draft.press("Enter")
     draft.dispatch_event("compositionend", {"data": "确认"})
     page.wait_for_timeout(100)
-    assert len(request(page, origin, "GET", f"/api/groups/{group_a}/messages")["messages"]) == len(before)
+    after = request(page, origin, "GET", f"/api/groups/{group_a}/messages")["messages"]
+    assert len(after) == len(before)
+    assert sorted(item["id"] for item in after) == expected_chat_ids
     draft.fill("第一行")
     draft.press("End")
     draft.press("Shift+Enter")
