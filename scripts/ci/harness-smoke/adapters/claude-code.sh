@@ -33,21 +33,34 @@ case "${1-}" in
     mv -fT -- "$tmp/claude" "$exe"
     ;;
   preflight) preflight ;;
-  run)
+  run|skill-negative|skill-positive)
     preflight
     : "${HARNESS_PORT:?missing HARNESS_PORT}" "${HARNESS_MODEL:?missing HARNESS_MODEL}" "${HARNESS_MARKER:?missing HARNESS_MARKER}"
     [[ $HARNESS_PORT =~ ^[1-9][0-9]{0,4}$ && $HARNESS_PORT -le 65535 && $HARNESS_MODEL =~ ^[A-Za-z0-9._-]{1,64}$ && $HARNESS_MARKER =~ ^[A-Za-z0-9_\ -]{1,64}$ ]] || { echo 'Claude: invalid synthetic parameters' >&2; exit 2; }
-    cd -- "$HARNESS_DIR/work"
+    phase_work="$HARNESS_DIR/work"
+    prompt="Reply with only this exact marker: $HARNESS_MARKER"
+    skill_flags=()
+    if [[ $1 == skill-* ]]; then
+      phase_work="$HARNESS_DIR/$1-work"; phase_home="$HARNESS_DIR/$1-home"; phase_config="$HARNESS_DIR/$1-config"
+      mkdir -m 700 -- "$phase_work" "$phase_home" "$phase_config"
+      git -C "$phase_work" init -q
+      prompt=$(python3 "$(dirname -- "$0")/../native_skill.py" "$phase_work" "${1#skill-}" claude-code)
+      base_env+=(HOME="$phase_home" CLAUDE_CONFIG_DIR="$phase_config" TMPDIR="$phase_config" CLAUDE_CODE_MAX_OUTPUT_TOKENS=96)
+      skill_flags=(--setting-sources project --system-prompt "Follow the user and the native skill. No tools.")
+    else
+      skill_flags=(--setting-sources '')
+    fi
+    cd -- "$phase_work"
     shopt -s dotglob nullglob
     entries=(*)
-    ((${#entries[@]} == 0)) || { echo 'Claude: work directory not empty' >&2; exit 2; }
+    [[ $1 == skill-* ]] || ((${#entries[@]} == 0)) || { echo 'Claude: work directory not empty' >&2; exit 2; }
     stdout=$(mktemp -- "$HARNESS_DIR/.claude-result.XXXXXXXX")
     stderr=$(mktemp -- "$HARNESS_DIR/.claude-stderr.XXXXXXXX")
     trap 'rm -f -- "$stdout" "$stderr"' EXIT
     rc=0
-    timeout -k 5s 120s "${base_env[@]}" ANTHROPIC_BASE_URL="http://127.0.0.1:$HARNESS_PORT" ANTHROPIC_AUTH_TOKEN=local-smoke-only ANTHROPIC_MODEL="$HARNESS_MODEL" "$exe" -p --model "$HARNESS_MODEL" --output-format stream-json --verbose --max-turns 1 --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources '' --no-session-persistence "Reply with only this exact marker: $HARNESS_MARKER" >"$stdout" 2>"$stderr" || rc=$?
+    timeout -k 5s 120s "${base_env[@]}" ANTHROPIC_BASE_URL="http://127.0.0.1:$HARNESS_PORT" ANTHROPIC_AUTH_TOKEN=local-smoke-only ANTHROPIC_MODEL="$HARNESS_MODEL" "$exe" -p --model "$HARNESS_MODEL" --output-format stream-json --verbose --max-turns 1 --tools '' --strict-mcp-config --mcp-config '{"mcpServers":{}}' "${skill_flags[@]}" --no-session-persistence "$prompt" >"$stdout" 2>"$stderr" || rc=$?
     if ((rc != 0)); then printf 'Claude: invocation failed (exit=%s; raw output withheld)\n' "$rc" >&2; exit "$rc"; fi
-    python3 - "$stdout" "$HARNESS_MARKER" <<'PY'
+    python3 - "$stdout" "$HARNESS_MARKER" "$1" "$(dirname -- "$0")/../native_skill.py" <<'PY'
 import json, sys
 try:
     with open(sys.argv[1], encoding='utf-8') as f:
@@ -68,8 +81,13 @@ try:
     assert isinstance(value['result'], str) and value['result'].strip()
 except (OSError, ValueError, KeyError, AssertionError):
     sys.exit('Claude: invalid or incomplete one-turn result (raw output withheld)')
+if len(sys.argv) > 3 and sys.argv[3].startswith("skill-"):
+    import runpy
+    result = runpy.run_path(sys.argv[4])["assess"](value["result"], sys.argv[2], sys.argv[3][6:])
+    print(json.dumps({"adapter": "claude-code", "completed_turns": 1, "output_tokens": usage["output_tokens"], "tool_items": 0, **result}, sort_keys=True))
+    sys.exit(0 if result["semantic"] else 1)
 print('claude-code inference=completed turns=1 tools=disabled marker_match=' + ('yes' if value['result'].strip() == sys.argv[2] else 'no'))
 PY
     ;;
-  *) echo 'usage: claude-code.sh install|preflight|run' >&2; exit 2 ;;
+  *) echo 'usage: claude-code.sh install|preflight|run|skill-negative|skill-positive' >&2; exit 2 ;;
 esac

@@ -2,14 +2,14 @@
 set -euo pipefail
 umask 077
 
-[[ $# == 1 ]] || { echo 'usage: codex.sh install|preflight|run' >&2; exit 2; }
+[[ $# == 1 ]] || { echo 'usage: codex.sh install|preflight|run|skill-negative|skill-positive' >&2; exit 2; }
 : "${HARNESS_DIR:?private absolute scratch directory required}"
 [[ $HARNESS_DIR = /* && $HARNESS_DIR != / && -O $HARNESS_DIR && ! -L $HARNESS_DIR && $(stat -c %a -- "$HARNESS_DIR") == 700 ]] || exit 2
 d="$HARNESS_DIR/codex"
 cli="$d/pkg/package/vendor/x86_64-unknown-linux-musl/bin/codex"
 integrity='4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA=='
 isolated() {
-  env -i PATH=/usr/bin:/bin HOME="$d/home" CODEX_HOME="$d/config" "$@"
+  env -i PATH=/usr/bin:/bin HOME="${phase_home:-$d/home}" CODEX_HOME="${phase_config:-$d/config}" "$@"
 }
 
 case $1 in
@@ -30,13 +30,21 @@ preflight)
   isolated timeout 30s "$cli" sandbox -P :read-only -- /bin/true
   printf '%s\n' '{"adapter":"codex","readonly_preflight":true}'
   ;;
-run)
+run|skill-negative|skill-positive)
   : "${HARNESS_PORT:?}" "${HARNESS_MARKER:?}"
   model="${HARNESS_MODEL:-qwen-local}"
   [[ $HARNESS_PORT =~ ^[1-9][0-9]{0,4}$ ]] && (( HARNESS_PORT <= 65535 )) || exit 2
   [[ $model =~ ^[a-zA-Z0-9._-]{1,80}$ && $HARNESS_MARKER =~ ^[a-zA-Z0-9_]{1,80}$ ]] || exit 2
-  (set -o noclobber; : >"$d/run-started") || exit 2
-  cat >"$d/config/config.toml" <<EOF
+  (set -o noclobber; : >"$d/$1-started") || exit 2
+  phase_home="$d/home"; phase_config="$d/config"; phase_work="$d/work"
+  prompt="Reply with exactly $HARNESS_MARKER. Do not use tools."
+  if [[ $1 == skill-* ]]; then
+    phase_home="$d/$1-home"; phase_config="$d/$1-config"; phase_work="$d/$1-work"
+    mkdir -m 700 -- "$phase_home" "$phase_config" "$phase_work"
+    git -C "$phase_work" init -q
+    prompt=$(python3 "$(dirname -- "$0")/../native_skill.py" "$phase_work" "${1#skill-}" codex)
+  fi
+  cat >"$phase_config/config.toml" <<EOF
 model = "$model"
 model_provider = "loopback"
 approval_policy = "never"
@@ -55,16 +63,17 @@ requires_openai_auth = false
 request_max_retries = 0
 stream_max_retries = 0
 EOF
-  cd "$d/work"
+  cd "$phase_work"
+  output="$d/codex"; [[ $1 != skill-* ]] || output="$d/$1"
   rc=0
   isolated timeout 180s "$cli" exec --sandbox read-only --ephemeral \
     --skip-git-repo-check --json \
-    "Reply with exactly $HARNESS_MARKER. Do not use tools." \
-    </dev/null >"$d/codex.jsonl" 2>"$d/codex.stderr" || rc=$?
-  python3 - "$d/codex.jsonl" "$HARNESS_MARKER" "$rc" "$model" <<'PY'
+    "$prompt" \
+    </dev/null >"$output.jsonl" 2>"$output.stderr" || rc=$?
+  python3 - "$output.jsonl" "$HARNESS_MARKER" "$rc" "$model" "$1" "$(dirname -- "$0")/../native_skill.py" <<'PY'
 import hashlib, json, pathlib, sys
 
-path, marker, rc, model = sys.argv[1:]
+path, marker, rc, model = sys.argv[1:5]
 rc = int(rc)
 p = pathlib.Path(path)
 
@@ -132,6 +141,10 @@ tokens = turns[0].get("usage", {}).get("output_tokens") if len(turns) == 1 and i
 if (type(tokens) is not int or tokens <= 0 or len(messages) != 1
         or not isinstance(messages[0], str) or not messages[0].strip()):
     finish(False, reason="missing-or-ambiguous-turn-evidence")
+if len(sys.argv) > 5 and sys.argv[5].startswith("skill-"):
+    import runpy
+    result = runpy.run_path(sys.argv[6])["assess"](messages[0], marker, sys.argv[5][6:])
+    finish(result["semantic"], completed_turns=1, output_tokens=tokens, tool_items=0, **result)
 finish(True, completed_turns=1, output_tokens=tokens, marker_exact=(messages[0].strip() == marker),
        tool_items=0, known_catalog_warning_count=len(warnings))
 PY

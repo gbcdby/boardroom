@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import run
+import native_skill
 
 
 class HarnessContracts(unittest.TestCase):
@@ -13,6 +14,9 @@ class HarnessContracts(unittest.TestCase):
         installed = run.registry()
         self.assertEqual(installed["claude-code"], "messages")
         self.assertEqual(installed["codex"], "responses")
+
+    def test_native_skill_capabilities(self):
+        self.assertEqual(run.registry(skill_only=True), {"codex": "responses", "claude-code": "messages"})
 
     def test_registry_rejects_unsafe_or_incomplete_entries(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -25,6 +29,7 @@ class HarnessContracts(unittest.TestCase):
                 [], [{"id": "../safe", "protocol": "messages"}],
                 [{"id": "absent", "protocol": "responses"}],
                 [{"id": "safe", "protocol": "chat"}],
+                [{"id": "safe", "protocol": "responses", "native_skill": "true"}],
                 [{"id": "safe", "protocol": "responses"}] * 2,
             ):
                 reg.write_text(json.dumps({"schema": 1, "harnesses": rows}))
@@ -35,6 +40,46 @@ class HarnessContracts(unittest.TestCase):
             (adapters / "unknown.sh").touch()
             with self.assertRaises(run.ContractError):
                 run.registry(reg, adapters)
+
+    def test_native_skill_marker_contract(self):
+        marker = "BOARDROOM_" + "A" * 24
+        self.assertTrue(native_skill.assess(marker, marker, "positive")["strict_exact"])
+        fenced = native_skill.assess("```python\n" + marker + "\n```", marker, "positive")
+        self.assertTrue(fenced["semantic"])
+        self.assertFalse(fenced["strict_exact"])
+        self.assertFalse(native_skill.assess("prefix " + marker, marker, "positive")["semantic"])
+        self.assertTrue(native_skill.assess("NONE", marker, "negative")["semantic"])
+        self.assertFalse(native_skill.assess(marker, marker, "negative")["semantic"])
+        self.assertFalse(native_skill.visible_marker({"input": "NONE", "metadata": marker}, "responses", marker))
+        self.assertTrue(native_skill.visible_marker({"messages": [{"content": marker}]}, "messages", marker))
+        self.assertTrue(native_skill.visible_marker({"input": [{"content": marker}]}, "responses", marker))
+
+    def test_native_skill_request_contract(self):
+        marker = "BOARDROOM_" + "C" * 24
+        valid = {"input": [{"content": marker}], "stream": True, "tools": []}
+        self.assertTrue(native_skill.validate_request(valid, "responses", marker, "positive"))
+        self.assertFalse(native_skill.validate_request({**valid, "input": "NONE"}, "responses", marker, "negative"))
+        for invalid in ({**valid, "input": "NONE"}, {**valid, "stream": False}, {**valid, "tools": [{"type": "shell"}]}):
+            with self.assertRaises(ValueError):
+                native_skill.validate_request(invalid, "responses", marker, "positive")
+        with self.assertRaises(ValueError):
+            native_skill.validate_request(valid, "responses", marker, "negative")
+
+    def test_native_skill_phase_roots(self):
+        marker = "BOARDROOM_" + "B" * 24
+        with tempfile.TemporaryDirectory() as directory:
+            for kind, folder, prefix in (("codex", ".agents", "$"), ("claude-code", ".claude", "/")):
+                negative = Path(directory) / (kind + "-negative")
+                positive = Path(directory) / (kind + "-positive")
+                negative.mkdir()
+                positive.mkdir()
+                plain = native_skill.prepare(negative, "negative", kind, marker)
+                chosen = native_skill.prepare(positive, "positive", kind, marker)
+                self.assertFalse(list(negative.iterdir()))
+                self.assertEqual(chosen, prefix + native_skill.NAME + " " + plain)
+                self.assertNotIn(marker, chosen)
+                body = (positive / folder / "skills" / native_skill.NAME / "SKILL.md").read_text()
+                self.assertEqual(body.count(marker), 1)
 
     def test_stream_requires_real_text_completion_and_no_errors(self):
         for protocol, text, done in (
