@@ -176,22 +176,34 @@ function copyBoundedBytes(input: Uint8Array): Uint8Array {
   return actual;
 }
 
+/** Validate a detached r2 projection and its declared byte bound before
+ * storage access. It is not a journal parser or proof of an existing object. */
+export function validateV25KeyOnlyBinding(journalBinding: unknown) {
+  const route = binding.safeParse(copyData(journalBinding));
+  if (!route.success) return fail();
+  const ref = route.data.artifactRef;
+  // Reject invalid routes and unbounded sizes before a caller opens a file.
+  if (ref.sha256 !== route.data.contractDigest
+    || ref.ref !== `snapshots/${ref.sha256}/v25-takeover-migration.json`
+    || Number(ref.bytes) < 1 || Number(ref.bytes) > maxBytes) return fail();
+  return freezeData(route.data);
+}
+
 /** Read exactly the stored payload bytes, hash those bytes (not an envelope),
  * and correlate the supplied r2 journal binding. Does not access storage,
  * trust a head, run DDL, publish a ref, or change the historical r1 reader. */
 export function decodeV25KeyOnlyPayload(bytes: Uint8Array, journalBinding: unknown): KeyOnlyPayload {
-  const route = binding.safeParse(copyData(journalBinding));
-  if (!route.success) return fail();
+  const route = validateV25KeyOnlyBinding(journalBinding);
   const actual = copyBoundedBytes(bytes);
-  const ref = route.data.artifactRef, digest = sha256(actual);
+  const ref = route.artifactRef, digest = sha256(actual);
   // Ref is supplied by the future store read, not synthesized by the builder.
-  if (digest !== route.data.contractDigest || ref.sha256 !== digest
+  if (digest !== route.contractDigest || ref.sha256 !== digest
     || ref.bytes !== String(actual.byteLength)
     || ref.ref !== `snapshots/${digest}/v25-takeover-migration.json`) return fail();
   const value = checkedPayload(parseCanonical(actual));
   if (!Buffer.from(actual).equals(Buffer.from(canonicalJson(value), "utf8"))) return fail();
   for (const key of Object.keys(context) as (keyof typeof context)[]) {
-    if (canonicalJson(value[key]) !== canonicalJson(route.data[key])) return fail();
+    if (canonicalJson(value[key]) !== canonicalJson(route[key])) return fail();
   }
   return value;
 }
