@@ -30,6 +30,8 @@ Model profiles use the existing pinned repository worker-tla runner; external TL
 
 [F1 只读环境调查与受限可行性](f1-feasibility.md) 确认现有 Linux ARM64 Docker Desktop/固定 PG 镜像可作为首个独立验证目标。Docker/宿主管理员属于明确 TCB；仅网络隔离不是权限/归属证明。TCP 禁用时 helper 必须使用明确拥有且跟踪的私有 Unix socket 挂载或容器内执行，不能仅靠共享网络命名空间。实际分配、持久围栏、凭据/权限隔离、root 物理身份和耐久均待验收；其他环境不得冒称支持。
 
+[F1 局部实现候选](f1-allocator.md) 记录 #510 专属分配入口、受限 provider 和专项复验方式；只在独立审查并实际释放后供后继消费，不影响上方冻结设计/模型身份及原未释放边界。
+
 ## 执行计划与释放
 
 [五阶段任务图草案](ticket-plan-draft.md) 保留规划快照，实际 ticket 编号、当前依赖及释放条件以 #507 的记录为准。F1 真实分配/入口隔离 → F2 private schema/actual identity/root receipt → F3 唯一原生 authority/取消与未知恢复 → F4 Profile/Binding 实际管理/immutable CAS/receipt → F5 联合真实 PostgreSQL 验收。中间产物仅由总控按实际证据向下一片有限释放；三份 fresh 命名产物必须经过完整实际组合验收后独立确认，旧迁移产物继续 NOT_RELEASED。任何实际实现必须先有对应 ticket 和前置资格，不能先执行后补记录。
