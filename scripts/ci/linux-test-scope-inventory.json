@@ -187,8 +187,8 @@
     {
       "path": "tests/ci-trigger-gate.test.ts",
       "scope": "neutral",
-      "blob": "0ab0c1e7bbfab537bd3834b53c93aff9628e677c",
-      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 主模式真值表（两个固定候选 preset；C1 默认与 Memory data 独占分支），执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。 Fixed synthetic owner Issue-control #519/#520/#521 and immutable job mode output; #390 remains RETIRED/NOT_RUN. C1 requires exact IPv4-loopback-only Docker service publication; synthetic contract only, Hosted requalification NOT_RUN."
+      "blob": "e6c542452e3cf98dd83d8f928435d334f3800472",
+      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 主模式真值表（两个固定候选 preset；C1 默认与 Memory data 独占分支），执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。 Fixed synthetic owner Issue-control #519/#520/#521 and immutable job mode output; #390 remains RETIRED/NOT_RUN. C1 requires exact IPv4-loopback-only Docker service publication; synthetic contract only, Hosted requalification NOT_RUN. #530 fixed Transaction11 owner control: exact current main 384a9a4d208d97e34135c822c37f51b452b15692 / tree 859f20486057573da0f7031213cf860188b165e3; actual author candidate pure trigger contract 9/9 PASS; independent REQ/STD source review PASS; exact reviewed source merged unchanged. New fixed #529 ID 7250578916 and mutually exclusive transaction-data preset retain old owner controls, retired #390, 14 inputs, IPv4-loopback-only service and fixed data cleanup gate. This neutral file parses workflow and uses synthetic platform events only; no database, actual engine, hosted product qualification or execution eligibility is inferred."
     },
     {
       "path": "tests/ci-ubuntu-apt-https.test.ts",
