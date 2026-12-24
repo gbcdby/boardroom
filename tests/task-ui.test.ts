@@ -416,3 +416,45 @@ test("任务详情：候选失败从持久化详情展示且任务保持进行�
     assert.equal(textOf(byTestId(container, "task-state")), "进行中");
   }, { path: "/projects/project-1/tasks/task-1" });
 });
+
+test("任务待分派视图仅按当前真实 null 负责人事实筛选，与状态/布局组合且无额外请求", async () => {
+  const tasks = [
+    { ...task, id: "free", title: "未指派任务", assigneeMemberId: null },
+    { ...task, id: "assigned", title: "已指派任务" },
+    { ...task, id: "missing", title: "原成员不可用任务", assigneeMemberId: "missing-member" },
+    { ...task, id: "disabled", title: "停用成员任务", assigneeMemberId: "disabled" },
+    { ...task, id: "blocked-free", title: "未指派受阻任务", assigneeMemberId: null, state: "blocked", blockedReason: "真实阻塞" },
+    { ...task, id: "done-assigned", title: "已分派完成任务", state: "done" },
+  ];
+  const requests: { url: string; method: string }[] = [];
+  await withPage("TasksView", (url, init) => {
+    requests.push({ url, method: init?.method ?? "GET" });
+    return url.endsWith("/tasks") ? json({ tasks }) : read(url);
+  }, async container => {
+    const board = () => textOf(byTestId(container, "task-board"));
+    assert.match(board(), /原成员不可用任务/);
+    const initial = requests.length;
+    await select(byTestId(container, "task-assignee-filter"), "unassigned");
+    assert.match(board(), /未指派任务/);
+    assert.match(board(), /未指派受阻任务/);
+    assert.doesNotMatch(board(), /已指派任务|原成员不可用任务|停用成员任务|已分派完成任务/);
+    await select(byTestId(container, "task-state-filter"), "todo");
+    assert.match(board(), /未指派任务/);
+    assert.doesNotMatch(board(), /未指派受阻任务/);
+    byTestId(container, "task-list-mode").props.onClick(); await settle();
+    assert.match(board(), /未指派任务/);
+    assert.doesNotMatch(board(), /已指派任务|原成员不可用任务|停用成员任务|未指派受阻任务/);
+    await select(byTestId(container, "task-state-filter"), "done");
+    assert.match(textOf(byTestId(container, "task-filter-empty")), /没有符合筛选条件/);
+    assert.doesNotMatch(board(), /已分派完成任务/);
+    byTestId(container, "task-filter-clear").props.onClick(); await settle();
+    for (const id of ["task-state-filter", "task-assignee-filter"]) {
+      const control = byTestId(container, id);
+      assert.equal(control.options[control.selectedIndex]?.value, "");
+    }
+    assert.match(board(), /已分派完成任务/);
+    assert.equal(find(container, node => node.props["data-testid"] === "task-filter-empty"), undefined);
+    assert.equal(requests.length, initial, "筛选和布局切换只改变当前快照展示");
+    assert.ok(requests.every(request => request.method === "GET"));
+  });
+});
