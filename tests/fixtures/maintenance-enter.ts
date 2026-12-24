@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { c1FixturePostgresUrl } from "../../scripts/ci/c1-pg-private.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,7 +26,10 @@ export type PostgresBootstrap = {
 /** Only bootstraps a private source and persists P; never seeds a journal, phase, or DB anchor. */
 export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
   fixtureOptions: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; directory?: string; sessions?: boolean; drainClient?: boolean;
-    configSource?: "file" | "none"; controlFormat?: "v1" | "v2"; validLegacyConfig?: boolean; legacyBaseline?: boolean; postgresBootstrap?: PostgresBootstrap } = {}) {
+    configSource?: "file" | "none"; controlFormat?: "v1" | "v2"; validLegacyConfig?: boolean; legacyBaseline?: boolean; postgresBootstrap?: PostgresBootstrap; privatePostgresUrl?: string | undefined } = {}) {
+  // Revalidate the captured private URL before any owned filesystem/DB allocation.
+  // Other fixture callers retain the ordinary service-backed contract.
+  const postgresUrl = c1FixturePostgresUrl(kind, fixtureOptions.privatePostgresUrl);
   // Use the checkout filesystem for durable positive fixtures. Some Linux runners mount /tmp
   // as tmpfs, which is intentionally outside the production filesystem support policy.
   const directory = await realpath(fixtureOptions.directory ?? await mkdtemp(path.join(path.dirname(process.cwd()), "br-enter-")));
@@ -92,14 +96,14 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
       }
       finally { db.close(); }
     } else {
-      assert(process.env.AGENT_STUDIO_PG_TEST_URL, "explicit private PostgreSQL test URL required");
-      admin = new Client({ connectionString: process.env.AGENT_STUDIO_PG_TEST_URL }); admin.on("error", () => {}); await admin.connect();
+      assert(postgresUrl, "explicit private PostgreSQL test URL required");
+      admin = new Client({ connectionString: postgresUrl }); admin.on("error", () => {}); await admin.connect();
       const name = `br_enter_${randomUUID().replaceAll("-", "")}`;
       const bootstrap = fixtureOptions.postgresBootstrap;
       const encoding = bootstrap?.encoding ?? "UTF8";
       assert(["UTF8", "LATIN1", "SQL_ASCII"].includes(encoding));
       await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0 ENCODING '${encoding}' LC_COLLATE 'C' LC_CTYPE 'C'`); database = name;
-      const url = new URL(process.env.AGENT_STUDIO_PG_TEST_URL); url.pathname = `/${database}`; sourceUrl = url.toString();
+      const url = new URL(postgresUrl); url.pathname = `/${database}`; sourceUrl = url.toString();
       const driver = new PostgresDriver({ connectionString: sourceUrl });
       try {
         await driver.connect();
