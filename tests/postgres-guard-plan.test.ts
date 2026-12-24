@@ -35,10 +35,13 @@ const functions = [{prosrc:historicalBody,provolatile:"v",prosecdef:false,result
 const state = {singleton:1,database_instance_id:"a".repeat(32),control_root_json:null,mutex_identity_json:null,
   fence_epoch:"0",admission:"open",active_migration_id:null,plan_digest:null,owner_generation:"0",
   journal_record_ref:null,journal_digest:null,journal_sequence:"0",protocol_version:1,guard_manifest_digest:"0".repeat(64)};
-function fakeClient(install:boolean) {
+function fakeClient(install:boolean, fresh=false) {
   const calls: {sql:string, params:unknown[]}[] = [];
   const client = {query:async(sql:string,params:unknown[]=[]) => {
     calls.push({sql,params});
+    if(sql === "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name) AS fresh_managed") {
+      assert.deepEqual(params,["boardroom_fresh_internal"]); return {rows:[{fresh_managed:fresh}]};
+    }
     if(sql.startsWith("SELECT to_regclass")) return {rows:[{maintenance:"storage_maintenance",migrations:"schema_migrations"}]};
     if(sql.startsWith("SELECT * FROM storage_maintenance")) return {rows:[state]};
     if(sql === POSTGRES_GUARD_TABLE_ROWS_SQL) return {rows:tableRows};
@@ -68,7 +71,8 @@ test("old exact PG guard digests and deterministic SQL survive pure extraction",
   assert.deepEqual(postgresGuardTriggerPlan(t,[],true,1).missingTables,expectedTables);
   const install=fakeClient(true);
   await extendPostgresStorageGuards(install.client);
-  assert.deepEqual(install.calls.slice(2),[
+  assert.deepEqual(install.calls[0],{sql:"SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name) AS fresh_managed",params:["boardroom_fresh_internal"]});
+  assert.deepEqual(install.calls.slice(3),[
     {sql:POSTGRES_GUARD_TABLE_ROWS_SQL,params:[]},
     {sql:POSTGRES_GUARD_FUNCTION_ROWS_SQL,params:[]},
     {sql:`CREATE FUNCTION boardroom_storage_write_guard() RETURNS trigger LANGUAGE plpgsql VOLATILE AS $maintenance$${historicalBody}$maintenance$`,params:[]},
@@ -76,6 +80,9 @@ test("old exact PG guard digests and deterministic SQL survive pure extraction",
     ...expectedTables.map(table=>({sql:`CREATE TRIGGER "${name(table)}" BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON "${table.replaceAll('"','""')}" FOR EACH STATEMENT EXECUTE FUNCTION boardroom_storage_write_guard()`,params:[]})),
     {sql:"UPDATE storage_maintenance SET guard_manifest_digest=$1 WHERE singleton=1",params:[golden1]},
   ]);
+  const marked=fakeClient(true,true);
+  await assert.rejects(extendPostgresStorageGuards(marked.client), /fresh_managed/);
+  assert.equal(marked.calls.length,1); // No ordinary guard DDL or control row reads.
   assert.equal(postgresGuardTriggerSql('quote"table'),
     `CREATE TRIGGER "${name('quote"table')}" BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON "quote""table" FOR EACH STATEMENT EXECUTE FUNCTION boardroom_storage_write_guard()`);
 });

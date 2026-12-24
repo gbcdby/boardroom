@@ -24,13 +24,41 @@ export interface StorageMaintenanceState {
 export interface StorageAdmissionIdentity { readonly databaseInstanceId: string; readonly fenceEpoch: number }
 
 export class StorageMaintenanceError extends ConfigError {
-  readonly reason: "active" | "epoch_changed" | "metadata_invalid" | "guard_incomplete";
+  readonly reason: "active" | "epoch_changed" | "metadata_invalid" | "guard_incomplete" | "fresh_managed";
   constructor(reason: StorageMaintenanceError["reason"] = "active") {
     super(`storage_maintenance: ${reason}。普通工作未获准入。`,
       reason === "metadata_invalid" || reason === "guard_incomplete" ? "migration_incomplete" : "storage_maintenance",
-      "使用可信本地维护入口检查原数据源与 journal；不要删除门禁或切换空库。");
+      reason === "fresh_managed" ? "新安装数据库只能经可信 fresh PostgreSQL 专用入口接纳；普通连接、旧维护或迁移入口不得接管。" :
+        "使用可信本地维护入口检查原数据源与 journal；不要删除门禁或切换空库。");
     this.reason = reason;
   }
+}
+
+/** Reserved database-wide namespace: existence alone denies every ordinary route.
+ * Never rely on search_path, information_schema visibility, marker contents, caller
+ * configuration, or a claim that the database is blank. Only the separate native
+ * fresh controller may prepare/activate it; no caller override exists here. */
+const FRESH_NAMESPACE = "boardroom_fresh_internal";
+
+export function assertOrdinaryPostgresSchema(schema: string | undefined): void {
+  if (schema?.toLowerCase() === FRESH_NAMESPACE) throw new StorageMaintenanceError("fresh_managed");
+}
+
+export async function assertOrdinaryPostgresDatabase(client: Pick<PoolClient,"query">): Promise<void> {
+  let rows: readonly Record<string, unknown>[];
+  try {
+    // Schema-qualified relation, type and equality operator prevent caller search
+    // path or a shadow catalog/function from converting a positive marker to absence.
+    rows = (await client.query(
+      "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name) AS fresh_managed",
+      [FRESH_NAMESPACE],
+    )).rows;
+  } catch {
+    throw new StorageMaintenanceError("metadata_invalid");
+  }
+  if (!Array.isArray(rows) || rows.length !== 1 || typeof rows[0]?.fresh_managed !== "boolean")
+    throw new StorageMaintenanceError("metadata_invalid");
+  if (rows[0].fresh_managed) throw new StorageMaintenanceError("fresh_managed");
 }
 
 function counter(value: unknown): number {
@@ -93,6 +121,7 @@ export function readSqliteMaintenanceState(db: Database.Database, required = fal
 }
 
 export async function readPostgresMaintenanceState(client: Pick<PoolClient,"query">, options: {required?:boolean; lock?:boolean} = {}): Promise<StorageMaintenanceState | null> {
+  await assertOrdinaryPostgresDatabase(client);
   if (options.required) {
     try {return parseStorageMaintenanceState((await client.query(`SELECT * FROM storage_maintenance${options.lock ? " FOR SHARE" : ""}`)).rows);}
     catch (error) {

@@ -12,7 +12,7 @@ import { assertSqliteSourceUnchanged, databaseDriverOptions, type DatabaseDescri
   type ResolvedBoardroomEnvironment } from "../environment.ts";
 import type { RunnerFence } from "../runtime/types.ts";
 import type { OwnedProcessIdentity } from "../runtime/hosts/types.ts";
-import { assertStorageAdmission, parseStorageMaintenanceState, StorageMaintenanceError,
+import { assertOrdinaryPostgresDatabase, assertOrdinaryPostgresSchema, assertStorageAdmission, parseStorageMaintenanceState, StorageMaintenanceError,
   type StorageAdmissionIdentity, type StorageMaintenanceState } from "./admission.ts";
 import { bindStorageDrainBoundary, type StorageDrainBoundary } from "./drain-boundary.ts";
 
@@ -233,6 +233,7 @@ async function openControl(database: DatabaseDescriptor, clientId: string, requi
       };
     } catch (error) { db?.close(); throw error; }
   }
+  assertOrdinaryPostgresSchema(database.schema);
   if (database.schema !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(database.schema)) throw new StorageMaintenanceError("metadata_invalid");
   const connectionUrl = new URL(database.connectionString); connectionUrl.searchParams.set("application_name", `boardroom-control:${clientId}`);
   const client = new Client({ connectionString: connectionUrl.toString(),
@@ -248,12 +249,14 @@ async function openControl(database: DatabaseDescriptor, clientId: string, requi
     try {
       // A connectionString may itself contain options, so enforce the diagnostic
       // read-only setting on the actual session before its first source query.
+      await assertOrdinaryPostgresDatabase(reader);
       await reader.query("SET default_transaction_read_only=on");
       return await reader.query(sql, [...params]);
     } finally { await reader.end(); }
   };
   const render = (sql: string) => { let index = 0; return sql.replace(/\?/g, () => `$${++index}`); };
   try {
+    await assertOrdinaryPostgresDatabase(client);
     const identitySql = `SELECT d.oid::text AS database_oid,n.oid::text AS schema_oid,
       current_database() AS database_name,current_schema() AS schema_name
       FROM pg_database d,pg_namespace n WHERE d.datname=current_database() AND n.nspname=current_schema()`;
@@ -269,7 +272,7 @@ async function openControl(database: DatabaseDescriptor, clientId: string, requi
         { kind: "postgres", owner: "client-control", observedBackends: own }],
       async query(sql, params = []) { return (await (writable ? client.query(render(sql), [...params]) : diagnosticQuery(render(sql), params))).rows; },
       async exec(sql, params = []) { if (!writable) throw new StorageMaintenanceError("active"); return (await client.query(render(sql), [...params])).rowCount ?? 0; },
-      async begin() { if (!writable) throw new StorageMaintenanceError("active"); await client.query("BEGIN"); await client.query("SET LOCAL synchronous_commit=on"); },
+      async begin() { if (!writable) throw new StorageMaintenanceError("active"); await assertOrdinaryPostgresDatabase(client); await client.query("BEGIN"); await client.query("SET LOCAL synchronous_commit=on"); },
       async commit() { await client.query("COMMIT"); }, async rollback() { await client.query("ROLLBACK"); },
       async verifySource() {
         if (canonicalStorageJson((await (writable ? client.query(identitySql) : diagnosticQuery(identitySql))).rows[0]) !== canonicalStorageJson(original))

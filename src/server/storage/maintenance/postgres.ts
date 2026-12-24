@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { Client } from "pg";
 import type { DbTransaction, DbRow } from "../../db/driver.ts";
 import { renderPlaceholders } from "../../db/dialect.ts";
-import { parseStorageMaintenanceState, readPostgresMaintenanceState, type StorageMaintenanceState } from "../admission.ts";
+import { assertOrdinaryPostgresDatabase, assertOrdinaryPostgresSchema, parseStorageMaintenanceState, readPostgresMaintenanceState, StorageMaintenanceError, type StorageMaintenanceState } from "../admission.ts";
 import { canonicalJson, digestJson, sha256 } from "./canonical.ts";
 import { MaintenanceFailure } from "./error.ts";
 import { compatibleSourceClientWindow } from "./source-client-window.ts";
@@ -82,6 +82,8 @@ function object(value: Json): Readonly<Record<string, Json>> {
 function same(a: unknown, b: unknown): boolean { return canonicalJson(a) === canonicalJson(b); }
 function safeError(error: unknown, fallback: BlockerCode, subjectRef = "source"): MaintenanceFailure {
   if (error instanceof MaintenanceFailure) return error;
+  if (error instanceof StorageMaintenanceError && error.reason === "fresh_managed")
+    return new MaintenanceFailure("schema_guard_incomplete", "fresh-managed-source");
   const code = String((error as { code?: unknown } | null)?.code ?? "");
   return new MaintenanceFailure(code === "55P03" ? "maintenance_busy" : ["40001", "40P01"].includes(code) ? "source_changed" : fallback, subjectRef);
 }
@@ -272,6 +274,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
   async function connect(connection: PostgresConnection, sourceSession: boolean, critical = false,
     role: Session["role"] = "inspection", preserveFailure = false, onCleanupFailure?: () => void): Promise<Session> {
     assertOpen();
+    assertOrdinaryPostgresSchema(connection.schema);
     const client = new Client({ ...connection.clientConfig,
       application_name: `boardroom-maintenance:${randomUUID()}` });
     const session: Session = { client, source: sourceSession, critical, role, pid: 0, backendStart: "", ending: false, ended: false };
@@ -280,6 +283,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
     client.on("end", () => { session.ended = true; if (critical && !session.ending) invalidate(); });
     try {
       await client.connect();
+      await assertOrdinaryPostgresDatabase(client);
       await client.query(`SET search_path TO ${quote(connection.schema)},pg_catalog`);
       await client.query("SET DateStyle='ISO,YMD'; SET TimeZone='UTC'; SET bytea_output='hex'; SET extra_float_digits=3; SET IntervalStyle='postgres'");
       const row = (await client.query("SELECT pid,backend_start::text FROM pg_catalog.pg_stat_activity WHERE pid=pg_backend_pid()")).rows[0];
@@ -1284,6 +1288,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
         checkSuccess?.();
         const client = cleanup ?? target.client;
         try {
+          await assertOrdinaryPostgresDatabase(client);
           const current = (await client.query(`SELECT (pg_catalog.pg_control_system()).system_identifier::text AS system_identifier,
             d.oid::text AS database_oid,d.datname AS database_name,inet_server_addr()::text AS address,inet_server_port() AS port,
             pg_postmaster_start_time()=$1::timestamptz AS same_postmaster
@@ -1307,7 +1312,7 @@ export async function createPostgresMaintenanceAdapter(source: PostgresDescripto
           if (cleanup) await cleanup.end().catch(() => {});
           cleanup = new Client({ ...verificationConnection!.clientConfig, application_name: `boardroom-cleanup:${randomUUID()}` });
           cleanup.on("error", () => {});
-          try { await cleanup.connect(); }
+          try { await cleanup.connect(); await assertOrdinaryPostgresDatabase(cleanup); }
           catch { await cleanup.end().catch(() => {}); cleanup = undefined; }
           if (error instanceof MaintenanceFailure) invalidate();
         }
