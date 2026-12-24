@@ -112,7 +112,7 @@ class Tests(unittest.TestCase):
                 ("workflow_dispatch","false","true","false",True),
                 ("workflow_dispatch","true","false","true",False),
                 ("workflow_dispatch","false","true","true",False),
-                ("issues","false","false",None,True)]:
+                ("issues","false","false",None,False)]:
                 payload=dict(base)
                 if event=="issues":
                     payload.update(action="closed",issue={"id":7078908726,"number":390,
@@ -124,6 +124,7 @@ class Tests(unittest.TestCase):
                 env["GITHUB_EVENT_NAME"]=event
                 r=subprocess.run(["bash","-c",gate],env=env,capture_output=True)
                 self.assertEqual(r.returncode==0,ok,(event,web,c1,mb1,r.stderr))
+                if event=="issues": self.assertIn(b"RETIRED/NOT_RUN: #390",r.stdout)
 
     def test_runner_fixed_arguments_and_log_gate(self):
         args=m.create_args("owned","owned","blocked")

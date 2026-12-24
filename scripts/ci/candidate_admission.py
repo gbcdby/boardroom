@@ -189,9 +189,9 @@ def _inputs(event, controller):
              and inputs.get("postgres_web_only", "false") == "false"
              and inputs.get("postgres_regressions", "false") == "false"
              and inputs.get("mb1_isolation", "false") == "false"
-             and inputs.get("full_matrix", "true") in ("true", "false"), "conflicting_inputs")
-    # Full-matrix default remains a legacy input; the caller must select only
-    # this candidate's fixed preset when candidate_mode=true.
+             and inputs.get("full_matrix", "false") == "false", "conflicting_inputs")
+    # The retired historical full matrix cannot be selected with a candidate.
+    # The caller must select only this candidate's fixed preset.
     pr = _id(inputs["candidate_pr"])
     head, base, tree = (inputs[key] for key in (
         "candidate_head", "candidate_base", "candidate_tree"))

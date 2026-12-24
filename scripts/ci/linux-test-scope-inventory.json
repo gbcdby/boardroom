@@ -175,8 +175,8 @@
     {
       "path": "tests/ci-browser-dependencies.test.ts",
       "scope": "neutral",
-      "blob": "a7a039be31c9d5da9509a4b812dd245721a41965",
-      "evidence": "静态引擎范围（NOT_RUN）：L46–101 L23–26 读取 workflow YAML，L101 gate.run 仅受控模拟 job result/artifact ID shell，未启动 job 或 DB；workflow缺失则 skip；仅范围审计，不具备执行资格。"
+      "blob": "3dfb1eb23496fbfd7352407cad5b418773df6fa8",
+      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow YAML，核对历史全量停用及显式 PG Chromium 依赖门；gate.run 仅受控模拟 job result/artifact ID shell，未启动 job 或 DB；workflow缺失则 skip；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/ci-native-desktop-apt.test.ts",
@@ -187,8 +187,8 @@
     {
       "path": "tests/ci-trigger-gate.test.ts",
       "scope": "neutral",
-      "blob": "71f5874786a3aa700774346b0f1c4678f5797505",
-      "evidence": "静态引擎范围（NOT_RUN）：L14–263 读取 workflow 与平台事件事实；L90/L152/L215/L256 仅执行身份/候选/模式门控 shell（含既有 C1 PARTIAL_PG 与 MB1 合成隔离入口互斥门），配置 PG 名不是启动数据库；仅范围审计，不具备执行资格。"
+      "blob": "2ab0661516da598ded01abd55de7fed2be3ce8fc",
+      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 模式真值表，执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/ci-ubuntu-apt-https.test.ts",

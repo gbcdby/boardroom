@@ -28,7 +28,7 @@ const document = workflowPresent ? parseDocument(readFileSync(workflowPath, "utf
 if (document) assert.deepEqual(document.errors, [], "CI workflow must remain valid YAML");
 const jobs = (document ? (document.toJS() as { jobs: Record<string, Job> }).jobs : {}) as Record<string, Job>;
 const artifactOutput = "${{ needs.browser-dependencies.outputs.browser_dependencies_id }}";
-const fullMatrixBrowserCheckIf = "${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)) && inputs.postgres_regressions != true }}";
+const explicitPgBrowserCheckIf = "${{ !cancelled() && needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true && inputs.postgres_regressions != true }}";
 
 function ancestors(jobId: string, found = new Set<string>()): Set<string> {
   const job = jobs[jobId];
@@ -43,9 +43,10 @@ function ancestors(jobId: string, found = new Set<string>()): Set<string> {
   return found;
 }
 
-test("Linux and Chromium retain separate required checks without waiting for each other's test suite", t => {
+test("retired Linux history and explicit PostgreSQL Chromium remain separate", t => {
   if (!workflowPresent) return t.skip('云端 CI 已移除，browser job 依赖断言的验证对象不存在');
   assert.equal(jobs["database-tests"]?.name, "Node 24 · SQLite / PostgreSQL");
+  assert.equal(jobs["database-tests"]?.if, "${{ false }}");
   assert.ok(!jobs["macos-tests"], "macOS runner jobs were removed; macOS verification runs locally via ci:local");
   assert.ok(!jobs["macos-partitions"], "macOS partitions no longer run on cloud runners");
   assert.equal(jobs["managed-web-browser"]?.name, "Chromium · 工作台与托管 Agent 页面");
@@ -71,12 +72,12 @@ test("every browser dependency consumer uses the producer's artifact ID, includi
   for (const consumer of consumers) assert.equal(consumer.env?.RESOURCE_BROWSER_ARTIFACT_ID, artifactOutput);
 });
 
-test("the Chromium check stays eligible under the full-matrix condition and fails when preparation fails or produces no usable artifact ID", t => {
+test("the explicit PostgreSQL Chromium check fails when preparation fails or produces no usable artifact ID", t => {
   if (!workflowPresent) return t.skip('云端 CI 已移除，Chromium 检查条件断言的验证对象不存在');
   const browser = jobs["managed-web-browser"]!;
-  assert.equal(browser.if, fullMatrixBrowserCheckIf, "full-matrix Chromium check must not be skipped when preparation fails");
+  assert.equal(browser.if, explicitPgBrowserCheckIf, "explicit PostgreSQL Chromium check must not be skipped when preparation fails");
   assert.ok(browser.if?.startsWith("${{ !cancelled() && "), "only cancellation may skip the triggered check");
-  assert.ok(browser.if?.includes("needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)"));
+  assert.ok(browser.if?.includes("needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true"));
   assert.doesNotMatch(browser.if!, /pull_request|ci-full/);
   assert.doesNotMatch(browser.if!, /success\(\)|needs\.browser-dependencies\.result/, "preparation outcome must not gate the check");
   const gate = browser.steps[0];

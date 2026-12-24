@@ -24,12 +24,12 @@ spec = importlib.util.spec_from_file_location('linux_isolation', Path(__file__).
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true"
-BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)"
+BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true"
 BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
-FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} && inputs.postgres_regressions != true }}}}"
-FULL_MATRIX_AGGREGATE_IF = f"${{{{ always() && ({FULL_MATRIX}) && inputs.postgres_regressions != true }}}}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_IF = "${{ false }}"
+FULL_MATRIX_AGGREGATE_IF = "${{ false }}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
+
 
 
 class WholeSuiteBudgetContracts(unittest.TestCase):
@@ -560,7 +560,7 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                 env = ci.child_environment(request, Path('/owned/stage'))
                 self.assertEqual(env['GITHUB_JOB'], job)
 
-    def test_workflow_requires_every_partition_and_keeps_all_later_gates(self):
+    def test_workflow_retires_every_partition_and_preserves_historical_definitions(self):
         workflow = self.workflow()
         if workflow is None:
             self.skipTest('云端 CI 已移除，workflow 分片聚合门断言的验证对象不存在')
