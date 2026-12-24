@@ -4,6 +4,42 @@
   "digest": "9687d54ae57a219c075c0fbdb215372fd94343f2c376fe0605f5bd8e7a8dc952",
   "reviewed": [
     {
+      "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
+      "scope": "postgres",
+      "blob": "a57c352d38c01a4e36301f141db001ea55565822",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CleanupFailures('postgres')；C1 helper L130–132 对应 1 个顶层注册，仅 Linux+测试 DSN；captureFixture → enterFixture PostgreSQL 分支。sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。原始 PG DSN 派生链待严格收口，非执行资格。"
+    },
+    {
+      "path": "tests/00-maintenance-capture-failures-pg-commit.test.ts",
+      "scope": "postgres",
+      "blob": "a2cac08b27900b5d467bfb8092e0c222191b2617",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CommitFailures('postgres')；C1 helper L45–49 对应 1 个顶层注册，仅 Linux+测试 DSN；captureFixture → enterFixture PostgreSQL 分支。sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。原始 PG DSN 派生链待严格收口，非执行资格。"
+    },
+    {
+      "path": "tests/00-maintenance-capture-failures-pg-prefix.test.ts",
+      "scope": "postgres",
+      "blob": "36d1546cde122d123e5a70dc28309ac65b451e2d",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1PrefixCases('postgres')；C1 helper L170–230 对应 3 个顶层注册，仅 Linux+测试 DSN；captureFixture → enterFixture PostgreSQL 分支。sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。原始 PG DSN 派生链待严格收口，非执行资格。"
+    },
+    {
+      "path": "tests/00-maintenance-capture-failures-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "3906ac78df82f864a409274de5ba7d7536c5a3af",
+      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；仅历史 SQLite。"
+    },
+    {
+      "path": "tests/00-maintenance-capture-replay.test.ts",
+      "scope": "legacy",
+      "blob": "109e7773a561881b7c8cd631b8da8dbf2bb6cbb9",
+      "evidence": "静态引擎范围（NOT_RUN）：L47–48 仅 ['sqlite'] 循环，L160–174 PG admin/Client 分支由 kind 限定不可达；L351–353 两个 UTF-16 明确 SQLite fixture；实际仅历史 SQLite。"
+    },
+    {
+      "path": "tests/00-maintenance-capture.test.ts",
+      "scope": "legacy",
+      "blob": "1ffa9fd31e5b6c9e898b6d16d6a5c671a3771f33",
+      "evidence": "静态引擎范围（NOT_RUN）：L50–51 仅 ['sqlite'] 循环，L52–241 十一个顶层均 captureFixture(kind)，Linux source-FD gate；fixture enter 显式 SQLite 创建和 SQLite adapter。无实际 PG。"
+    },
+    {
       "path": "tests/after-commit-postgres.test.ts",
       "scope": "postgres",
       "blob": "472271493f8cb35d67009c132f0e3d211f63b9e7",
@@ -21,6 +57,18 @@
           "tests/helpers/identity-fixture.ts": "5ce8081a4f7a53e7555cc0f68393fd7223c093c8"
         }
       }
+    },
+    {
+      "path": "tests/agent-alias-integrity.test.ts",
+      "scope": "mixed",
+      "blob": "a00123c97535a10e518bdd562451e103cf62c50e",
+      "evidence": "静态引擎范围（NOT_RUN）：L16/46/105 identityEngines + identityFixture(engine)，双引擎 alias integrity 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/agent-aliases.test.ts",
+      "scope": "mixed",
+      "blob": "d967fdcaa552ee0d59a36fc7f02c2efe3c5870ae",
+      "evidence": "静态引擎范围（NOT_RUN）：L11 identityEngines + identityFixture(engine)，双引擎 alias 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/database-read-snapshot-postgres.test.ts",
@@ -42,10 +90,586 @@
       }
     },
     {
+      "path": "tests/decisions-concurrency.test.ts",
+      "scope": "mixed",
+      "blob": "d5f28c3916ba76e65dd55479f381d5f6768d80c4",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–18 identityEngines + identityFixture(engine)，双引擎与 L35–36 额外 PG 实际竞争；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-database-storage-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "5aa708d289a34f2c67f7197f3a99e7263e8aeb9a",
+      "evidence": "静态引擎范围（NOT_RUN）：L4 固定 registerCase(\"postgres\",dedicatedUrl)；helper L7–12 转发 PG engine/URL；decisionTestPostgresUrl L3–10 校验 loopback、端口、路径、ambient PG；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-database-storage.test.ts",
+      "scope": "legacy",
+      "blob": "263c5498af75d18ea7c4eb1cc2cd0f8c8e8cec9d",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerCase(\"sqlite\")，helper L7–12 转发 engine 至 identityFixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-event-binding.test.ts",
+      "scope": "mixed",
+      "blob": "188a8d789290f9e131c5b9161e3ccd1468b7c70c",
+      "evidence": "静态引擎范围（NOT_RUN）：L13–14 identityEngines + identityFixture(engine)，双引擎注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-http.test.ts",
+      "scope": "mixed",
+      "blob": "8632704a2195c86e03da65959fbc9d60b0889715",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–19 identityEngines 默认双引擎且额外显式 SQLite int8 控制，L122–123 第二组双引擎 HTTP；非 #425 allowlist；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-initializer.test.ts",
+      "scope": "mixed",
+      "blob": "78b2894a4fa020c69ac3512e6a9e184ede1437bd",
+      "evidence": "静态引擎范围（NOT_RUN）：L13–98 identityEngines + identityFixture(engine)，5 个双引擎 v19 初始化注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-mcp.test.ts",
+      "scope": "mixed",
+      "blob": "6a12ba81268de8696d62bc91381b664adcc08cde",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–15 identityEngines + identityFixture(engine)，双引擎真实 MCP 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-migrate-data.test.ts",
+      "scope": "mixed",
+      "blob": "d7adeea627d2f72762f30e3a3efcb0d29b265a31",
+      "evidence": "静态引擎范围（NOT_RUN）：L18–20 双引擎 corruption，L54 真实 SQLite；L79–101 双向 SQLite↔PG 复制，不能作为 PG-only 执行；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-migration-fixture.test.ts",
+      "scope": "legacy",
+      "blob": "37f0934f8500a0a1879a59151aa8652cfb24fda2",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–10 单一显式 identityFixture(\"sqlite\")，仅历史 59 表 source seed；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-migrations-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "ff6e886708204b2f2df50b7c566dcb350e46ecd5",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerCases(\"postgres\",dedicatedUrl)；helper L8–14 仅 PG fixture/两项 v20 正反例，原始 DSN 只验证协议，需补防护；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-migrations.test.ts",
+      "scope": "legacy",
+      "blob": "1db6d94315e45f3634c7ece086ed12c76ddca6e2",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerCases(\"sqlite\")，helper L8–14 固定 SQLite v19 fixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-owner-recovery.test.ts",
+      "scope": "mixed",
+      "blob": "817ddd0023912e80563c99bd5ff70eb76b6defea",
+      "evidence": "静态引擎范围（NOT_RUN）：L41–262 identityEngines + identityFixture(engine)，双引擎与 L290–291 额外 PG 实际争锁；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-purge-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "45b3b841ba644092347682cae896c4d449f9e3ef",
+      "evidence": "静态引擎范围（NOT_RUN）：L4 固定 registerCase(\"postgres\",dedicatedUrl)；helper L7–12 转发 PG engine/URL；decisionTestPostgresUrl L3–10 校验 loopback、端口、路径、ambient PG；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-purge.test.ts",
+      "scope": "legacy",
+      "blob": "b1d40541ba70f5ba48c57d7e914453707df5991b",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerCase(\"sqlite\")，helper L7–12 转发 engine 至 identityFixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-repository-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "758eb48d72690775e5e604cf6c9003ccb9333641",
+      "evidence": "静态引擎范围（NOT_RUN）：L4 固定 registerCase(\"postgres\",dedicatedUrl)；helper L7–12 转发 PG engine/URL；decisionTestPostgresUrl L3–10 校验 loopback、端口、路径、ambient PG；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-repository.test.ts",
+      "scope": "legacy",
+      "blob": "3beac001b3d789063f2ad20ab069d3e95d003601",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerCase(\"sqlite\")，helper L7–12 转发 engine 至 identityFixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-service.test.ts",
+      "scope": "mixed",
+      "blob": "6ed5ad2672be63133f0057e7ea4db44a366d09c2",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–206 identityEngines + identityFixture(engine)，8 个双引擎注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-transaction.test.ts",
+      "scope": "mixed",
+      "blob": "b7a8f3795c8ebf523c9ab4dd4f1a0456859a10c4",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–26 identityEngines + identityFixture(engine)，双引擎与 L37–38 额外 PG savepoint 竞争；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/decisions-ui.test.ts",
+      "scope": "legacy",
+      "blob": "f10e5e90c68e5e54261dbafdb4421ae5f27590fd",
+      "evidence": "静态引擎范围（NOT_RUN）：L29–31 uiFixture 使用 identityFixture() 默认 SQLite；L58/85/108/129/162 五个真实 HTTP SFC 注册使用该 fixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity-api.test.ts",
+      "scope": "legacy",
+      "blob": "c718dfa04e6bd2496980000d18e0d06032a10f5e",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–11 fixture 使用 identityFixture() 默认 SQLite；L28/46/83 三个真实 HTTP 注册；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity-catalog-migration.test.ts",
+      "scope": "mixed",
+      "blob": "abb272210ab793b74288d1f118437f3937f9bcb1",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–41 固定双引擎，实际 driver 二选一；L104–107 历史 SQLite→engine copy 明确 SQLite source 且 PG target；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity-catalog.test.ts",
+      "scope": "mixed",
+      "blob": "8060cd9d639ac36af81ee77bc57fa45d4f65b72a",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–72 identityEngines + identityFixture(engine)，3 个双引擎 catalog 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/config-authority-v24.test.ts",
+      "scope": "mixed",
+      "blob": "93dc371fa94cfa32d2d7c8925769d2b216f8ddf6",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–60 identityEngines + identityFixture(engine)，3 个双引擎 v24 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/config-takeover-commit.test.ts",
+      "scope": "mixed",
+      "blob": "4e91a7f2328eb5060bd6ca8a9b1bb232704c7287",
+      "evidence": "静态引擎范围（NOT_RUN）：L64–148 实际 SQLite commit A 六项；L171–173 额外 PostgreSQL 实际 fixture/reader 验证拒绝 SQLite 专用写入；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/config-write-adapter.test.ts",
+      "scope": "mixed",
+      "blob": "c5c14980670cd8b17102f503b8a81a0df63f6e08",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–61 identityEngines + identityFixture(engine)，3 个双引擎 adapter 注册；identity fixture L12–28 默认双引擎，虽 #425 batch allowlist 可专门 PG mode，普通分片仍 mixed；非本次模式实跑；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/legacy-config-captures-v25.test.ts",
+      "scope": "mixed",
+      "blob": "e13b1875e3d7898ccc0d5e4ba4870b6b6bb9bfc2",
+      "evidence": "静态引擎范围（NOT_RUN）：L13–15 identityEngines 默认 SQLite+PG，非 #425 allowlist；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/profile-config-facade-r2.test.ts",
+      "scope": "mixed",
+      "blob": "bb20983cb7f31dd8e8db1a96ebe880982ef27a4e",
+      "evidence": "静态引擎范围（NOT_RUN）：L25 fixture 转发 engine；L38/82/107/134/176/203/228/253 显式 SQLite+PG 循环，非 #425 allowlist；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/identity/profile-config-service.test.ts",
+      "scope": "mixed",
+      "blob": "ce77811a79657e1552c76279f92ecefa237339d8",
+      "evidence": "静态引擎范围（NOT_RUN）：L26 fixture 转发 engine v22；L35–115 显式 SQLite+PG 循环，非 #425 allowlist；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/layout-memory-collector.test.ts",
+      "scope": "mixed",
+      "blob": "2cc235519abc6b2036600ae2fc4a52e70feb2b3c",
+      "evidence": "静态引擎范围（NOT_RUN）：L143 SQLite 与 L150 PG 原生 reader，L162–244 双引擎注册，L246–602 多个默认 SQLite，L604–637 双引擎，L649+ 独立 PG；高权重不可凭文件名割离；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/maintenance-backup-lifecycle-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "7e4e7755d3b1fd99ad159e0376813e2af5d79ac5",
+      "evidence": "静态引擎范围（NOT_RUN）：L16/19–48 严格测试 DSN gate 与无连接负例（SQLite URI 被拒）；L53–322 真实 PG backup fixture、pg_dump 与文件所有权；共享 postgresBackupFixture 验证 DSN 后才连接，负例不计 PG 执行通过。"
+    },
+    {
+      "path": "tests/maintenance-backup-lifecycle-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "df41b53b4fe81f5ee29ef8a3f7a453aa60e9aaea",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–15 平台 gate，全部 nativeTest 仅 sqliteBackupFixture()；helper L128–142 实际 SQLite source.sqlite/WAL/SQLite adapter。"
+    },
+    {
+      "path": "tests/maintenance-cancel-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "9b60e6a67947b076408a1cfaa0a432284de6c5b4",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–12 Linux+原始 PG 测试 DSN，唯一顶层调用 serviceFixture('postgres')；服务/enter 派生 target DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/maintenance-cancel-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "4a8520b2b5e914d46772f69646c79471af31f64b",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–16 平台 gate，L25 serviceFixture() 默认 SQLite，L42–43 显式 enterFixture('sqlite')；L58/117 同 firstCapture()；三个顶层仅 SQLite，后两项 Linux source-FD。"
+    },
+    {
+      "path": "tests/maintenance-capture-recovery-postgres-commit.test.ts",
+      "scope": "postgres",
+      "blob": "b9099903cc01e7bafa75f4d90dcaaa69c5c8a612",
+      "evidence": "静态引擎范围（NOT_RUN）：L15/64/94 三个顶层用例显式 recoveryFixture('postgres')；enter fixture 严格测试 DSN 防护待补，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-capture-recovery-postgres-encoding.test.ts",
+      "scope": "postgres",
+      "blob": "96d9be2ec597d4245a8b3a6e673a7ea7607f1e87",
+      "evidence": "静态引擎范围（NOT_RUN）：L13/38 LATIN1、SQL_ASCII 两编码与 bootstrap-cleanup 共 3 个顶层 nativeTest，L15/63 recoveryFixture('postgres')，L75 独立 Client；Linux+原始 PG 测试 DSN，enter fixture/直接 verifier 仍须严格收口，非执行资格。"
+    },
+    {
+      "path": "tests/maintenance-capture-recovery-postgres-replay.test.ts",
+      "scope": "postgres",
+      "blob": "c238a0f808d4a6563b8de7b27678a202573d8007",
+      "evidence": "静态引擎范围（NOT_RUN）：L12/33 两个顶层用例显式 PostgreSQL recovery fixture；enter fixture 严格测试 DSN 防护待补，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-capture-recovery-postgres/commit-outcomes.test.ts",
+      "scope": "postgres",
+      "blob": "e72c47d6af966a09617052cc8b58247ea2b00594",
+      "evidence": "静态引擎范围（NOT_RUN）：L10/20 Linux+原始 PG 测试 DSN，L22 recoveryFixture('postgres') 的一个顶层用例，针对 T COMMIT 与 Q close；真实 fixture DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/maintenance-capture-recovery.test.ts",
+      "scope": "legacy",
+      "blob": "90eb2174799d87ceb60693667a9f9473ddd0f3dc",
+      "evidence": "静态审查（NOT_RUN）：16 个顶层用例显式 recoveryFixture('sqlite')；仅历史 SQLite。"
+    },
+    {
+      "path": "tests/maintenance-control-sql-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "a5138ea91901b717008dde038ea1e10198cc9901",
+      "evidence": "静态引擎范围（NOT_RUN）：L1–12 仅 PG Client / protocolPostgresAuditFixture，严格测试 DSN；L32–273 顶层 pgTest 均沿 PG seed/adapter；共享 PG fixture 严格校验先于 Client.connect；未开启 SQLite。"
+    },
+    {
+      "path": "tests/maintenance-control-sql-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "cb63e0c523b8361d0975640431872be61ebe4005",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–13 SQLite audit fixture 和 new Database(f.file)，L23–329 顶层均沿 SQLite seed/control/rollback；实际历史 SQLite。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/admission.test.ts",
+      "scope": "postgres",
+      "blob": "9dddd39f930647086e7373eba3387cf9b3adb255",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','admission')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/check-child.test.ts",
+      "scope": "postgres",
+      "blob": "915f990d3a90783202700d4abeea52ddc151ea3f",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','check-child')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/check-early.test.ts",
+      "scope": "postgres",
+      "blob": "c8796b5875626bd906349e5d9171036e78d90bac",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','check-early')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/independent-after.test.ts",
+      "scope": "postgres",
+      "blob": "e7fbe9e7c7134e4aa3cced8b27f3e53407dd6342",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-after')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/independent-same.test.ts",
+      "scope": "postgres",
+      "blob": "67a94405dff0ebfa95b227241a62cfe118b98b5d",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-same')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/independent-undefined.test.ts",
+      "scope": "postgres",
+      "blob": "dcf30a2bebc7a05d05495e58055c0a08a5194d4f",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-undefined')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/join.test.ts",
+      "scope": "postgres",
+      "blob": "f46c50ec429ae488bdb674c6d14a20f49134bef1",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','join')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/last-check.test.ts",
+      "scope": "postgres",
+      "blob": "79a97106cdd55ff8d1b516233b619756fe8fa984",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','last-check')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-consumer-postgres/revalidate.test.ts",
+      "scope": "postgres",
+      "blob": "7060d41a034097a065f33a4f0256833701696ac3",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','revalidate')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+    },
+    {
+      "path": "tests/maintenance-controller-history-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "b0e5f0d966de06ee8d377c72fdb4a35a14017044",
+      "evidence": "静态引擎范围（NOT_RUN）：L9–16 严格测试 DSN 后注册、前两用例 Linux+controllerWriterFixture('postgres')，L112/153/166 走 PG audit fixture；controller/enter target 链仍有原始 DSN 读取，未独立取得执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。"
+    },
+    {
+      "path": "tests/maintenance-controller-history-postgres/archive-ready.test.ts",
+      "scope": "postgres",
+      "blob": "d46f7fb14657e5159ee11a6f4459dd28b5825a00",
+      "evidence": "静态引擎范围（NOT_RUN）：L8–14 Linux+原始 PG 测试 DSN，单一顶层 controllerWriterFixture('postgres',{legacyReady:true})；实际 source/restore target 为 PG；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。"
+    },
+    {
+      "path": "tests/maintenance-controller-history-postgres/pending-failures.test.ts",
+      "scope": "postgres",
+      "blob": "a9ab1a9355147286d0f09292a3b76b96f8be1111",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–11 Linux+原始 PG 测试 DSN，单一顶层和五个 pending variant 均由 assertControllerPendingFailures('postgres',...) 转发至 controllerWriterFixture(kind)；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。"
+    },
+    {
+      "path": "tests/maintenance-controller-history-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "ba47808b122f6b8cc67794f05b0cbddd8098ff70",
+      "evidence": "静态审查（NOT_RUN）：21 个顶层用例沿显式或默认 SQLite controller/ready/audit fixture；仅历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–81 默认 SQLite、L168–170/244–246 转发显式 SQLite，L355 SQLite 专属诊断；historicalControllerProcess/Row L363–409/416–428。"
+    },
+    {
+      "path": "tests/maintenance-enter.test.ts",
+      "scope": "mixed",
+      "blob": "5aae76d4f8f8f9269103008fef860a93f4ae1109",
+      "evidence": "静态审查（NOT_RUN）：L22–23 两引擎共享 13×2 用例，L114 PostgreSQL 专属 view，L505–517 Linux SQLite tmpfs；需分流及严格 PG DSN 防护。"
+    },
+    {
+      "path": "tests/maintenance-mutex-heartbeat-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "16ccaca7bef3ee364cef2558ce38fb88bb05735d",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–18 使用严格测试 DSN；L23–28 controlled wire 控制无 PG 服务，L206 真实 PostgreSQL pgTest，L130–192 仅 PG 机制控制；无 SQLite DB 运行，机制控制不计作实际 PG 证据。"
+    },
+    {
+      "path": "tests/maintenance-mutex-lifecycle-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "4f25cec19288efa9983903f8df6590746b7f53ed",
+      "evidence": "静态引擎范围（NOT_RUN）：L18–19 明确纯机制控制不是 PostgreSQL 证据；L125–400 10 个控制，L435–650 七个真实 PG 顶层 pgTest，经受严格校验的 PG audit fixture；L666 仍读取原始测试 DSN，不能仅由 scope 视为完成执行资格。"
+    },
+    {
+      "path": "tests/maintenance-mutex-lifecycle-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "35929dd0dac9d7588782fcd1d1322b662735000c",
+      "evidence": "静态引擎范围（NOT_RUN）：L15–32 fixture 文件 new Database、SQLite adapter、独立 SQLite reader；L36–420 顶层只原 SQLite mutex/source ownership。"
+    },
+    {
+      "path": "tests/maintenance-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "ccb50fac8600621ecad0f0d50955ddaf6db6c2cf",
+      "evidence": "静态引擎范围（NOT_RUN）：L29–81 四个 PG 专属机制控制；L86–87/L134–159 以原始测试 DSN 创建真实独立 PostgreSQL 数据库/driver，L230–863 仅 pgTest 原生/控制用例；未构造 SQLite。DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/maintenance-ready-revalidation.test.ts",
+      "scope": "legacy",
+      "blob": "741ce3708329b35477acd495934881c3d5d68c29",
+      "evidence": "静态引擎范围（NOT_RUN）：L14/22–182 Linux 六个 nativeTest 均 readyRevalidationFixture()；helper L12–13 默认 captureFixture()，L38–40 强制 SQLite descriptor 和 adapter。专门 PG .acceptance.ts 不在本发现清单，不混同。"
+    },
+    {
+      "path": "tests/maintenance-service-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "0cb0dcf8441845454445f7d8413c2f457567a25f",
+      "evidence": "静态引擎范围（NOT_RUN）：L20/44/70 三个 PostgreSQL 顶层用例，后两项须 Linux；service fixture 严格测试 DSN 防护待补，未取得执行资格。"
+    },
+    {
+      "path": "tests/maintenance-service-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "4e30c21d87e64d29fe104f9624f57d22a0082391",
+      "evidence": "静态审查（NOT_RUN）：15 个顶层用例沿显式或默认 SQLite protocolEnter/service fixture；仅历史 SQLite。"
+    },
+    {
+      "path": "tests/maintenance-snapshot-bundle.test.ts",
+      "scope": "mixed",
+      "blob": "9219129218bbbbead6f29b901463788d3976a945",
+      "evidence": "静态引擎范围（NOT_RUN）：L23/45/212 两引擎，L49/58–60 实际 SQLite WAL/SQLite 格式和 PGDMP；L73–193 单 SQLite native 用例，需分流且 PG DSN 链待核。"
+    },
+    {
+      "path": "tests/maintenance-snapshot-ready.test.ts",
+      "scope": "mixed",
+      "blob": "742f8859ac0473c776136a190d70b8e66c922cd0",
+      "evidence": "静态引擎范围（NOT_RUN）：L26/48/259 两引擎注册，L265–298 分支真实 SQLite/PG COMMIT 故障控制，不能删除 SQLite 或整文件只算 PG；PG DSN 链待核。"
+    },
+    {
+      "path": "tests/maintenance-source-audit-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "53d955c235cd8357e0e19ba8da1d4f447e344ae7",
+      "evidence": "静态引擎范围（NOT_RUN）：L11 原始测试 DSN presence gate；L13/57/77/95/118/138/209 七个顶层测试只调用 protocolPostgresAuditFixture（共享 fixture 先验证 DSN 再连接）；无 SQLite DB；入口 gate 仍待统一。"
+    },
+    {
+      "path": "tests/maintenance-source-audit-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "4ecf5ac90f2664827c6a2481e9daa131746fe348",
+      "evidence": "静态引擎范围（NOT_RUN）：L15/70/104/122/142 均 SQLite audit fixture；helper L17–24 实际 SQLite Database；Darwin/mappings 等只属原 SQLite audit 生命周期。"
+    },
+    {
+      "path": "tests/maintenance-source-client-formats-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "8738ec1411076691c242572cbf3ccd744b490268",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–19 fixture new Database；L37/54/65 三顶层用 SQLite v1/v2 读写/manifest；L72 类型允许 postgres 仅声明类型，无实际 PG。"
+    },
+    {
+      "path": "tests/maintenance-source-clients-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "66ce2eabb52da74fae6423421e1daf6b3b156cef",
+      "evidence": "静态引擎范围（NOT_RUN）：L19–21 本地 SQLite fixture，L57–369 顶层只该 fixture/adapter、原始编码与 SQLite 文件读；无 PG 连接。"
+    },
+    {
+      "path": "tests/maintenance-source-facts-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "dbfd71f1dffccbe462e36c63d07bd137f2794260",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–30 缓存严格测试 DSN；L117–348 仅 pgTest，实际 PG driver/adapter；L148–165 SQLite 外来 session 仅负例材料，不是实际 SQLite DB。"
+    },
+    {
+      "path": "tests/maintenance-source-facts-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "48a80bdbb81440f7e3b73c163ef22a49d458f8cd",
+      "evidence": "静态引擎范围（NOT_RUN）：L31–75 实际 SQLite 文件、SQLite descriptor/adapter/driver 和 native-management child；L459–463 PostgreSQL 字段只是受控坏 roster 负例，不连接 PG。实际历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper historicalControllerProcess/Row L363–409/416–428；测试 L174–177/199–202 明确实际 SQLite。"
+    },
+    {
+      "path": "tests/maintenance-source-lock-lifecycle-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "d76ac74cb69f5fa9726644b46eeed408fd4ee327",
+      "evidence": "静态引擎范围（NOT_RUN）：L11 原始测试 DSN presence gate；L17–27 seed 和 L70/118/173 三个顶层用例均走 protocolPostgresAuditFixture（共享 fixture 严格校验）；无 SQLite DB；入口 gate 仍待统一。"
+    },
+    {
+      "path": "tests/maintenance-source-lock-lifecycle-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "c40807a52184aff3f58b04dce4fab485d0490660",
+      "evidence": "静态引擎范围（NOT_RUN）：L10–26 SQLite audit fixture 与真实本地 Database，L31/95/123/164 顶层仅原始 SQLite lock/COMMIT。"
+    },
+    {
+      "path": "tests/maintenance-verification-v3.test.ts",
+      "scope": "mixed",
+      "blob": "d462e4f6917c3329926be8cbf7d71d4daf12be91",
+      "evidence": "静态引擎范围（NOT_RUN）：L50/74/94/107/151 两引擎注册，L140/174/182 单 SQLite 路径，L33–41 实际 SQLite 或 PG restored DB；必须分流才能 PG-only，PG DSN 链待核。"
+    },
+    {
+      "path": "tests/maintenance-verify-bundle.test.ts",
+      "scope": "mixed",
+      "blob": "a1c2c0d000d897c4a769346a1c5427effea61c8d",
+      "evidence": "静态引擎范围（NOT_RUN）：L25/81/104/123/153 两引擎，L40 实际 SQLite restore，L187–273 单 SQLite native 用例；需分流且 PG DSN 链待核。"
+    },
+    {
+      "path": "tests/maintenance-verify-database-lifecycle-sqlite.test.ts",
+      "scope": "legacy",
+      "blob": "759ef41f9503490de4de6ad0b715a3a17172850f",
+      "evidence": "静态引擎范围（NOT_RUN）：L14–19 平台 gate + SQLite fixture，L68/161/168 显式 SQLite restore target/source；全部注册仅 SQLite adapter。"
+    },
+    {
+      "path": "tests/memory-domain-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "16579edfb2e1fc3d1921eac53b03d87c1f9d8bf4",
+      "evidence": "静态引擎范围（NOT_RUN）：L2–15 专用 DSN 校验后固定三个 registrar(\"postgres\",url)；service 4、summary 5、triggers 5 个注册，未调用 service 的额外历史注入；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-durable-head-commit-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "8f9b24ebe7ffa673545703fc1f4d5de26d5f727c",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–13 专用测试 URL 校验后仅 registerMemoryDurableCases(\"postgres\",url)，helper L40–53,80–277 六个注册经 harness 转发 engine/pgUrl 至 memoryFixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-durable-head-commit.test.ts",
+      "scope": "legacy",
+      "blob": "0e1dd2f96645a6d2dfd31b077aaeeda50bcea263",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerMemoryDurableCases(\"sqlite\")，helper L40–53,80–277 六个注册经 harness 转发 engine/pgUrl 至 memoryFixture（PG 分支不执行）；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-http-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "b6a0b6de2a6fc41d52393f3ebd8985ed3e6708bc",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–13 专用测试 URL 校验后仅 registerMemoryHttpCases(\"postgres\",url)，helper L10–61 两个注册均转发 engine/pgUrl 至 memoryFixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-http.test.ts",
+      "scope": "legacy",
+      "blob": "f4fbf8c22adbe74bcfe273c9125c424b64c0e9cf",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerMemoryHttpCases(\"sqlite\")，helper L10–61 两个注册均转发 engine/pgUrl 至 memoryFixture（PG 分支不执行）；仅范围审计，不具备执行资格。"
+    },
+    {
       "path": "tests/memory-mcp-postgres.test.ts",
       "scope": "postgres",
       "blob": "bdd4d45704113b031ee92aaf7bfe33f2d4334673",
       "evidence": "Linux PostgreSQL 16.15 (tree 4923023656645b3b5d6bcdf784e1a05cd9f2e352): 1 pass, 0 skips; application DSN only: expected skip, no connection attempted"
+    },
+    {
+      "path": "tests/memory-mcp.test.ts",
+      "scope": "mixed",
+      "blob": "e590ad65d7d804d56895494df7a3023300fe1c8d",
+      "evidence": "静态引擎范围（NOT_RUN）：L17–19 identityEngines 默认 SQLite+PG；L63–68 另注册实际默认 SQLite driver/reader；不可凭 PG 伴随文件将整文件划 PG；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-reader-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "385023ea3738be588666ed8246b9f5cc93509d9e",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–19 dedicated URL 校验，L22–40 PG schema fixture，L43–50 仅 PG descriptor 两种 URI，L52/72 注册锁超时与只读回归；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-reader.test.ts",
+      "scope": "legacy",
+      "blob": "73833fd32fea9d7ec89080a92b3a210cb5c35c86",
+      "evidence": "静态引擎范围（NOT_RUN）：L18–19 实际 SQLite fixture，L130–402 全部数据库 reader/原生阻塞均 SQLite；另 L263 纯断言须保留覆盖，不意味着整文件可删；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-replay-postgres-core.test.ts",
+      "scope": "postgres",
+      "blob": "ff7fe812131113e422d63d99a48e5ec5ea56d432",
+      "evidence": "静态引擎范围（NOT_RUN）：6 个顶层用例，L47 仅 postgres，SQLite 分支不可达；L169–175 target admin 严格测试 DSN 防护待补，未取得执行资格。"
+    },
+    {
+      "path": "tests/memory-replay-postgres-publication.test.ts",
+      "scope": "postgres",
+      "blob": "0f886771a5e681bbea8fffc517934104216f3ba0",
+      "evidence": "静态引擎范围（NOT_RUN）：L47–49/82–83 的引擎循环仅 ['postgres']，生成 5 个顶层 captureFixture(kind) 用例，Linux+原始 PG 测试 DSN；SQLite import/类型不形成实际 SQLite DB，sourceFilesFixture 仅合成普通文件。enter fixture DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/memory-replay-zcapture-postgres-basics.test.ts",
+      "scope": "postgres",
+      "blob": "462f7a9727e8e3df0403e9d527b260085ceea2d5",
+      "evidence": "静态引擎范围（NOT_RUN）：L49–51/80/103/125/145/160 的引擎循环仅 ['postgres']，生成 6 个顶层 captureFixture(kind) 用例，Linux+原始 PG 测试 DSN；SQLite import/类型不形成实际 SQLite DB，sourceFilesFixture 仅合成普通文件。enter fixture DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/memory-replay-zcapture-postgres-drift.test.ts",
+      "scope": "postgres",
+      "blob": "933375e76d90ab7ddc31f2166809504cfa5837da",
+      "evidence": "静态引擎范围（NOT_RUN）：L49–51/65/83 的引擎循环仅 ['postgres']，生成 3 个顶层 captureFixture(kind) 用例，Linux+原始 PG 测试 DSN；SQLite import/类型不形成实际 SQLite DB，sourceFilesFixture 仅合成普通文件。enter fixture DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/memory-replay-zcapture-postgres-failures.test.ts",
+      "scope": "postgres",
+      "blob": "5d8c9a41797693e1b4047f8c16062b34cd5a71f8",
+      "evidence": "静态引擎范围（NOT_RUN）：L49–51/75 的引擎循环仅 ['postgres']，生成 2 个顶层 captureFixture(kind) 用例，Linux+原始 PG 测试 DSN；SQLite import/类型不形成实际 SQLite DB，sourceFilesFixture 仅合成普通文件。enter fixture DSN 防护待补，非执行资格。"
+    },
+    {
+      "path": "tests/memory-repository-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "2f45c081ffd11da526409e19df3f4e8fa29ee6ac",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–13 专用测试 URL 校验后仅 registerMemoryRepositoryCases(\"postgres\",url)，helper L20–28,56–57 绑定 engine/pgUrl，16 个顶层经 withDb，PG 独立 schema；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-repository.test.ts",
+      "scope": "legacy",
+      "blob": "998496a37d531972d8f8456e950d7005931e2e60",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerMemoryRepositoryCases(\"sqlite\")，helper L20–28,56–57 绑定 engine/pgUrl，16 个顶层经 withDb，PG 独立 schema（PG 分支不执行）；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-runtime-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "e5dbba5916c99607ee407618dea7ff19add09b79",
+      "evidence": "静态引擎范围（NOT_RUN）：L11–19 dedicated URL 校验；L21–34 唯一真实 PG schema driver/PG reader descriptor；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-runtime.test.ts",
+      "scope": "legacy",
+      "blob": "8b50999612285d804b45deefb5e58cf30993a9e1",
+      "evidence": "静态引擎范围（NOT_RUN）：L13/25 两个数据库中立 mock runtime 用例，L47–53 唯一真实 driver 默认 SQLite（driver L106）；纯 runtime 用例需保留，不能整文件删除；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-service.test.ts",
+      "scope": "legacy",
+      "blob": "4edf9320a98828e4703971d4e0d718ae9fec281b",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerMemoryCases(\"sqlite\")，helper L12–119 四个 engine 注册，L122–137 额外历史注入默认 SQLite；memoryFixture L14–17 固定 driver；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-stdio-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "bb6784bd0c54f706e88ceef4d935159ca2c7db4c",
+      "evidence": "静态引擎范围（NOT_RUN）：L4–13 专用测试 URL 校验后仅 registerMemoryStdioCase(\"postgres\",url)，helper L17–31,54–67 明确 driver 与 spawn 环境，PG 使用单独 schema 且不继承环境 DSN；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-stdio.test.ts",
+      "scope": "legacy",
+      "blob": "fbd4077b35ee64fe90a476b932580a25a92d5d53",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerMemoryStdioCase(\"sqlite\")，helper L17–31,54–67 明确 driver 与 spawn 环境，PG 使用单独 schema 且不继承环境 DSN（PG 分支不执行）；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-summary.test.ts",
+      "scope": "legacy",
+      "blob": "3d9088ba3df26192164dc9009168164af11da7d2",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerMemoryCases(\"sqlite\")，helper L21–171 五个 engine 注册；memoryFixture L14–17 固定 driver；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/memory-triggers.test.ts",
+      "scope": "legacy",
+      "blob": "f5dbd01562bd620c7b5f9dbc40e0819f7ed8cbc5",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerMemoryCases(\"sqlite\")，helper L14–148 五个 engine 注册；memoryFixture L14–17 固定 driver；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/postgres-smoke.test.ts",
@@ -83,6 +707,42 @@
           "tests/helpers/work-event-lifecycle-cases.ts": "26316e5a6f04bcfb86f7a47fda3f2132847536d4"
         }
       }
+    },
+    {
+      "path": "tests/workspace-api.test.ts",
+      "scope": "legacy",
+      "blob": "3b2cb2579eee3560b4f0f0581e0145638319c34c",
+      "evidence": "静态引擎范围（NOT_RUN）：注册端固定 registerWorkspaceCases(\"sqlite\",false)；helper L16/39–75 两个用例经 engine fixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/workspace-mapping.test.ts",
+      "scope": "legacy",
+      "blob": "21e50a34a862a380713ebedf0665a5ed722f65f1",
+      "evidence": "静态引擎范围（NOT_RUN）：注册端固定 registerWorkspaceCases(\"sqlite\",false)；helper L15/21–54 两个用例经 engine fixture；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/workspace-path-semantics.test.ts",
+      "scope": "legacy",
+      "blob": "8e74642bc321f263c48925dbdbb8e97bd5d8aea1",
+      "evidence": "静态引擎范围（NOT_RUN）：注册端固定 registerWorkspaceCases(\"sqlite\",false)；helper L32/91–132 三个 engine 用例；L57–89 另有数据库中立路径/Git 控制须保留；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/workspace-postgres.test.ts",
+      "scope": "postgres",
+      "blob": "66303fb37231a60c1d0cf43d039c5ddccb6bdf4e",
+      "evidence": "静态引擎范围（NOT_RUN）：L2–17 dedicated URL 校验后固定 api/mapping/path/service 四个 registrar(\"postgres\",...)；helper 分别 2/2/3/6 个 engine 用例，不调用 path controls 或 historical copy；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/workspace-service.test.ts",
+      "scope": "mixed",
+      "blob": "cc4c68443aed5ac7bc09dfa8fe6c882f9781ca17",
+      "evidence": "静态引擎范围（NOT_RUN）：L4 固定 SQLite 注册，L5 identityEngines 默认双引擎历史 copy；service helper L156–158 source 永远 SQLite、target 随 engine（PG 目标仍打开 SQLite source）；仅范围审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/zz-maintenance-service-postgres-cli.test.ts",
+      "scope": "postgres",
+      "blob": "8f9586f09721ccc3569638f8909c924d7c37c4ce",
+      "evidence": "静态引擎范围（NOT_RUN）：L20/48 两个 PostgreSQL 顶层用例，首项须 Linux；service fixture 严格测试 DSN 防护待补，未取得执行资格。"
     }
   ]
 }
