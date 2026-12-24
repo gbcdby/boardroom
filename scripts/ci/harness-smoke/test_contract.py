@@ -501,6 +501,36 @@ class HarnessContracts(unittest.TestCase):
             with native_skill.relay(1, "messages", None, "behavior"):
                 self.fail("behavior without body")
 
+    def test_behavior_native_trailing_system_only(self):
+        body = "exact native body"
+        user = {"role": "user", "content": [{"type": "text", "text": "prompt"},
+                                            {"type": "text", "text": body}]}
+        tail = {"role": "system", "content": [{"type": "text", "text": "native trailing metadata"}]}
+        actual = {"stream": True, "tools": [], "system": [{"type": "text", "text": "sys"}],
+                  "messages": [user, tail]}
+        self.assertTrue(behavior_skill.validate_request(actual, "messages", body))
+        shape = behavior_skill.request_shape(actual)
+        self.assertEqual(shape["roles"]["user"], 1)
+        self.assertEqual(shape["roles"]["system"], 1)
+        self.assertEqual(shape["tools"], "empty_list")
+        for messages in (
+            [{"role": "user", "content": "prompt"}, {"role": "system", "content": [{"type": "text", "text": body}]}],
+            [tail, user], [user, tail, tail], [user, {"role": "system", "content": "text"}],
+            [user, {"role": "system", "content": [{"type": "image", "text": "x"}]}],
+            [user, {"role": "system", "content": [{"type": "text", "text": "x", "metadata": body}]}],
+            [user, {**tail, "metadata": body}],
+            [user, {"role": "system", "content": [{"type": "text", "text": ""}]}],
+            [user, {"role": "developer", "content": [{"type": "text", "text": "x"}]}],
+        ):
+            with self.assertRaises(ValueError):
+                behavior_skill.validate_request({**actual, "messages": messages}, "messages", body)
+        with self.assertRaises(ValueError):
+            behavior_skill.validate_request({**actual, "system": body,
+                "messages": [{"role": "user", "content": "prompt"}, tail]}, "messages", body)
+        redacted = behavior_skill.request_shape({"messages": [{"role": "PRIVATE_TEST_ROLE", "content": "PRIVATE_TEST_CONTENT"}]})
+        self.assertEqual(redacted["roles"]["other"], 1)
+        self.assertNotIn("PRIVATE_TEST", json.dumps(redacted))
+
     def test_behavior_semantic_and_receipt(self):
         ident = behavior_skill.FIXTURE_ID
         expected = behavior_skill.fixture(ident)["expected"]
@@ -540,6 +570,10 @@ class HarnessContracts(unittest.TestCase):
         ))
         for payload, expected in (
             ({"stream": True, "messages": [{"role": "user", "content": body}]}, True),
+            ({"stream": True, "tools": [], "messages": [
+                {"role": "user", "content": [{"type": "text", "text": body}]},
+                {"role": "system", "content": [{"type": "text", "text": "native metadata"}]},
+            ]}, True),
             ({"stream": True, "messages": [{"role": "user", "content": "missing"}]}, False),
             ({"stream": True, "messages": [{"role": "user", "content": "missing", "metadata": body}]}, False),
             ({"stream": True, "messages": [{"role": "user", "content": [{"type": "image", "source": {"text": body}}]}]}, False),
@@ -570,6 +604,10 @@ class HarnessContracts(unittest.TestCase):
                         else:
                             with self.assertRaises((OSError, http.client.HTTPException)):
                                 urllib.request.urlopen(request, timeout=3)
+                        # First rejected request reason must survive a real retry.
+                        if not expected:
+                            with self.assertRaises((OSError, http.client.HTTPException)):
+                                urllib.request.urlopen(request, timeout=3)
                         out = io.StringIO()
                         with contextlib.redirect_stdout(out):
                             if expected:
@@ -578,15 +616,17 @@ class HarnessContracts(unittest.TestCase):
                                 with self.assertRaises(ValueError):
                                     proxy.verify()
                         receipt = json.loads(out.getvalue())
-                        self.assertEqual(receipt["attempts"], 1)
+                        self.assertEqual(receipt["attempts"], 1 if expected else 2)
                         if expected:
                             self.assertTrue(receipt["native_body_in_input"])
                             self.assertTrue(receipt["complete"])
                             self.assertEqual(calls, [raw])
                         else:
                             self.assertEqual(calls, [])
-                            self.assertEqual(receipt["rejected_requests"], 1)
+                            self.assertEqual(receipt["rejected_requests"], 2)
+                            self.assertEqual(receipt["behavior_retry_rejections"], 1)
                             self.assertIn(receipt["behavior_rejection"], ("native behavior body missing", "behavior tool declaration"))
+                            self.assertIsNotNone(receipt["behavior_request_shape"])
                 finally:
                     upstream.shutdown()
                     thread.join()
