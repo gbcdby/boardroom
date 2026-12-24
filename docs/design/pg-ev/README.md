@@ -27,3 +27,18 @@ No fairness/liveness claim, no actual catalog/DDL/lock/ArtifactStore/canonical b
 ## Current implementation boundary
 
 The detached read-only catalog observation component is implemented; actual catalog facts from isolated PostgreSQL are distinct from qualification of a production source. See [closed-authority proof obligations (O2 R2)](o2-authority-proof-r2.md) and [source pins](source-pins.txt). The current product is **BLOCKED_AUTHORITY**: no public migration execution, Commit B, PUT, terminal activation or new release.
+
+### O2 native mechanism evidence (not authority)
+
+Both following PostgreSQL-only owned Linux ARM64 fixtures ran on exact main `8f010e8fd200fa1902cb22ca72343f96185f8d81` / tree `4e00b1bbf86637ea8c54af873dec0f03f7546d46`, using the signed PGDG `postgresql-16 16.15-1.pgdg12+2` arm64 package (SHA256 `80f3df32523274f7f26efb4240cc4a8dc5d132f4dc44b483fb77bfd05237c702`). No legacy engine, actual user source, B/PUT/terminal or production action was involved; private fixture cleanup was verified.
+
+| Scoped actual evidence | Exact raw TAP SHA256 | Separately archived receipt SHA256 |
+| --- | --- | --- |
+| N1b existing H04 native mechanism + same-transaction first SRE observation, 10/10 without skip | `b6c9b209bc549fbe395ee02ed203baba7800307a6e05766887a574a2802378f0` | `d497fce4291ca38fac523f7095db3f5a33e0dd08b7e66bd05cebcfe19ff6cb7b` (`h04-n1b-native-proof.zip`) |
+| Exact H04 direct catalog declared facts and isolated SRE/adversary/termination primitive, 1/1 without skip | `9d0e0ebdbc8a77e649df86ff32345dda12f6c38abcfca2c3d418ef386d7c34c9` | `1aeba748ca5fa125515d81b4ad4b8f9a1bea92c9e1a9abf0b37beef4e23fe89c` (`h04-o2-direct-adversary-proof.zip`) |
+
+The first receipt records the actual fixed H04 helper tests and source-control RC/RW first SRE, stable same-session PID/XID and exact 64 granted catalog locks (11 cluster-shared), followed by native rollback with no remaining SRE. The second matches the frozen direct-dependencies manifest's declared catalog fields, native ACLs and bound PL/pgSQL handlers; it also observes the extracted PL/pgSQL library mapped in that owned backend. This is not qualification of the original native binary/runtime profile, which remains **UNRELEASED**.
+
+Actual separate actors' schema creation, cross-database role creation and membership grant each received `55P03` while SRE was held. However, a privileged actor in the same disposable cluster **successfully terminated the owned control backend despite SRE**. Its transaction aborted without COMMIT; fresh observations confirmed no old backend/locks, no adversary marker and unchanged synthetic head/authority. This is an actual counterexample to treating catalog locks as a closed external authority barrier, not a pass for the N2 closed-lease/COMMIT boundary.
+
+The next missing input is an independently accepted, real external role/connection/host admission provider together with the same-native-transaction atomic commit fence. Detached snapshots, the tested locks, a matching catalog manifest or an advisory/heartbeat check cannot substitute. O2 remains `BLOCKED_AUTHORITY`; native-owner qualification, full strict #152 source requalification and continuous commit-boundary protection remain `NOT_RUN`/unproven. The archival observations do not change the limited historical CAP01 release or the frozen design/model, and do not release a product path.
