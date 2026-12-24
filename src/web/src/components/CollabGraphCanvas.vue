@@ -20,6 +20,7 @@ const props = defineProps<{
   scopeKey?: string | null;
   zoom?: number;
   fitRevision?: number;
+  collapsedGroupIds?: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{ select: [id: string]; selectGroup: [groupId: string] }>();
 const theme = useTheme();
@@ -30,7 +31,7 @@ const focusedId = ref<string | null>(null);
 const focusedMessageId = ref<string | null>(null);
 const focusedAggregateKey = ref<string | null>(null);
 const width = ref(760);
-const layout = computed(() => layoutGraph(props.data, width.value));
+const layout = computed(() => layoutGraph(props.data, width.value, props.collapsedGroupIds));
 const displaySize = computed(() => graphDisplaySize(layout.value, width.value, props.zoom ?? 100));
 const direction = computed(() => props.messageDirection ?? buildMessageDirectionLayer([]));
 const relationLayer = computed(() => props.relationLayer ?? true);
@@ -54,10 +55,13 @@ const ariaLabel = computed(() => {
   const groups = props.data.groups.map(group => group.name).join("、");
   const lead = props.data.root?.name ? `项目负责人${props.data.root.name}` : "未配置项目负责人";
   const counts = visibleMessageCounts(direction.value, visibleGroupIds.value);
+  const folded = layout.value.groups.filter(group => group.hiddenMemberCount > 0)
+    .map(group => `${group.group.name}已折叠 ${group.hiddenMemberCount} 名成员${group.group.members.some(member => member.id === props.selectedId) ? "（含所选成员）" : ""}`);
+  const foldDescription = folded.length ? `；${folded.join("、")}；折叠成员消息从群边缘显示，真实来源仍可查阅` : "";
   const layer = messageLayer.value
     ? `项目真实消息 ${counts.projectTotal} 条，当前显示标记 ${counts.markers} 条${counts.aggregated ? `，聚合 ${counts.aggregated} 条` : ""}`
     : `消息层已关闭，真实消息 ${direction.value.totalCount} 条仍照常更新`;
-  return `协作关系图：${lead}；${groups ? `群组：${groups}` : "当前没有可读取的群组"}。${layer}${presentation.value.animate ? "" : "；动态已暂停，静态箭头与计数仍可读"}。节点来自真实只读数据；点击成员或群入口查看该群已保存的 Boardroom 消息。`;
+  return `协作关系图：${lead}；${groups ? `群组：${groups}` : "当前没有可读取的群组"}。${layer}${presentation.value.animate ? "" : "；动态已暂停，静态箭头与计数仍可读"}。节点来自真实只读数据${foldDescription}；点击成员或群入口查看该群已保存的 Boardroom 消息。`;
 });
 const avatarCache = new Map<number, HTMLImageElement>();
 let observer: ResizeObserver | null = null;
@@ -302,7 +306,8 @@ function drawNodes(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
   }
 
   for (const group of graph.groups) {
-    fillCard(ctx, group, p, 12);
+    const selectedHidden = group.hiddenMemberCount > 0 && group.group.members.some(member => member.id === props.selectedId);
+    fillCard(ctx, group, p, 12, selectedHidden);
     drawGroupIcon(ctx, group.group.icon, group.x + 14, group.y + 14, p);
     drawText(ctx, group.group.name, group.x + 40, group.y + 25, "600 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
     ctx.strokeStyle = p.border;
@@ -311,6 +316,10 @@ function drawNodes(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
     ctx.moveTo(group.x + 12, group.y + 45);
     ctx.lineTo(group.x + group.w - 12, group.y + 45);
     ctx.stroke();
+    if (group.hiddenMemberCount > 0) {
+      drawText(ctx, selectedHidden ? `隐藏 ${group.hiddenMemberCount} 人 · 含所选` : `已折叠 ${group.hiddenMemberCount} 名成员`, group.x + group.w / 2, group.y + 65,
+        "600 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg, "center");
+    }
     for (const row of group.members) {
       const selected = props.selectedId === row.member.id;
       const focused = focusedId.value === row.member.id;
@@ -344,7 +353,7 @@ function drawNodes(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
 }
 interface MessageGeometry { fromX: number; fromY: number; controlX: number; controlY: number; toX: number; toY: number }
 
-/** 消息箭头只落在真实发送者成员与所属群之间；发送者已移除时从群左侧入边，不补造节点。 */
+/** 消息箭头只落在真实发送者成员与所属群之间；折叠或发送者已移除时从群左侧入边，不补造节点、不改消息事实。 */
 function messageGeometry(graph: GraphLayout, groupId: string, senderMemberId: string, lane: number): MessageGeometry | null {
   const groupLayout = graph.groups.find(group => group.group.id === groupId);
   if (!groupLayout) return null;
@@ -536,6 +545,7 @@ watch(() => [
 }, { deep: true });
 // 缩放只重画当前布局，不触发消息登记/重播。仅显式适应画布或切项目重置横向视图。
 watch(() => props.zoom, scheduleDraw);
+watch(() => props.collapsedGroupIds, scheduleDraw);
 watch(() => props.fitRevision, () => { if (viewport.value) viewport.value.scrollLeft = 0; }, { flush: "post" });
 </script>
 

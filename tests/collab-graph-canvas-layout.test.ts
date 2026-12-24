@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, nextGraphZoom, graphDisplaySize, graphPointFromClient, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
+import { hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, nextGraphZoom, graphDisplaySize, graphPointFromClient, toggleCollapsedGroup, pruneCollapsedGroups, expandGroupForMember, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
 
 const data: GraphCanvasData = {
   root: { name: "总管", role: "协调中枢", avatar: 0, initials: "总" },
@@ -169,4 +169,33 @@ test("显式缩放有界，适应宽度维持布局，指针坐标按实际显�
   assert.ok(point);
   assert.equal(hitTestMember(graph, point.x, point.y), member.member.id);
   assert.equal(graphPointFromClient(graph, { ...rect, width: 0 }, 0, 0), null);
+});
+
+test("按真实群折叠仅压缩布局成员行，保留身份、群命中、权限及显式成员恢复", () => {
+  const real = { ...data, groups: data.groups.map((group, i) => ({ ...group, id: "g" + i })) };
+  const before = structuredClone(real);
+  const expanded = layoutGraph(real, 390);
+  const selected = expanded.groups[0]!.members[0]!;
+  const folded = toggleCollapsedGroup(real, new Set(), "g0");
+  assert.deepEqual([...folded], ["g0"]);
+  const compact = layoutGraph(real, 390, folded);
+  assert.equal(compact.groups[0]!.hiddenMemberCount, 2);
+  assert.strictEqual(compact.groups[0]!.group, real.groups[0]);
+  assert.equal(compact.groups[0]!.members.length, 0);
+  assert.equal(compact.groups[0]!.group.members[0]!.id, selected.member.id);
+  assert.ok(compact.groups[0]!.h < expanded.groups[0]!.h);
+  assert.ok(compact.height < expanded.height);
+  assert.equal(hitTestMember(compact, selected.x+1, selected.y+1), null);
+  assert.equal(hitTestGroup(compact, compact.groups[0]!.x+5, compact.groups[0]!.y+5), "g0");
+  // Toggle and intentional hidden-member entry both restore exact baseline positions.
+  assert.deepEqual(layoutGraph(real, 390, toggleCollapsedGroup(real, folded, "g0")), expanded);
+  assert.deepEqual(layoutGraph(real, 390, expandGroupForMember(real, folded, selected.member.id)), expanded);
+  assert.strictEqual(expandGroupForMember(real, folded, "missing"), folded);
+  assert.strictEqual(toggleCollapsedGroup(real, folded, "unknown"), folded);
+  const without = { ...real, groups: real.groups.slice(1) };
+  assert.deepEqual([...pruneCollapsedGroups(without, folded)], []);
+  const empty = { ...real, groups: [{ ...real.groups[0]!, members: [] }] };
+  assert.deepEqual([...pruneCollapsedGroups(empty, folded)], []);
+  assert.strictEqual(toggleCollapsedGroup(empty, new Set(), "g0").size, 0);
+  assert.deepEqual(real, before);
 });

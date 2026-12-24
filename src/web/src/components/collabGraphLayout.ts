@@ -45,6 +45,7 @@ export interface LayoutGroup extends Rect {
   row: number;
   column: number;
   members: LayoutMember[];
+  hiddenMemberCount: number;
 }
 export interface GraphLayout {
   width: number;
@@ -65,7 +66,7 @@ const GROUP_HEIGHT = 230;
 const ROW_GAP = 24;
 const GROUP_TOP = 205;
 
-export function layoutGraph(data: GraphCanvasData, requestedWidth: number): GraphLayout {
+export function layoutGraph(data: GraphCanvasData, requestedWidth: number, collapsedIds: ReadonlySet<string> = new Set()): GraphLayout {
   const width = Math.max(280, Math.round(requestedWidth));
   const available = width - PADDING * 2;
   let columns = 1;
@@ -87,16 +88,16 @@ export function layoutGraph(data: GraphCanvasData, requestedWidth: number): Grap
     : null;
   const rows = Math.ceil(data.groups.length / columns);
   // 实际参与者可能多于原型 v2 的两人，群卡片按成员数长高，不把成员画到容器外。
-  const groupHeightOf = (group: GraphGroupVM): number => {
+  const groupHeightOf = (group: GraphGroupVM, collapsed: boolean): number => {
     const count = group.members.length;
+    if (collapsed) return 120;
     return Math.max(GROUP_HEIGHT, 57 + count * 58 + Math.max(0, count - 1) * 32 + 16);
   };
-  const positioned = data.groups.map((group, index) => ({
-    group,
-    row: Math.floor(index / columns),
-    column: index % columns,
-    h: groupHeightOf(group),
-  }));
+  const positioned = data.groups.map((group, index) => {
+    const collapsed = !!group.id && group.members.length > 0 && collapsedIds.has(group.id);
+    return { group, row: Math.floor(index / columns), column: index % columns,
+      h: groupHeightOf(group, collapsed), collapsed };
+  });
   const rowHeights = Array.from({ length: rows }, (_, row) =>
     positioned.filter(item => item.row === row).reduce((max, item) => Math.max(max, item.h), 0));
   const rowTops: number[] = [];
@@ -108,10 +109,10 @@ export function layoutGraph(data: GraphCanvasData, requestedWidth: number): Grap
   const height = Math.max(groupsTop, cursor - ROW_GAP) + 56;
   const rowTrunkYs = rowTops.map(top => top - 20);
 
-  const groups: LayoutGroup[] = positioned.map(({ group, row, column, h }) => {
+  const groups: LayoutGroup[] = positioned.map(({ group, row, column, h, collapsed }) => {
     const x = PADDING + column * (groupWidth + GAP);
     const y = rowTops[row]!;
-    const members: LayoutMember[] = group.members.map((member, memberIndex) => ({
+    const members: LayoutMember[] = (collapsed ? [] : group.members).map((member, memberIndex) => ({
       member,
       x: x + 12,
       y: group.members.length > 1
@@ -120,7 +121,7 @@ export function layoutGraph(data: GraphCanvasData, requestedWidth: number): Grap
       w: groupWidth - 24,
       h: 58,
     }));
-    return { group, row, column, x, y, w: groupWidth, h, members };
+    return { group, row, column, x, y, w: groupWidth, h, members, hiddenMemberCount: collapsed ? group.members.length : 0 };
   });
 
   return { width, height, columns, root, lead, groupsTop, trunkY, rowTrunkYs, groups };
@@ -173,4 +174,25 @@ export function graphPointFromClient(graph: Pick<GraphLayout, "width" | "height"
   rect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number) {
   if (rect.width <= 0 || rect.height <= 0) return null;
   return { x: (clientX - rect.left) * graph.width / rect.width, y: (clientY - rect.top) * graph.height / rect.height };
+}
+
+/** 只消费已授权快照的真实非空群；一切折叠状态为本地表现。 */
+export function pruneCollapsedGroups(data: GraphCanvasData, collapsed: ReadonlySet<string>): ReadonlySet<string> {
+  const approved = new Set(data.groups.filter(group => group.id && group.members.length > 0).map(group => group.id!));
+  const next = new Set([...collapsed].filter(id => approved.has(id)));
+  return next.size === collapsed.size ? collapsed : next;
+}
+
+export function toggleCollapsedGroup(data: GraphCanvasData, collapsed: ReadonlySet<string>, groupId: string): ReadonlySet<string> {
+  if (!data.groups.some(group => group.id === groupId && group.members.length > 0)) return collapsed;
+  const next = new Set(collapsed);
+  if (next.has(groupId)) next.delete(groupId); else next.add(groupId);
+  return next;
+}
+
+/** 只有已授权的真实群成员选择可恢复其群；不根据同名或猜测身份恢复。 */
+export function expandGroupForMember(data: GraphCanvasData, collapsed: ReadonlySet<string>, memberId: string): ReadonlySet<string> {
+  const group = data.groups.find(group => group.members.some(member => member.id === memberId));
+  if (!group?.id || !collapsed.has(group.id)) return collapsed;
+  const next = new Set(collapsed); next.delete(group.id); return next;
 }

@@ -175,14 +175,14 @@
     {
       "path": "tests/collab-graph-canvas-layout.test.ts",
       "scope": "neutral",
-      "blob": "fa15829e953d9550362ba3c203f1b818dc3d9fee",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 直接 canvas layout/hit-test（collabGraphLayout.ts blob bce80227627f27f02498090a212cef3f7728ffa6），L48–97 合成画布节点/宽度/命中、L154–172 有界缩放/适应宽度及带滚动偏移实际显示矩形逆变换，不打开数据库；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "blob": "fec71a8d81ec35c5af92fbd8cfae876310d198cf",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 直接 canvas layout/hit-test（collabGraphLayout.ts blob cabd048f009317c149622c706a8cd2b72a42af4f），L48–97 合成画布节点/宽度/命中、L154–172 有界缩放/适应宽度及带滚动偏移实际显示矩形逆变换、L174–201 按真实群折叠/恢复、身份/命中、空群/撤权及显式成员恢复纯布局和纯状态，不打开数据库；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-conversation-inspector.test.ts",
       "scope": "neutral",
       "blob": "7836652f81ac889b392b0082e9fd49a6b6002a65",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type MessageDto，L5+ inspector 前端投影及注入异步 DTO；L30/51/60/100 scope/空态控制；L114 仅 readFile HomeView.vue（blob 73255ad6921d45e1614c9e402fe6d75d02055064）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type MessageDto，L5+ inspector 前端投影及注入异步 DTO；L30/51/60/100 scope/空态控制；L114 仅 readFile HomeView.vue（blob ad2ed8918364b391759d60a037cf91524302a8c9）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-message-direction.test.ts",
@@ -200,13 +200,13 @@
       "path": "tests/collab-graph-selection.test.ts",
       "scope": "neutral",
       "blob": "d272e5cfca14791990b79c63ccb5086fdf2464c6",
-      "evidence": "静态引擎范围（NOT_RUN）：L4+ 选择 helper，L10/20/28/35/47 纯选择/深链状态；L60 仅 readFile HomeView.vue（blob 73255ad6921d45e1614c9e402fe6d75d02055064）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4+ 选择 helper，L10/20/28/35/47 纯选择/深链状态；L60 仅 readFile HomeView.vue（blob ad2ed8918364b391759d60a037cf91524302a8c9）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-taskflow.test.ts",
       "scope": "neutral",
       "blob": "5e3c78c967fa316fa42b4ee66e05420c2c2b97c9",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 977adba9ae1fa476fe724d58c5d9b0edb8cd05c7），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154 仅 readFile HomeView.vue（blob 73255ad6921d45e1614c9e402fe6d75d02055064）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 977adba9ae1fa476fe724d58c5d9b0edb8cd05c7），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154 仅 readFile HomeView.vue（blob ad2ed8918364b391759d60a037cf91524302a8c9）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/config.test.ts",
