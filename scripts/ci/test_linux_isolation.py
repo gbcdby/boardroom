@@ -104,6 +104,38 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
         self.assertEqual(ci.UNPARTITIONED_FULL_SUITE_SECONDS, 1200)
         self.assertEqual(ci.FULL_SUITE_SUPERVISOR_SECONDS, 1560)
 
+    def test_fixed_candidate_regression_budget_allows_measured_progress_and_bounded_reap(self):
+        # Read actual callable budgets, exercise the same owner-group loop
+        # with a virtual clock; no DB, account creation or real process signals.
+        inner = self.configured('supervise', ci.CANDIDATE_REGRESSION)
+        outer = self.configured('frontend', ci.CANDIDATE_REGRESSION)
+        self.assertEqual(inner, {'timeout': 1440, 'grace': 5})
+        self.assertEqual(outer, {'timeout': 1560, 'grace': 35})
+        self.assertEqual(self.configured('supervise', ci.CANDIDATE_C3), {'timeout': 900, 'grace': 5})
+        self.assertEqual(self.configured('frontend', ci.CANDIDATE_C3), {'timeout': 900, 'grace': 35})
+        completed, signals = self.virtual_command(1200, inner)
+        self.assertFalse(completed['timed_out'])
+        self.assertEqual(completed['returncode'], 0)
+        self.assertEqual(completed['elapsed_seconds'], 1200)
+        self.assertEqual(signals, [])
+        # Give inner setup + hard deadline + termination + owned artifact and
+        # cleanup time to finish and report an original timeout, not a second
+        # competing outer SIGTERM at precisely the same budget.
+        completed, signals = self.virtual_command(30 + inner['timeout'] + inner['grace'] + 45, outer, 124)
+        self.assertFalse(completed['timed_out'])
+        self.assertEqual(completed['returncode'], 124)
+        self.assertEqual(signals, [])
+        for budget in (inner, outer):
+            completed, signals = self.virtual_command(budget['timeout'] + 100, budget)
+            self.assertTrue(completed['timed_out'])
+            self.assertEqual(completed['returncode'], -signal.SIGTERM)
+            self.assertTrue(completed['reaped'])
+            self.assertEqual(signals, [signal.SIGTERM])
+        # Frontend archive bounds are 30s + 90s, then transport can wait
+        # twice at its grace plus finally reap; workflow must outlast all.
+        self.assertGreater(30 * 60, 30 + 90 + outer['timeout'] + 2 * outer['grace'] + 5)
+        self.assertEqual(40 * 60 - 30 * 60, 600)
+
     def test_other_entry_and_existing_reap_graces_are_unchanged(self):
         self.assertEqual(self.configured('supervise', 'sqlite'), {'timeout': 900, 'grace': 5})
         self.assertEqual(self.configured('frontend', 'sqlite'), {'timeout': 900, 'grace': 35})
