@@ -172,3 +172,131 @@ test("EV7-R2-07 byte reader rejects oversized or deceptive typed arrays before a
   assert.deepEqual(decodeV25KeyOnlyPayload(new Uint8Array(built.bytes), binding(built.sha256)), built.value);
   assert.deepEqual(decodeV25KeyOnlyPayload(built.bytes, binding(built.sha256)), built.value);
 });
+
+import { classifyV25KeyOnlyObservation } from "../src/server/identity/v25-key-only-classifier.ts";
+import { buildAllP1SqliteColumnContracts } from "../src/server/identity/m2-history-column-contracts.ts";
+import { FROZEN_KEY_ENTRIES } from "../src/server/identity/v25-key-views.ts";
+
+/** Pure synthetic complete observations, NOT authentic SQLite collector data. */
+function keyOnlyObservation() {
+  return { contract: "m2-v25-key-observation/r1", complete: true,
+    tables: buildAllP1SqliteColumnContracts().map(({ table, value }) => ({
+      table,
+      columns: value.columns.map(col => ({ cid: col.ordinal - 1, name: col.name, declaredType: col.declaredType,
+        declaredCollation: col.collation ?? "BINARY", hidden: col.hidden })),
+      indexes: (FROZEN_KEY_ENTRIES.find(entry => entry.table === table)?.uniqueKeys ?? [])
+        .filter(key => !key.partial && !key.deferrable).map((key, seq) => ({
+          seq, name: key.name, unique: 1, partial: 0, origin: "u",
+          items: [...key.columns.map((name, seqno) => ({
+            seqno, cid: value.columns.find(col => col.name === name)!.ordinal - 1,
+            key: 1, name: name as string | null, coll: "BINARY" as string | null, desc: 0,
+          })), { seqno: key.columns.length, cid: -1, key: 0, name: null, coll: "BINARY", desc: 0 }],
+        })),
+    })),
+  };
+}
+const classifyKeys = (observation: unknown) => classifyV25KeyOnlyObservation(canonicalJson(observation));
+const bindingTable = (observation: ReturnType<typeof keyOnlyObservation>) =>
+  observation.tables.find(table => table.table === "agent_runtime_bindings")!;
+const removeKey = (table: ReturnType<typeof bindingTable>, name: string) => {
+  table.indexes = table.indexes.filter(index => index.name !== name).map((index, seq) => ({ ...index, seq }));
+};
+
+test("EV7-ENTRY-01 full explicit frozen declarations and 25 ordered parents are required for equivalent-observation", () => {
+  const observation = keyOnlyObservation();
+  assert.equal(observation.tables.flatMap(table => table.indexes).length, 25);
+  const result = classifyKeys(observation);
+  assert.equal(result.kind, "equivalent-observation");
+  const missing = keyOnlyObservation();
+  removeKey(bindingTable(missing), "m2_e01_uq_stable");
+  removeKey(bindingTable(missing), "m2_e01_uq_attachment");
+  const classified = classifyKeys(missing);
+  assert.equal(classified.kind, "key-only-observation");
+  if (classified.kind !== "key-only-observation") throw new Error("classification missing");
+  assert.deepEqual(classified.operations.map(op => [op.table, op.columns]), [
+    ["agent_runtime_bindings", ["id", "group_binding_id"]],
+    ["agent_runtime_bindings", ["id", "group_binding_id", "attachment_state"]],
+  ]);
+  assert.equal(classified.operations[0]!.ddlDigest,
+    buildV25CreateIndexDdl({ table: "agent_runtime_bindings", columns: ["id", "group_binding_id"] }).sqlDigest);
+  assert.deepEqual(classified.operations[0]!.keyColumns, [
+    { name: "id", cid: 0, declaredType: "TEXT", declaredCollation: "BINARY" },
+    { name: "group_binding_id", cid: 14, declaredType: "TEXT", declaredCollation: "BINARY" },
+  ]);
+  assert.equal(r2Build({ ...r2, operations: classified.operations }).value.operations.length, 2);
+  assert(Object.isFrozen(classified.operations[0]!.keyColumns));
+});
+
+test("EV7-ENTRY-02 wrong declaration, order, related partial/nonunique/reverse/expression indexes never imply missing or equivalent", () => {
+  const mutations: ((o: ReturnType<typeof keyOnlyObservation>) => void)[] = [
+    o => { bindingTable(o).columns[0]!.declaredType = "INTEGER"; },
+    o => { bindingTable(o).columns[0]!.declaredCollation = "NOCASE"; },
+    o => { bindingTable(o).columns[0]!.cid = 7; },
+    o => { bindingTable(o).columns[0]!.hidden = 1; },
+    o => { bindingTable(o).indexes[0]!.unique = 0; },
+    o => { bindingTable(o).indexes[0]!.partial = 1; },
+    o => { bindingTable(o).indexes[0]!.origin = "pk"; },
+    o => { bindingTable(o).indexes[0]!.items[0]!.coll = "NOCASE"; },
+    o => { bindingTable(o).indexes[0]!.items[0]!.desc = 1; },
+    o => { bindingTable(o).indexes[0]!.items[0]!.cid = 99; },
+    o => { bindingTable(o).indexes[0]!.items[0]!.key = 0; },
+    o => { const k = bindingTable(o).indexes[0]!; [k.items[0], k.items[1]] = [k.items[1]!, k.items[0]!]; k.items.forEach((row, i) => { row.seqno = i; }); },
+    o => { const row = bindingTable(o).indexes[0]!.items[0]!; row.cid = -2; row.name = null; },
+    o => { bindingTable(o).indexes[0]!.items[1]!.seqno = 0; },
+    o => { const k = bindingTable(o).indexes[0]!; k.items[1] = { ...k.items[0]!, seqno: 1 }; },
+    o => { const table = bindingTable(o); removeKey(table, "m2_e01_uq_stable");
+      table.indexes[0]!.name = buildV25CreateIndexDdl({ table: table.table, columns: ["id", "group_binding_id"] }).body.name; },
+    o => { bindingTable(o).indexes[0]!.items.pop(); },
+    o => { bindingTable(o).indexes[0]!.items[0]!.coll = null; },
+  ];
+  for (const mutate of mutations) {
+    const o = keyOnlyObservation(); mutate(o);
+    assert.equal(classifyKeys(o).kind, "blocked");
+  }
+});
+
+test("EV7-ENTRY-03 incomplete or malformed observation fails closed; structural drift is never a key-only result", () => {
+  const base = keyOnlyObservation();
+  for (const bad of [
+    { ...base, complete: false }, { ...base, targetSchemaArtifacts: [{ table: "agent_runtime_bindings" }] },
+    { ...base, tables: [...base.tables, base.tables[0]] },
+    { ...base, tables: base.tables.map(table => table.table === "agent_runtime_bindings"
+      ? { ...table, indexes: undefined } : table) },
+  ]) {
+    const json = JSON.stringify(bad);
+    const canonical = JSON.parse(json);
+    assert.equal(classifyV25KeyOnlyObservation(canonicalJson(canonical)).kind, "blocked");
+  }
+  const missingTable = keyOnlyObservation(); missingTable.tables.pop();
+  assert.equal(classifyKeys(missingTable).kind, "outside-key-only");
+  const missingColumn = keyOnlyObservation(); bindingTable(missingColumn).columns.pop();
+  assert.equal(classifyKeys(missingColumn).kind, "outside-key-only");
+  assert.equal(classifyV25KeyOnlyObservation(" ".repeat(1024 * 1024 + 1)).kind, "blocked");
+  assert.equal(classifyV25KeyOnlyObservation('{"complete":true,"complete":true}').kind, "blocked");
+});
+
+test("EV7-ENTRY-04 globally impossible table/index names fail closed", () => {
+  for (const name of ["agent_runtime_bindings", "AGENT_RUNTIME_BINDINGS"]) {
+    const o = keyOnlyObservation();
+    bindingTable(o).indexes[0]!.name = name;
+    assert.equal(classifyKeys(o).kind, "blocked");
+  }
+});
+
+test("EV7-ENTRY-05 impossible origin flags fail closed even for unrelated index rows", () => {
+  for (const origin of ["u", "pk"]) {
+    for (const [unique, partial] of [[0, 0], [1, 1], [0, 1]]) {
+      const o = keyOnlyObservation(), view = bindingTable(o);
+      const id = view.columns[0]!;
+      view.indexes.push({ seq: view.indexes.length, name: "unrelated_index", origin, unique: unique!, partial: partial!,
+        items: [{ seqno: 0, cid: id.cid, name: id.name, coll: "BINARY", key: 1, desc: 0 },
+          { seqno: 1, cid: -1, name: null, coll: "BINARY", key: 0, desc: 0 }] });
+      assert.equal(classifyKeys(o).kind, "blocked");
+    }
+  }
+  const valid = keyOnlyObservation(), view = bindingTable(valid);
+  view.indexes.push({ seq: view.indexes.length, name: "unrelated_index", origin: "c", unique: 0, partial: 0,
+    items: [{ seqno: 0, cid: 0, name: "id", coll: "BINARY", key: 1, desc: 0 },
+      { seqno: 1, cid: -1, name: null, coll: "BINARY", key: 0, desc: 0 }] });
+  assert.equal(classifyKeys(valid).kind, "equivalent-observation");
+});
