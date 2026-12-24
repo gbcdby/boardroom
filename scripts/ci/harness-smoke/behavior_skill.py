@@ -174,14 +174,18 @@ def validate_request(payload, protocol, body):
         role = message.get("role")
         if role == "system":
             # Claude 2.1.351 native slash invocation emits a trailing system
-            # text message. b13599 server-chat.cpp converts this role without
-            # stripping it. Admit only that narrow shape, never as provenance.
+            # text message, with optional exact ephemeral cache metadata.
+            # b13599 server-chat.cpp converts the role and reads only type/text.
+            # Admit only that observed shape, never as provenance.
             content = message.get("content")
             if (i == 0 or i != len(messages) - 1 or set(message) != {"role", "content"}
                     or not isinstance(content, list) or len(content) != 1
-                    or not isinstance(content[0], dict) or set(content[0]) != {"type", "text"}
+                    or not isinstance(content[0], dict)
+                    or set(content[0]) not in ({"type", "text"}, {"type", "text", "cache_control"})
                     or content[0]["type"] != "text" or not isinstance(content[0]["text"], str)
-                    or not content[0]["text"].strip()):
+                    or not content[0]["text"].strip()
+                    or ("cache_control" in content[0]
+                        and content[0]["cache_control"] != {"type": "ephemeral"})):
                 raise ValueError("invalid behavior request")
             trailing_system = True
             continue
