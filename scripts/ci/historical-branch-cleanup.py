@@ -1,4 +1,4 @@
-"""Owner-only exact historical direct-ancestor manifest cleanup.
+"""Retired owner-only exact historical direct-ancestor manifest cleanup.
 
 No issue body/ref/PR input. The separate #523 reserved branch route is unchanged.
 Each fixed matrix batch archives a complete union bundle before per-tip deletion.
@@ -20,8 +20,8 @@ if common.is_symlink() or not common.is_file() or hashlib.sha256(common.read_byt
 spec=importlib.util.spec_from_file_location('reserved_cleanup',common)
 c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
 need=c.require
-CONTROL_NUMBER=540  # fixed owner-approved independent control issue
-CONTROL_ID=7255975928
+CONTROL_NUMBER=None  # retired v1: #540 / 7255975928 already triggered once
+CONTROL_ID=None
 MANIFEST_NAME='historical-branch-cleanup-manifest-v1.json'
 MANIFEST_SHA='dcee036ce742f17c19c37d3d005c30abfada6ad8c48552b05257263014bd9ec3'
 MAX_ENTRIES=50
@@ -72,7 +72,7 @@ def batch_rows(m,batch):
 
 def event_identity(e,env):
     need(c.positive_int(CONTROL_NUMBER) and c.positive_int(CONTROL_ID) and
-         CONTROL_NUMBER!=c.CONTROL_NUMBER and CONTROL_ID!=c.CONTROL_ID,'historical_control_invalid')
+         CONTROL_NUMBER!=c.CONTROL_NUMBER and CONTROL_ID!=c.CONTROL_ID,'historical_control_retired')
     expected={'GITHUB_EVENT_NAME':'issues','GITHUB_REPOSITORY':c.REPO,
       'GITHUB_REPOSITORY_ID':str(c.REPO_ID),'GITHUB_REF':'refs/heads/main',
       'GITHUB_ACTOR':c.OWNER,'GITHUB_ACTOR_ID':str(c.OWNER_ID),

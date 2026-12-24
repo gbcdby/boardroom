@@ -8,16 +8,16 @@ permissions: {}
 
 jobs:
   cleanup:
-    # Independent fixed owner control #540. No issue input determines refs.
-    # Owner triggers each reviewed manifest version once, then retires it.
+    # v1 retired after the approved #540 run 51666838102.
+    # A new reviewed manifest/version and independent fixed control are required.
     if: >-
-      ${{ github.repository_id == '1428690613' && github.repository == 'gbcdby/boardroom' &&
+      ${{ false && github.repository_id == '1428690613' && github.repository == 'gbcdby/boardroom' &&
           github.ref == 'refs/heads/main' && github.actor == 'gbcdby' &&
           github.actor_id == '137158171' && github.triggering_actor == 'gbcdby' && github.run_attempt == '1' &&
           github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
           github.event.action == 'closed' && github.event.issue.state == 'closed' &&
-          github.event.issue.state_reason == 'completed' && github.event.issue.number == 540 &&
-          format('{0}', github.event.issue.id) == '7255975928' &&
+          github.event.issue.state_reason == 'completed' && github.event.issue.number == 0 &&
+          format('{0}', github.event.issue.id) == '0' &&
           github.event.issue.user.id == 137158171 && github.event.issue.user.login == 'gbcdby' }}
     permissions:
       contents: write
