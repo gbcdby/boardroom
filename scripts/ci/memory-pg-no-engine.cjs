@@ -1,4 +1,4 @@
-// Trusted fixed memory-data and transaction-data lanes only. Not a sandbox for hostile JavaScript.
+// Trusted fixed memory-data, transaction-data and decision-data lanes only. Not a sandbox for hostile JavaScript.
 "use strict";
 const fs = require("node:fs");
 const Module = require("node:module");
@@ -15,6 +15,10 @@ const lane = job === "postgres-memory-data" ? {
   entry: "transaction-data", log: "BOARDROOM_TRANSACTION_GUARD_LOG", files: [
     "after-commit-postgres.test.ts.log", "database-read-snapshot-postgres.test.ts.log",
     "work-event-lifecycle-postgres.test.ts.log"]
+} : job === "postgres-decision-data" ? {
+  entry: "decision-data", log: "BOARDROOM_DECISION_GUARD_LOG", files: [
+    "decisions-database-storage-postgres.test.ts.log", "decisions-purge-postgres.test.ts.log",
+    "decisions-repository-postgres.test.ts.log"]
 } : null;
 if (!lane) process.exit(97);
 const log = process.env[lane.log];

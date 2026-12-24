@@ -5,12 +5,19 @@ import { writeFileSync } from "node:fs";
 const [phase, output] = process.argv.slice(2);
 assert.equal(process.argv.length, 4);
 const job = process.env.GITHUB_JOB;
-assert.ok(job === "postgres-memory-data" || job === "postgres-transaction-data");
-const memory = job === "postgres-memory-data";
-const entry = memory ? "memory-data" : "transaction-data";
-const database = memory ? "boardroom_memory_pg" : "boardroom_transaction_pg";
-const key = memory ? "MEMORY" : "TRANSACTION";
-assert.match(phase, memory ? /^(?:repo|durable|domain|http)-(?:before|after)$/ : /^(?:after-commit|read-snapshot|work-event)-(?:before|after)$/);
+const lane = job === "postgres-memory-data" ? {
+  entry: "memory-data", database: "boardroom_memory_pg", key: "MEMORY",
+  phases: /^(?:repo|durable|domain|http)-(?:before|after)$/
+} : job === "postgres-transaction-data" ? {
+  entry: "transaction-data", database: "boardroom_transaction_pg", key: "TRANSACTION",
+  phases: /^(?:after-commit|read-snapshot|work-event)-(?:before|after)$/
+} : job === "postgres-decision-data" ? {
+  entry: "decision-data", database: "boardroom_decision_pg", key: "DECISION",
+  phases: /^(?:storage|purge|repository)-(?:before|after)$/
+} : null;
+assert.ok(lane);
+const { entry, database, key, phases } = lane;
+assert.match(phase, phases);
 assert.equal(output, ".agent-output/linux-ci-isolation/" + entry + "/service/" + phase + ".json");
 const url = "postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/" + database;
 assert.equal(process.env.AGENT_STUDIO_PG_TEST_URL, url);

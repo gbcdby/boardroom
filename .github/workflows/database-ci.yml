@@ -14,7 +14,7 @@ on:
         required: false
         default: false
       postgres_regression_preset:
-        description: '主线 PG 专项（默认 C1；memory-data 内存数据；transaction-data 事务数据）'
+        description: '主线 PG 专项（默认 C1；memory-data 内存数据；transaction-data 事务数据；decision-data 决策数据）'
         type: choice
         required: false
         default: c1-private
@@ -22,6 +22,7 @@ on:
           - c1-private
           - memory-data
           - transaction-data
+          - decision-data
       postgres_web_only:
         description: '仅所有者手动运行主线 PostgreSQL Chromium（关闭 full_matrix）'
         type: boolean
@@ -660,7 +661,8 @@ jobs:
              (github.run_attempt == '1' && ((github.event.issue.number == 519 && format('{0}', github.event.issue.id) == '7248061001') ||
               (github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') ||
               (github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404') ||
-              (github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916'))))) }}
+              (github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916') ||
+              (github.event.issue.number == 532 && format('{0}', github.event.issue.id) == '7251325114'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -746,7 +748,8 @@ jobs:
               fixed = {(519, 7248061001): ("c1-private", "PARTIAL_PG"),
                        (520, 7248061300): ("memory-data", "memory-data"),
                        (521, 7248062404): ("postgres-web-only", "postgres-web-only"),
-                       (529, 7250578916): ("transaction-data", "transaction-data")}
+                       (529, 7250578916): ("transaction-data", "transaction-data"),
+                       (532, 7251325114): ("decision-data", "decision-data")}
               if identity not in fixed or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
                   deny()
               publish(*fixed[identity])
@@ -799,13 +802,13 @@ jobs:
                 values["candidate_preset"] != defaults["candidate_preset"]):
               deny()
           preset = values["postgres_regression_preset"]
-          if (preset not in ("c1-private", "memory-data", "transaction-data") or
+          if (preset not in ("c1-private", "memory-data", "transaction-data", "decision-data") or
               preset != (os.environ.get("PG_REGRESSION_PRESET") or "c1-private")):
               deny()
-          if preset in ("memory-data", "transaction-data") and (mode != "postgres_regressions" or
+          if preset in ("memory-data", "transaction-data", "decision-data") and (mode != "postgres_regressions" or
                                             os.environ.get("GITHUB_RUN_ATTEMPT") != "1"):
               deny()
-          scope = preset if preset in ("memory-data", "transaction-data") else modes[mode][1]
+          scope = preset if preset in ("memory-data", "transaction-data", "decision-data") else modes[mode][1]
           publish(preset if mode == "postgres_regressions" else scope, scope)
           PY
 
@@ -1838,6 +1841,94 @@ jobs:
           name: postgres-transaction-data-${{ github.run_attempt }}
           path: |
             .agent-output/linux-ci-isolation/transaction-data/
+            .agent-output/linux-ci-isolation/final-cleanup.json
+            .agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-decision-data:
+    name: PostgreSQL Decision Data · 3 fixed assertions
+    needs: dispatch-scope
+    if: ${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'decision-data' && github.run_attempt == '1' }}
+    permissions:
+      contents: read
+    cache-mode: none
+    env:
+      NODE_OPTIONS: --no-experimental-sqlite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        env:
+          POSTGRES_USER: boardroom
+          POSTGRES_PASSWORD: boardroom-ci-only
+          POSTGRES_DB: boardroom_decision_pg
+          POSTGRES_INITDB_ARGS: --set=autovacuum=off --set=max_prepared_transactions=8
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -U boardroom -d boardroom_decision_pg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出精确可信主线
+        id: decision_checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: ./.github/actions/assert-cache-mode
+      - name: 准备 Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: 固定无引擎依赖准备
+        run: python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
+      - name: 固定共享与 Decision 专项纯合同
+        run: |
+          python3 -B scripts/ci/test_pg_dependency_guard.py -v
+          python3 -B scripts/ci/test_memory_pg_data.py -v
+          python3 -B scripts/ci/test_transaction_pg_data.py -v
+          python3 -B scripts/ci/test_decision_pg_data.py -v
+          node --test scripts/ci/transaction-pg-scope.test.mjs
+      - name: 核对独立 Decision PostgreSQL 服务和环回端口
+        env:
+          BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node scripts/ci/verify-pg-fixture.mjs --decision-data
+      - name: 固定 Decision 数据回归 · 专属非特权 UID
+        id: decision_run
+        timeout-minutes: 9
+        env:
+          AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_decision_pg
+        run: python3 -I -B scripts/ci/linux_isolation.py decision-data
+      - name: 无条件清理独立 UID 和 staging
+        id: decision_cleanup
+        if: ${{ always() && steps.decision_checkout.outcome == 'success' }}
+        timeout-minutes: 3
+        run: python3 -I -B scripts/ci/linux_isolation.py cleanup
+      - name: 明确 Decision 数据真实专项通过
+        if: ${{ always() && !cancelled() }}
+        env:
+          DECISION_RUN: ${{ steps.decision_run.outcome }}
+          DECISION_CLEANUP: ${{ steps.decision_cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          test "$DECISION_RUN" = success
+          test "$DECISION_CLEANUP" = success
+          python3 -I -B scripts/ci/linux_isolation.py decision-data --verify-decision-result
+      - name: 保存限定 Decision 专项证据
+        if: ${{ always() && steps.decision_checkout.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: postgres-decision-data-${{ github.run_attempt }}
+          path: |
+            .agent-output/linux-ci-isolation/decision-data/
             .agent-output/linux-ci-isolation/final-cleanup.json
             .agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
           include-hidden-files: true

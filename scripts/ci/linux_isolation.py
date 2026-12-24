@@ -60,13 +60,31 @@ TRANSACTION_PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_
                          'tests/helpers/identity-fixture.ts', 'tests/helpers/after-commit-cases.ts',
                          'tests/helpers/database-read-snapshot-postgres-cases.ts',
                          'tests/helpers/work-event-lifecycle-cases.ts')
-# Fixed source-owned roster, not a runtime selector or command input. Both
+DECISION_ENTRY = 'decision-data'
+DECISION_GROUPS = {
+    'storage': ('tests/decisions-database-storage-postgres.test.ts', 1),
+    'purge': ('tests/decisions-purge-postgres.test.ts', 1),
+    'repository': ('tests/decisions-repository-postgres.test.ts', 1),
+}
+DECISION_TESTS = {path: count for path, count in DECISION_GROUPS.values()}
+DECISION_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_decision_pg'
+DECISION_PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
+                      'scripts/ci/pg_dependency_guard.py', 'scripts/ci/verify-pg-fixture.mjs',
+                      MEMORY_PREP, MEMORY_GUARD, *DECISION_TESTS,
+                      'scripts/ci/identity-pg-batch.mjs', 'tests/helpers/transaction-test-postgres-url.ts',
+                      'tests/helpers/identity-fixture.ts', 'tests/helpers/decisions-database-storage-cases.ts',
+                      'tests/helpers/decisions-purge-cases.ts', 'tests/helpers/decisions-repository-cases.ts',
+                      'tests/helpers/decisions-database-fixture.ts', 'tests/helpers/decision-domain-fixture.ts',
+                      'src/server/db/driver.ts', 'src/server/tasks/service.ts', 'src/server/tasks/candidate.ts')
+# Fixed source-owned roster, not a runtime selector or command input. All
 # lanes share the same isolation/bounds; keep Memory's existing receipt keys.
 DATA_LANES = {
     MEMORY_ENTRY: {'groups': MEMORY_GROUPS, 'url': MEMORY_URL, 'database': 'boardroom_memory_pg',
                    'protected': MEMORY_PROTECTED, 'key': 'memory', 'guard_env': 'BOARDROOM_MEMORY_GUARD_LOG'},
     TRANSACTION_ENTRY: {'groups': TRANSACTION_GROUPS, 'url': TRANSACTION_URL, 'database': 'boardroom_transaction_pg',
                         'protected': TRANSACTION_PROTECTED, 'key': 'transaction', 'guard_env': 'BOARDROOM_TRANSACTION_GUARD_LOG'},
+    DECISION_ENTRY: {'groups': DECISION_GROUPS, 'url': DECISION_URL, 'database': 'boardroom_decision_pg',
+                     'protected': DECISION_PROTECTED, 'key': 'decision', 'guard_env': 'BOARDROOM_DECISION_GUARD_LOG'},
 }
 DATA_JOBS = {entry: 'postgres-' + entry for entry in DATA_LANES}
 
@@ -1657,7 +1675,7 @@ def verify_data_result(entry):
         fixture.get('role') != 'read-only-owned-' + key + '-service-preflight' or fixture.get('ports') != ['127.0.0.1:55432'] or
         cleanup != {'run_id': run_id, 'attempt': attempt, 'checked_entries': [entry], 'errors': [], 'status': 'PASS'}):
         raise IsolationError('Fixed data lifecycle or final cleanup did not pass')
-    if entry == TRANSACTION_ENTRY:
+    if entry in (TRANSACTION_ENTRY, DECISION_ENTRY):
         # Independently require the actual child identity and fixture evidence
         # in the imported raw bundle, not just the supervisor's exit code.
         actual = read_json(output / entry / 'child-identity.json')
@@ -1671,7 +1689,7 @@ def verify_data_result(entry):
             fixture.get('readback', {}).get('database') != lane['database'] or
             fixture['readback'].get('user') != 'boardroom' or
             type(fixture['readback'].get('serverVersionNum')) is not int or fixture['readback']['serverVersionNum'] != 160016):
-            raise IsolationError('Transaction raw child or fixture identity mismatch')
+            raise IsolationError('Fixed data raw child or fixture identity mismatch')
         assert_identity(actual, uid, gid, os.readlink('/proc/self/ns/pid'))
     request = {'entry': entry, key + '_service_id': fixture['readback']['systemIdentifier'],
                key + '_postmaster_started': fixture['readback']['postmasterStartedAt'],
@@ -1825,7 +1843,8 @@ def require_owned_pg_issue(job):
     """Revalidate the true bounded event, never spoof workflow_dispatch."""
     expected = {'postgres-regressions': (519, 7248061001),
                 'postgres-memory-data': (520, 7248061300),
-                 'postgres-transaction-data': (529, 7250578916)}.get(job)
+                 'postgres-transaction-data': (529, 7250578916),
+                 'postgres-decision-data': (532, 7251325114)}.get(job)
 
     def unique_object(pairs):
         value = {}
@@ -2059,15 +2078,19 @@ def main():
     parser.add_argument('--verify-candidate', action='store_true')
     parser.add_argument('--verify-memory-result', action='store_true')
     parser.add_argument('--verify-transaction-result', action='store_true')
+    parser.add_argument('--verify-decision-result', action='store_true')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--supervise', type=Path)
     modes.add_argument('--cleanup-root', type=Path)
     modes.add_argument('--child', type=Path)
     args = parser.parse_args()
     try:
-        if args.verify_memory_result or args.verify_transaction_result:
-            entry = MEMORY_ENTRY if args.verify_memory_result else TRANSACTION_ENTRY
-            if (args.entry != entry or (args.verify_memory_result and args.verify_transaction_result) or
+        result_entries = [entry for entry, selected in ((MEMORY_ENTRY, args.verify_memory_result),
+                           (TRANSACTION_ENTRY, args.verify_transaction_result),
+                           (DECISION_ENTRY, args.verify_decision_result)) if selected]
+        if result_entries:
+            entry = result_entries[0]
+            if (args.entry != entry or len(result_entries) != 1 or
                 args.verify_candidate or args.supervise or args.cleanup_root or args.child):
                 raise IsolationError('Only the exact fixed data job verifies its result')
             return verify_data_result(entry)
