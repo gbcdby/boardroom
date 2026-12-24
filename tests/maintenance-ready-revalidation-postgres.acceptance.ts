@@ -50,26 +50,46 @@ test("C3 isolated PostgreSQL: genuine ready revalidation is read-only on success
   assert(!Object.keys(process.env).some(key => /^PG[A-Z]/.test(key)), "ambient libpq overrides forbidden");
   const bin = process.env.AGENT_STUDIO_PG_RESTART_BIN;
   assert(bin, "explicit private PostgreSQL tools required");
-  await owned(await openCatalogGuardTestCluster(bin, "c3-ready-source"), async source => {
-    await owned(await openCatalogGuardTestCluster(bin, "c3-ready-target"), async verification => {
+  // Fixed labels and monotonic elapsed time only; never include a DSN, path,
+  // fixture value or exception in diagnostics. Keep the one test timeout.
+  type Phase = "source-open" | "target-open" | "writer-restore-setup" | "ready-baseline" |
+    "positive-read-only" | "tamper-rejection" | "fixture-cleanup" | "target-cleanup" | "source-cleanup";
+  const phase = async <T>(name: Phase, run: () => Promise<T>): Promise<T> => {
+    const started = process.hrtime.bigint();
+    let completed = false;
+    t.diagnostic(`C3 phase=${name} start`);
+    try {
+      const value = await run();
+      completed = true;
+      return value;
+    } finally {
+      const elapsedMs = (process.hrtime.bigint() - started) / 1_000_000n;
+      t.diagnostic(`C3 phase=${name} elapsed_ms=${elapsedMs} completed=${completed}`);
+    }
+  };
+  await owned(await phase("source-open", () => openCatalogGuardTestCluster(bin, "c3-ready-source")), async source => {
+    await owned(await phase("target-open", () => openCatalogGuardTestCluster(bin, "c3-ready-target")), async verification => {
       process.env.AGENT_STUDIO_PG_TEST_URL = source.connectionString();
-      await owned(await controllerWriterFixture("postgres", {
+      await owned(await phase("writer-restore-setup", () => controllerWriterFixture("postgres", {
         legacyReady: true,
         separateVerification: { verificationAdminUrl: verification.connectionString(),
           sourceSystemIdentifier: source.systemIdentifier, verificationSystemIdentifier: verification.systemIdentifier },
-      }), async fixture => {
+      })), async fixture => {
         assert(fixture.verificationTarget);
         const url = fixture.verificationTarget.connectionString;
         assert.equal(new URL(url).port, new URL(verification.connectionString()).port);
-        const { scope } = await fixture.adapter.withSourceLock("control", lock =>
-          fixture.writer.beginControllerCommand(fixture.adapter, fixture.mutex, lock,
-            { operation: "resume-migration", request: fixture.request }, fixture.options));
-        const before = await fixture.adapter.observeSourceClients();
-        const bytes = await artifacts(fixture.store.root);
-        const target = await targetTables(url);
-        // The historical restore occurred before owner rotation; the newly
-        // allocated verification target must remain unused in the read-only lane.
-        assert.deepEqual(target, []);
+        const { scope, before, bytes, target } = await phase("ready-baseline", async () => {
+          const { scope } = await fixture.adapter.withSourceLock("control", lock =>
+            fixture.writer.beginControllerCommand(fixture.adapter, fixture.mutex, lock,
+              { operation: "resume-migration", request: fixture.request }, fixture.options));
+          const before = await fixture.adapter.observeSourceClients();
+          const bytes = await artifacts(fixture.store.root);
+          const target = await targetTables(url);
+          // The historical restore occurred before owner rotation; the newly
+          // allocated verification target must remain unused in the read-only lane.
+          assert.deepEqual(target, []);
+          return { scope, before, bytes, target };
+        });
         let forbiddenCalls = 0;
         const forbidden = () => { forbiddenCalls++; assert.fail("read-only ready issued a forbidden side effect"); };
         for (const name of ["createAttempt", "putJson", "putBytes", "putSourceFilePayload", "confirmDurable"] as const)
@@ -93,26 +113,30 @@ test("C3 isolated PostgreSQL: genuine ready revalidation is read-only on success
           // transient SQL write could have occurred on the target.
           assert.deepEqual(await targetTables(url), target);
         };
-        await fixture.adapter.withSourceLock("snapshot", async lock => {
-          guardReadOnlyLock(lock);
-          const view = await fixture.consumers.assertControllerReadyCurrent(scope, lock);
-          assert.equal(view.ref.journal.sha256, before.state.journalDigest);
-          await view.assertCurrent();
+        await phase("positive-read-only", async () => {
+          await fixture.adapter.withSourceLock("snapshot", async lock => {
+            guardReadOnlyLock(lock);
+            const view = await fixture.consumers.assertControllerReadyCurrent(scope, lock);
+            assert.equal(view.ref.journal.sha256, before.state.journalDigest);
+            await view.assertCurrent();
+          });
+          await unchanged();
         });
-        await unchanged();
-        await writeFile(fixture.profile.config, "changed owned source bytes", { mode: 0o600 });
-        fixture.resetReadTimes();
-        await assert.rejects(fixture.adapter.withSourceLock("snapshot", async lock => {
-          guardReadOnlyLock(lock);
-          return fixture.consumers.assertControllerReadyCurrent(scope, lock);
-        }), { code: "plan_stale" });
-        await unchanged();
-      }, async fixture => {
+        await phase("tamper-rejection", async () => {
+          await writeFile(fixture.profile.config, "changed owned source bytes", { mode: 0o600 });
+          fixture.resetReadTimes();
+          await assert.rejects(fixture.adapter.withSourceLock("snapshot", async lock => {
+            guardReadOnlyLock(lock);
+            return fixture.consumers.assertControllerReadyCurrent(scope, lock);
+          }), { code: "plan_stale" });
+          await unchanged();
+        });
+      }, fixture => phase("fixture-cleanup", async () => {
         try { t.mock.restoreAll(); } finally { await fixture.close(); }
-      });
-    }, async verification => {
+      }));
+    }, verification => phase("target-cleanup", async () => {
       delete process.env.AGENT_STUDIO_PG_TEST_URL;
       await verification.close();
-    });
-  }, source => source.close());
+    }));
+  }, source => phase("source-cleanup", () => source.close()));
 });
