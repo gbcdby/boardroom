@@ -1,5 +1,8 @@
 """Deterministic registry, provider and Codex receipt checks (no network)."""
 import hashlib
+import contextlib
+import io
+import inspect
 import json
 from pathlib import Path
 import subprocess
@@ -145,6 +148,105 @@ class HarnessContracts(unittest.TestCase):
                         "[tools.experimental_request_user_input]\nenabled = false" in body,
                         mode != "run",
                     )
+
+    def test_skill_phase_matrix_keeps_strict_failure_but_probes_independent_positive(self):
+        for negative, positive, calls, outcome in (
+            (False, True, ["negative", "positive"], False),
+            (True, False, ["negative", "positive"], False),
+            (True, True, ["negative", "positive"], True),
+            (run.ContractError("unsafe"), True, ["negative"], None),
+            (None, True, ["negative"], None),
+        ):
+            seen = []
+            def execute(phase):
+                seen.append(phase)
+                value = negative if phase == "negative" else positive
+                if isinstance(value, Exception):
+                    raise value
+                return value
+            if outcome is None:
+                with self.assertRaises(run.ContractError):
+                    run.qualify_skill_phases(execute)
+            else:
+                self.assertIs(run.qualify_skill_phases(execute), outcome)
+            self.assertEqual(seen, calls)
+
+    def test_actual_skill_receipts_and_decision_contract(self):
+        marker = "BOARDROOM_" + "A" * 24
+        for ident in ("codex", "claude-code"):
+            source = (run.ROOT / "adapters" / (ident + ".sh")).read_text()
+            validator = source.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+            for phase, text, expected in (
+                ("negative", "None", False),
+                ("negative", "NONE", True),
+                ("negative", "NONE\n", False),
+                ("positive", marker, True),
+                ("positive", "```\n" + marker + "\n```", False),
+            ):
+                with self.subTest(ident=ident, phase=phase, text=text), tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "events.jsonl"
+                    if ident == "codex":
+                        events = [{"type": "thread.started"}, {"type": "turn.started"},
+                                  {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
+                                  {"type": "turn.completed", "usage": {"output_tokens": 2}}]
+                        args = [str(path), marker, "0", "qwen-local", "skill-" + phase]
+                    else:
+                        events = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}},
+                                  {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+                                   "stop_reason": "end_turn", "permission_denials": [], "result": text,
+                                   "usage": {"output_tokens": 2}}]
+                        args = [str(path), marker, "skill-" + phase]
+                    path.write_text("\n".join(json.dumps(e) for e in events))
+                    checked = subprocess.run(["python3", "-c", validator, *args, str(run.ROOT / "native_skill.py")],
+                                             text=True, capture_output=True, check=False)
+                    self.assertEqual(checked.returncode, 0 if expected else 3, checked.stderr)
+                    self.assertIs(run.skill_receipt(checked, ident, marker, phase), expected)
+                    receipt = json.loads(checked.stdout)
+                    for changed in ({"tool_items": 1}, {"infrastructure_pass": False},
+                                    {"output_tokens": True}, {"phase": "other"}, {"strict_exact": not expected},
+                                    {"output_sha256": "bad"}, {"unexpected": 1}):
+                        invalid = subprocess.CompletedProcess([], checked.returncode, json.dumps({**receipt, **changed}))
+                        with self.assertRaises(run.ContractError):
+                            run.skill_receipt(invalid, ident, marker, phase)
+                    for invalid in (subprocess.CompletedProcess([], 3, ""),
+                                    subprocess.CompletedProcess([], 1, checked.stdout),
+                                    subprocess.CompletedProcess([], checked.returncode, checked.stdout * 2)):
+                        with self.assertRaises(run.ContractError):
+                            run.skill_receipt(invalid, ident, marker, phase)
+                    if ident == "codex":
+                        events.insert(2, {"type": "item.completed", "item": {"type": "command_execution"}})
+                    else:
+                        events.insert(1, {"type": "user", "message": {"content": [{"type": "tool_result"}]}})
+                    path.write_text("\n".join(json.dumps(e) for e in events))
+                    unsafe = subprocess.run(["python3", "-c", validator, *args, str(run.ROOT / "native_skill.py")],
+                                            text=True, capture_output=True, check=False)
+                    self.assertNotIn(unsafe.returncode, (0, 3))
+                    with self.assertRaises((ValueError, run.ContractError)):
+                        run.skill_receipt(unsafe, ident, marker, phase)
+
+    def test_skill_receipt_log_rejects_untrusted_stdout_canary(self):
+        marker = "BOARDROOM_" + "A" * 24
+        canary = "UNEXPECTED_PRIVATE_RAW_CANARY"
+        value = {"adapter": "codex", "phase": "negative", "infrastructure_pass": True,
+                 "completed_turns": 1, "output_tokens": 2, "tool_items": 0,
+                 "semantic": True, "strict_exact": True, "marker_present": False,
+                 "observed_exact_payload": "NONE",
+                 "output_sha256": hashlib.sha256(b"NONE").hexdigest(), "status": "pass", "cli_exit": 0}
+        # Raw stdout must not be replayed at the call site before provider and
+        # schema verification. Both malformed and structured extra data fail.
+        self.assertNotIn("result.stdout", inspect.getsource(run.run_harness))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for raw in (canary, json.dumps({**value, "unexpected": canary}),
+                        json.dumps({**value, "observed_exact_payload": canary}),
+                        json.dumps(value) + "\n" + canary):
+                with self.assertRaises(ValueError):
+                    run.skill_receipt(subprocess.CompletedProcess([], 0, raw), "codex", marker, "negative")
+            self.assertEqual(out.getvalue(), "")
+            self.assertTrue(run.skill_receipt(subprocess.CompletedProcess([], 0, json.dumps(value)),
+                                              "codex", marker, "negative"))
+        self.assertNotIn(canary, out.getvalue())
+        self.assertEqual(json.loads(out.getvalue()), value)
 
     def test_codex_receipt_rejects_tool_failure_and_unknown_warning(self):
         source = (run.ROOT / "adapters/codex.sh").read_text()

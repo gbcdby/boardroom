@@ -84,8 +84,8 @@ except (OSError, ValueError, KeyError, AssertionError):
 if len(sys.argv) > 3 and sys.argv[3].startswith("skill-"):
     import runpy
     result = runpy.run_path(sys.argv[4])["assess"](value["result"], sys.argv[2], sys.argv[3][6:])
-    print(json.dumps({"adapter": "claude-code", "completed_turns": 1, "output_tokens": usage["output_tokens"], "tool_items": 0, **result}, sort_keys=True))
-    sys.exit(0 if result["semantic"] else 1)
+    print(json.dumps({"adapter": "claude-code", "phase": sys.argv[3][6:], "infrastructure_pass": True, "completed_turns": 1, "output_tokens": usage["output_tokens"], "tool_items": 0, **result}, sort_keys=True))
+    sys.exit(0 if result["strict_exact"] else 3)
 print('claude-code inference=completed turns=1 tools=disabled marker_match=' + ('yes' if value['result'].strip() == sys.argv[2] else 'no'))
 PY
     ;;

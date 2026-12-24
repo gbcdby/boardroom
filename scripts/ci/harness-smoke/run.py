@@ -137,6 +137,70 @@ def verify_count(log, expected):
         raise ContractError("local model did not generate exactly once in this phase")
 
 
+def skill_receipt(result, ident, marker, phase):
+    """Admit only an explicitly validated CLI result; raw exit 3 is not enough."""
+    # Both adapters emit a single structured receipt only after completing
+    # native CLI validation. Claude also emits its fixed version preflight.
+    raw = result.stdout
+    if not isinstance(raw, str) or len(raw.encode()) > 8192:
+        raise ContractError("invalid skill adapter receipt output")
+    lines = raw.splitlines()
+    if ident == "claude-code" and lines and lines[0] == "claude-code version=2.1.351 pin=verified":
+        lines = lines[1:]
+    if len(lines) != 1:
+        raise ContractError("missing or ambiguous skill receipt")
+    value = json.loads(lines[0])
+    required = {"adapter", "phase", "infrastructure_pass", "completed_turns", "output_tokens",
+                "tool_items", "semantic", "strict_exact", "marker_present", "observed_exact_payload",
+                "output_sha256"}
+    extra = {"status", "cli_exit"} if ident == "codex" else set()
+    if (not isinstance(value, dict) or set(value) != required | extra
+            or value["adapter"] != ident or value["phase"] != phase
+            or value["infrastructure_pass"] is not True
+            or type(value["completed_turns"]) is not int or value["completed_turns"] != 1
+            or type(value["output_tokens"]) is not int or value["output_tokens"] <= 0
+            or type(value["tool_items"]) is not int or value["tool_items"] != 0
+            or any(type(value[x]) is not bool for x in ("semantic", "strict_exact", "marker_present"))
+            or not isinstance(value["output_sha256"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", value["output_sha256"])):
+        raise ContractError("invalid skill receipt schema or safety")
+    expected = marker if phase == "positive" else "NONE"
+    strict = value["strict_exact"]
+    if (result.returncode != (0 if strict else 3)
+            or (ident == "codex" and (type(value["cli_exit"]) is not int or value["cli_exit"] != 0
+                 or value["status"] != ("pass" if strict else "fail")))
+            or value["observed_exact_payload"] != (expected if value["semantic"] else None)
+            or strict != (value["output_sha256"] == hashlib.sha256(expected.encode()).hexdigest())
+            or (strict and not value["semantic"])
+            or (value["semantic"] and value["marker_present"] != (phase == "positive"))
+            or (phase == "negative" and value["marker_present"])):
+        raise ContractError("inconsistent skill receipt or negative marker leak")
+    # Emit only the validated schema. Never replay untrusted adapter stdout.
+    print(json.dumps({key: value[key] for key in sorted(required | extra)}, sort_keys=True), flush=True)
+    return strict
+
+
+def qualify_skill_phases(execute):
+    # An exact-output mismatch is not a safety failure. The caller must raise
+    # on any unvalidated CLI, relay or generation result before returning bool.
+    # There are at most two independent phases and never a retry.
+    qualified = True
+    for phase in ("negative", "positive"):
+        try:
+            exact = execute(phase)
+            if type(exact) is not bool:
+                raise ContractError("invalid skill phase result")
+        except (OSError, ValueError, sp.SubprocessError):
+            print(f"HARNESS_NATIVE_SKILL_PHASE phase={phase} infrastructure=FAIL strict_exact=NOT_RUN", flush=True)
+            if phase == "negative":
+                print("HARNESS_NATIVE_SKILL_PHASE phase=positive infrastructure=NOT_RUN strict_exact=NOT_RUN", flush=True)
+            raise
+        qualified = qualified and exact
+        print(f"HARNESS_NATIVE_SKILL_PHASE phase={phase} infrastructure=PASS strict_exact={'PASS' if exact else 'FAIL'}",
+              flush=True)
+    return qualified
+
+
 def run_harness(ident, protocol, *, skill=False):
     phase = "workspace"
     try:
@@ -161,7 +225,9 @@ def run_harness(ident, protocol, *, skill=False):
                     if action == "install" and name in os.environ
                 }
                 return sp.run(["bash", str(adapter), action], cwd=directory / "work",
-                              env={**env, **install_proxy}, timeout=timeout)
+                              env={**env, **install_proxy}, timeout=timeout,
+                              stdout=sp.PIPE if action.startswith("skill-") else None,
+                              text=action.startswith("skill-"))
 
             for action, timeout in (("install", 190), ("preflight", 45)):
                 phase = action
@@ -198,7 +264,9 @@ def run_harness(ident, protocol, *, skill=False):
                     print(f"LOCAL_PROVIDER_PASS protocol={protocol}", flush=True)
                     if skill:
                         marker = "BOARDROOM_" + secrets.token_hex(12).upper()
-                        for i, skill_phase in enumerate(("negative", "positive"), 2):
+                        def execute(skill_phase):
+                            nonlocal phase
+                            i = 2 if skill_phase == "negative" else 3
                             phase = "skill_" + skill_phase
                             env["HARNESS_MARKER"] = marker
                             with native_skill.relay(port, protocol, marker, skill_phase) as proxy:
@@ -215,7 +283,12 @@ def run_harness(ident, protocol, *, skill=False):
                                         pass
                                     raise
                                 proxy.verify()
-                                result.check_returncode()
+                                # Only after provider completion/provenance and generation count
+                                # pass may the schema-validated CLI receipt be published.
+                                return skill_receipt(result, ident, marker, skill_phase)
+                        if not qualify_skill_phases(execute):
+                            phase = "skill_qualification"
+                            raise ContractError("one or more strict skill outputs mismatched")
                         print(f"HARNESS_NATIVE_SKILL_PASS id={ident} scope=synthetic-text-only", flush=True)
                         return 0
                     phase = "harness_turn"
