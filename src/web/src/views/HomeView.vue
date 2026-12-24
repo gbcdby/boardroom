@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import CollabGraphCanvas from "../components/CollabGraphCanvas.vue";
@@ -13,7 +13,7 @@ import {
   toInspectorMessage, useGroupConversationInspector, type InspectorScope,
 } from "../composables/groupConversationInspector.ts";
 import { initialConversationSelection, isProjectSwitch, reconcileConversationSelection } from "../composables/collabGraphSelection.ts";
-import { projectPath, useCurrentProject } from "../composables/useCurrentProject.ts";
+import { projectPath, useCurrentProject, workbenchScopeMatches } from "../composables/useCurrentProject.ts";
 import { usePendingReviewDecisions } from "../composables/pendingReviewDecisions.ts";
 interface HealthReport {
   status: "ok" | "degraded"; uptimeSeconds: number; serverTime: string;
@@ -26,7 +26,7 @@ interface HealthReport {
 const context = useCurrentProject();
 const route = useRoute();
 const { display: pendingDisplay, refresh: refreshPending } = usePendingReviewDecisions();
-const graphProjectId = computed(() => route.name === "home" && context.currentProject.value && !context.error.value
+const graphProjectId = computed(() => route.name === "home" && workbenchScopeMatches(route, context.currentProjectId.value) && context.currentProject.value && !context.error.value
   ? context.currentProjectId.value : null);
 const graphScopeKey = computed(() => graphProjectId.value === null ? null
   : JSON.stringify([route.fullPath, graphProjectId.value, context.generation.value]));
@@ -83,6 +83,20 @@ const messageLayerStatus = computed(() => {
   return `消息快照：当前显示 ${counts.markers} 条标记${overflow} · 项目共 ${counts.projectTotal} 条`;
 });
 const graphScopeName = computed(() => context.projects.value.find((project) => project.id === graphProjectId.value)?.name ?? "");
+const scopeSelecting = ref(false);
+async function selectWorkbenchScope(event: Event): Promise<void> {
+  const control = event.target as HTMLSelectElement;
+  const hadFocus = document.activeElement === control;
+  if (scopeSelecting.value) { control.value = context.currentProjectId.value ?? ""; return; }
+  scopeSelecting.value = true;
+  try { await context.selectWorkbenchProject(control.value); }
+  finally {
+    scopeSelecting.value = false;
+    control.value = context.currentProjectId.value ?? "";
+    await nextTick();
+    if (hadFocus && control.isConnected && document.activeElement === document.body) control.focus();
+  }
+}
 const selectedMemberId = ref<string | null>(null);
 const pendingConversationIntent = ref(initialConversationSelection(new URLSearchParams(location.search).get("view")).pendingDeepLink);
 watch(
@@ -292,11 +306,15 @@ onUnmounted(() => { disposed = true; mounted = false; document.removeEventListen
     <header class="page-header collab-header">
       <div class="header-title"><span class="page-icon"><AppIcon name="layers" :size="24" /></span><div><h1>协作总览</h1><p class="page-description" data-testid="p01-counts">{{ graph.groups.length }} 个群组 · {{ graph.memberCount }} 位群成员 · {{ graph.messageCount }} 条消息</p></div></div>
       <div class="collab-header-meta">
-        <button type="button" class="toolbar-control scope-control" aria-disabled="true" title="范围切换是静态演示控件" data-testid="p01-scope" @click="explainUnavailable('范围切换')">范围：{{ graphScopeName || '未选择项目' }}<AppIcon name="chevron" :size="14" /></button>
+        <label class="scope-control-wrap"><span>范围：</span><select class="toolbar-control scope-control" aria-label="工作台项目范围" data-testid="p01-scope" :value="context.currentProjectId.value ?? ''" :disabled="scopeSelecting || context.loading.value || !!context.error.value || context.projects.value.length === 0" @change="selectWorkbenchScope">
+          <option v-if="context.currentProjectId.value === null" value="" disabled>{{ context.loading.value ? '正在读取项目…' : '未选择项目' }}</option>
+          <option v-for="project in context.projects.value" :key="project.id" :value="project.id">{{ project.name }}{{ project.archivedAt ? ' · 已归档' : '' }}</option>
+        </select></label>
         <span class="connected-state" :class="healthError || health?.status === 'degraded' ? 'bad' : health ? 'ok' : 'muted'" data-testid="p01-connected"><span class="connected-dot" aria-hidden="true"></span>服务：{{ connectedLabel }}</span><span class="muted small" data-testid="p01-snapshot-state">{{ graphSnapshotLabel }}</span>
       </div>
     </header>
     <div v-if="projectError" class="error" role="alert">项目暂时无法加载：{{ projectError }} <button type="button" class="text-button" :disabled="refreshing" @click="refresh">重新加载</button></div>
+    <p v-if="context.notice.value" class="notice" role="status" data-testid="p01-scope-notice">{{ context.notice.value }} <button type="button" class="text-button" @click="context.dismissNotice()">知道了</button></p>
 
     <section class="collab-toolbar" aria-label="协作总览工具条">
       <div class="toolbar-views" role="group" aria-label="视图切换">
@@ -532,7 +550,7 @@ onUnmounted(() => { disposed = true; mounted = false; document.removeEventListen
 .header-title h1 { margin: 0; font-size: 2rem; line-height: 1.25; }
 .collab-header { align-items: flex-end; margin-bottom: 18px; }
 .collab-header-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
-.scope-control { min-height: 36px; padding: .3rem .7rem; }
+.scope-control-wrap { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font-size: .84rem; }.scope-control { min-height: 36px; min-width: 0; max-width: min(230px, 65vw); padding: .3rem .7rem; border-color: var(--control-border); }
 .connected-state { display: inline-flex; align-items: center; gap: 7px; font-size: .82rem; color: var(--muted); white-space: nowrap; }.connected-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--relation); }.connected-state.ok .connected-dot { background: var(--ok); }.connected-state.bad .connected-dot { background: var(--bad); }.connected-state.muted .connected-dot { background: var(--muted); }
 .collab-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: transparent; border: 0; border-radius: 0; padding: 0; margin: 0 0 18px; box-shadow: none; }
 .member-search-control { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }

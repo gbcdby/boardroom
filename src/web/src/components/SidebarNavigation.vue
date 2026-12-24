@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { api, type GroupDto, type ProjectDto } from "../api/client.ts";
-import { projectPath, useCurrentProject } from "../composables/useCurrentProject.ts";
+import { projectPath, useCurrentProject, workbenchScopeMatches } from "../composables/useCurrentProject.ts";
 import { usePendingReviewDecisions } from "../composables/pendingReviewDecisions.ts";
 import { useTheme } from "../composables/useTheme.ts";
 import AppIcon from "./AppIcon.vue";
@@ -20,6 +20,12 @@ const versions = new Map<string, number>();
 const prototypeGroupNames = ["界面升级小组", "MCP 能力接入", "质量保障"];
 let disposed = false;
 let demoExpanded = false;
+const explicitExpanded = new Set<string>();
+const queuedGroups = new Set<string>();
+let homeAutoScope: string | null = null;
+const isHome = computed(() => route.path === "/");
+const confirmedHomeProject = computed(() => isHome.value && context.currentProject.value && !context.error.value
+  && workbenchScopeMatches(route, context.currentProjectId.value) ? context.currentProjectId.value : null);
 
 const isPrototypeDemo = computed(() => ["home", "demo-p04", "demo-p05", "prototype-index"].includes(String(route.name ?? "")));
 // 首页中央图已接入真实数据：左栏项目/群名称同步显示真实内容，只有演示路由沿用原型示例名称。
@@ -47,16 +53,28 @@ async function loadGroups(id: string): Promise<void> {
     if (!disposed && versions.get(id) === version) errors.value[id] = error instanceof Error ? error.message : "群组读取失败";
   } finally { if (!disposed && versions.get(id) === version) loading.value[id] = false; }
 }
+// 同一轮项目快照/路由变化合并目录读取，Home 自动读取仅限已确认项目。
+function queueGroups(id: string): void {
+  if (queuedGroups.has(id)) return;
+  queuedGroups.add(id);
+  queueMicrotask(() => {
+    queuedGroups.delete(id);
+    if (disposed || !expanded.value.has(id) || !context.projects.value.some(project => project.id === id)) return;
+    if (isHome.value && confirmedHomeProject.value !== id && !explicitExpanded.has(id)) return;
+    void loadGroups(id);
+  });
+}
 function toggle(id: string): void {
   const next = new Set(expanded.value);
-  if (next.has(id)) next.delete(id); else { next.add(id); void loadGroups(id); }
+  if (next.has(id)) { next.delete(id); explicitExpanded.delete(id); }
+  else { next.add(id); explicitExpanded.add(id); queueGroups(id); }
   expanded.value = next;
 }
 function expandFirstProject(): void {
   const first = context.projects.value.find(project => !project.archivedAt);
   if (!first || expanded.value.has(first.id)) return;
-  expanded.value = new Set([first.id]);
-  void loadGroups(first.id);
+  expanded.value = new Set([...explicitExpanded, first.id]);
+  queueGroups(first.id);
 }
 function visualGroups(projectId: string): Array<{ key: string; name: string; to: string; selected: boolean }> {
   const stored = groups.value[projectId] ?? [];
@@ -81,17 +99,33 @@ function toggleTheme(): void {
   theme.setPreference(theme.snapshot.value.appearance === "dark" ? "light" : "dark");
 }
 watch(() => route.params["projectId"], id => {
-  if (typeof id === "string") { expanded.value = new Set([...expanded.value, id]); void loadGroups(id); }
+  if (typeof id === "string") { expanded.value = new Set([...expanded.value, id]); queueGroups(id); }
 }, { immediate: true });
 // 已确认群变更会重新读取共享目录；归档前后群总数可能相同，计数不能充当缓存版本。
 watch(() => context.projects.value, () => {
   const ids = new Set(context.projects.value.map(project => project.id));
   for (const id of Object.keys(groups.value)) if (!ids.has(id)) { delete groups.value[id]; versions.set(id, (versions.get(id) ?? 0) + 1); }
-  if (isPrototypeDemo.value && !demoExpanded && ids.size) { demoExpanded = true; expandFirstProject(); }
-  for (const id of expanded.value) if (ids.has(id)) void loadGroups(id);
+  for (const id of explicitExpanded) if (!ids.has(id)) explicitExpanded.delete(id);
+  expanded.value = new Set([...expanded.value].filter(id => ids.has(id)));
+  if (!isHome.value && isPrototypeDemo.value && !demoExpanded && ids.size) { demoExpanded = true; expandFirstProject(); }
+  for (const id of expanded.value) if (ids.has(id)) queueGroups(id);
 }, { immediate: true });
-watch(isPrototypeDemo, value => {
-  if (!value) { demoExpanded = false; return; }
+watch([isHome, confirmedHomeProject], ([home, id]) => {
+  if (!home) { homeAutoScope = null; return; }
+  // 未确认的路由绝不能自动展开全局目录首项；保留主动展开的授权项目。
+  if (!id) return; // 等候路由确认；队列门拒绝所有未确认的自动读取。
+  const target = id;
+  const previous = expanded.value;
+  const next = new Set([...previous].filter(projectId => explicitExpanded.has(projectId) || projectId === target));
+  if (target && target !== homeAutoScope) {
+    next.add(target);
+    homeAutoScope = target;
+    if (!previous.has(target)) queueGroups(target);
+  }
+  expanded.value = next;
+}, { immediate: true });
+watch([isPrototypeDemo, isHome], ([value, home]) => {
+  if (!value || home) { demoExpanded = false; return; }
   if (!demoExpanded && context.projects.value.length) { demoExpanded = true; expandFirstProject(); }
 }, { immediate: true });
 onBeforeUnmount(() => { disposed = true; });

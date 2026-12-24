@@ -11,6 +11,15 @@ interface ContextOptions {
   confirmDiscard?: (message: string) => boolean;
 }
 
+// Home 的单项目读视图使用独立 query；历史 /?projectId=... 仍规范化到项目概览。
+function workbenchRoute(route: Pick<RouteLocationNormalized, "path" | "query">): boolean {
+  return route.path === "/" && !Object.hasOwn(route.query, "projectId");
+}
+export function workbenchScopeMatches(route: Pick<RouteLocationNormalized, "path" | "query">, projectId: string | null): boolean {
+  return route.path === "/" && (route.query["scopeProjectId"] === undefined ||
+    (typeof route.query["scopeProjectId"] === "string" && route.query["scopeProjectId"] === projectId));
+}
+
 export function projectPath(projectId: string, section = "overview", itemId?: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${section}${itemId ? `/${encodeURIComponent(itemId)}` : ""}`;
 }
@@ -18,13 +27,15 @@ export function projectPath(projectId: string, section = "overview", itemId?: st
 /** 唯一项目状态源。路由确认后才提交选择，取消不会提前释放旧页面的草稿与订阅。 */
 export function createCurrentProjectContext(options: ContextOptions = {}) {
   const projects = ref<ProjectDto[]>([]);
-  const currentProjectId = ref<string | null>(null);
+  // ID 与代次一次提交，避免 sync 的读模型观察到交叉组合并发出旧项目读取。
+  const selection = ref<{ id: string | null; generation: number }>({ id: null, generation: 0 });
+  const currentProjectId = computed(() => selection.value.id);
+  const generation = computed(() => selection.value.generation);
   const currentProject = computed(() => projects.value.find((project) => project.id === currentProjectId.value) ?? null);
   const readOnly = computed(() => currentProject.value?.archivedAt != null);
   const loading = ref(false);
   const error = ref<string | null>(null);
   const notice = ref<string | null>(null);
-  const generation = ref(0);
   const drafts = new Set<ProjectDraft>();
   const cleanups: Array<() => void> = [];
   const redirectNotices = new Map<string, string>();
@@ -62,8 +73,7 @@ export function createCurrentProjectContext(options: ContextOptions = {}) {
   }
   function commit(id: string | null): void {
     if (id === currentProjectId.value) return;
-    generation.value += 1;
-    currentProjectId.value = id;
+    selection.value = { id, generation: generation.value + 1 };
     if (id) {
       remembered = id;
       try { storage?.setItem(STORAGE_KEY, id); } catch { /* 当前页状态与 URL 仍然有效。 */ }
@@ -82,7 +92,24 @@ export function createCurrentProjectContext(options: ContextOptions = {}) {
       if (currentProjectId.value && !result.some((project) => project.id === currentProjectId.value)) {
         const next = fallback();
         if (router) {
-          await router.replace(next ? projectPath(next) : "/projects");
+          const route = router.currentRoute.value;
+          if (workbenchRoute(route)) {
+            const revokedId = currentProjectId.value;
+            const revokedGeneration = generation.value;
+            const query = { ...route.query, scopeProjectId: next ?? undefined };
+            const target = { path: "/", query, hash: route.hash };
+            const targetPath = router.resolve(target).fullPath;
+            const failure = await router.replace(target);
+            if (version !== request) return;
+            const actual = router.currentRoute.value;
+            if (!failure && actual.fullPath === targetPath && currentProjectId.value === next
+              && generation.value === revokedGeneration + 1 && (next === null || currentProject.value?.id === next)) {
+              notice.value = next ? `当前项目不再可读，已切换到${currentProject.value!.name}。` : "当前没有可选择的项目。";
+            } else if (actual.fullPath === route.fullPath && currentProjectId.value === revokedId
+              && generation.value === revokedGeneration && !currentProject.value) {
+              notice.value = next ? "当前项目不再可读，未切换；请选择可读项目。" : "当前项目不再可读，未切换；当前没有可选择的项目。";
+            }
+          } else await router.replace(next ? projectPath(next) : "/projects");
         } else if (mayLeave()) { resetDrafts(); commit(next); }
       } else if (currentProjectId.value === null && router && router.currentRoute.value.matched.length > 0) {
         const route = router.currentRoute.value;
@@ -102,7 +129,7 @@ export function createCurrentProjectContext(options: ContextOptions = {}) {
   }
 
   function requestedProject(route: RouteLocationNormalized): string | undefined {
-    const value = route.params["projectId"] ?? route.query["projectId"];
+    const value = route.params["projectId"] ?? route.query["projectId"] ?? (workbenchRoute(route) ? route.query["scopeProjectId"] : undefined);
     return typeof value === "string" && value ? value : undefined;
   }
 
@@ -113,13 +140,32 @@ export function createCurrentProjectContext(options: ContextOptions = {}) {
       if (error.value) return from.matched.length === 0 || to.fullPath === from.fullPath || mayLeave();
       const explicit = requestedProject(to);
       const choice = resolveSelection(explicit);
-      const legacySection = typeof to.meta["projectSection"] === "string" ? to.meta["projectSection"] : (["/projects", "/"].includes(to.path) && explicit ? "overview" : null);
+      const home = workbenchRoute(to);
+      if (home) {
+        const raw = to.query["scopeProjectId"];
+        const malformed = raw !== undefined && (typeof raw !== "string" || !raw);
+        // Pin even the initial remembered project before entering Home so the
+        // previous entry remains the previous project on browser Back/Forward.
+        if (raw !== (choice.id ?? undefined)) {
+          const query = { ...to.query, scopeProjectId: choice.id ?? undefined };
+          const target = { path: "/", query, hash: to.hash, replace: true };
+          const fullPath = nextRouter.resolve(target).fullPath;
+          const warning = malformed ? "工作台项目范围无效，请选择当前可读项目。" : choice.warning;
+          if (warning) {
+            if (fullPath === from.fullPath) notice.value = warning;
+            else redirectNotices.set(fullPath, warning);
+          }
+          if (fullPath !== to.fullPath) return target;
+        }
+      }
+      const legacySection = typeof to.meta["projectSection"] === "string" ? to.meta["projectSection"] : (!home && ["/projects", "/"].includes(to.path) && explicit ? "overview" : null);
       const section = legacySection === "org" || legacySection === "status" ? "members"
         : legacySection === "audit" ? "activity" : legacySection === "memory" ? "knowledge"
         : legacySection === "groups" ? "chat" : legacySection;
       if (section) {
         const query = { ...to.query };
         delete query["projectId"];
+        delete query["scopeProjectId"];
         if (legacySection === "org") query["tab"] = "organization";
         if (legacySection === "status") query["tab"] = "status";
         // 可选路径参数缺省时 Vue Router 给出空字符串，仍须兼容旧 query 深链。
@@ -164,12 +210,24 @@ export function createCurrentProjectContext(options: ContextOptions = {}) {
     const current = router.currentRoute.value;
     const section = typeof current.meta["projectSection"] === "string" ? current.meta["projectSection"] : "overview";
     const query = { ...current.query };
-    for (const key of ["projectId", "groupId", "taskId", "agentId", "memberId", "conversationId", "scope"]) delete query[key];
+    for (const key of ["projectId", "scopeProjectId", "groupId", "taskId", "agentId", "memberId", "conversationId", "scope"]) delete query[key];
     const target: RouteLocationRaw = ["/runtimes", "/collaboration/connections"].includes(current.path)
       ? { path: "/collaboration/connections", query: { ...query, projectId: id } }
       : { path: projectPath(id, section), query };
     await router.push(target);
     return currentProjectId.value === id;
+  }
+
+  /** Explicit workbench-only selection; existing project navigation stays unchanged. */
+  async function selectWorkbenchProject(id: string): Promise<boolean> {
+    await ensureProjects();
+    if (!router || !workbenchRoute(router.currentRoute.value) || loading.value || error.value || !projects.value.some(project => project.id === id)) return false;
+    const current = router.currentRoute.value;
+    if (currentProjectId.value === id && current.query["scopeProjectId"] === id) return true;
+    const query = { ...current.query };
+    for (const key of ["projectId", "groupId", "taskId", "agentId", "memberId", "conversationId", "scope"]) delete query[key];
+    await router.push({ path: "/", query: { ...query, scopeProjectId: id } });
+    return router.currentRoute.value.path === "/" && currentProjectId.value === id && router.currentRoute.value.query["scopeProjectId"] === id;
   }
 
   function registerDraft(draft: ProjectDraft): () => void { drafts.add(draft); return () => drafts.delete(draft); }
@@ -186,7 +244,7 @@ export function createCurrentProjectContext(options: ContextOptions = {}) {
   return {
     projects: readonly(projects), currentProjectId: readonly(currentProjectId), currentProject,
     readonly: readOnly, loading: readonly(loading), error: readonly(error), notice: readonly(notice), generation: readonly(generation),
-    ensureProjects, refreshProjects, selectProject, registerDraft, installRouter,
+    ensureProjects, refreshProjects, selectProject, selectWorkbenchProject, registerDraft, installRouter,
     dismissNotice: () => { notice.value = null; },
     announce: (message: string) => { notice.value = message; },
     dispose: () => { request++; for (const cleanup of cleanups) cleanup(); drafts.clear(); },

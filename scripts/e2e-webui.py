@@ -883,6 +883,131 @@ def exercise_inspector_retry(page, origin, records, output, report):
     report["checks"].append("P02-#179: 当前群读取503→键盘重试真实GET、同名跨群隔离/焦点、390/1440浅深、切群实际AbortSignal/AbortError、无业务写入")
 
 
+def exercise_workbench_scope(page, origin, records, output, report):
+    """当前已授权项目单选、路由历史和三个真实读取通道的 scope 取消。"""
+    project_a, project_b, project_long = [record["project"]["id"] for record in records]
+    group_a, group_b = [group["id"] for group in records[0]["groups"]]
+    groups_a = {group["id"] for group in records[0]["groups"]}
+    groups_b = {group["id"] for group in records[1]["groups"]}
+    groups_long = {group["id"] for group in records[2]["groups"]}
+    picker = page.get_by_test_id("p01-scope")
+    groups = page.get_by_test_id("p01-group-accessible")
+    snapshot = page.get_by_test_id("p01-snapshot-state")
+    def graph_ready(pid, expected_groups):
+        expect(picker).to_have_value(pid)
+        page.wait_for_function("id => new URL(location.href).searchParams.get('scopeProjectId')===id", arg=pid)
+        expect(groups).to_have_count(2)
+        page.wait_for_function("ids => JSON.stringify([...document.querySelectorAll('[data-testid=p01-group-accessible]')].map(el=>el.dataset.groupId).sort())===JSON.stringify([...ids].sort())",arg=list(expected_groups))
+        expect(snapshot).to_contain_text("上次关系快照")
+        expect(snapshot).not_to_contain_text("提示连接未就绪")
+        expect(page.get_by_test_id("p01-graph-refreshing")).to_have_count(0)
+    page.goto(origin+f"/projects/{project_a}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=project_a)
+    page.goto(origin+"/")
+    graph_ready(project_a,groups_a)
+    allowed_projects=request(page,origin,"GET","/api/projects?includeArchived=true")["projects"]
+    allowed_ids=sorted(project["id"] for project in allowed_projects)
+    assert sorted(picker.locator("option").evaluate_all("options=>options.map(option=>option.value)"))==allowed_ids
+    page.get_by_test_id("p01-member-filter").select_option(group_a)
+    page.get_by_test_id("p01-member-search").fill("林可")
+    page.get_by_test_id("p01-zoom-in").click()
+    expect(page.get_by_test_id("p01-zoom-value")).to_have_text("125%")
+    paths=[f"/api/projects/{project_a}/decisions?status=pending",f"/api/groups/{group_a}/messages",f"/api/projects/{project_a}/org"]
+    page.evaluate("""paths => {
+      const native=window.fetch;window.__scopeProbe=[];
+      window.fetch=function(input,init) {
+        const url=new URL(typeof input==='string'?input:input.url,location.href), path=url.pathname+url.search;
+        if(!paths.includes(path))return native.apply(this,arguments);
+        const signal=init?.signal, row={path,captured:signal instanceof AbortSignal,aborted:false,rejected:false};window.__scopeProbe.push(row);
+        signal?.addEventListener('abort',()=>{row.aborted=true},{once:true});
+        return native.apply(this,arguments).catch(error=>{row.rejected=error?.name==='AbortError';throw error;});
+      };
+    }""",paths)
+    held=[]
+    def hold(route): held.append(route)
+    for path in paths: page.route(origin+path,hold)
+    requests=[]
+    def collect(req):
+        path=urlsplit(req.url).path
+        if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+            requests.append((req.method,path))
+    try:
+        pending=page.locator('section[aria-labelledby="pending-title"]').get_by_role("button",name="刷新",exact=True)
+        expect(pending).to_be_enabled()
+        with page.expect_request(lambda req:req.method=="GET" and req.url==origin+paths[0]): pending.click()
+        control=groups.and_(page.locator(f'[data-group-id="{group_a}"]'))
+        with page.expect_request(lambda req:req.method=="GET" and req.url==origin+paths[1]):
+            control.focus();page.keyboard.press("Enter")
+        expect(page.get_by_test_id("p02-inspector-loading")).to_be_visible()
+        # Explicit authorized synthetic fixture message provokes the existing
+        # real WS hint/GET snapshot, not a fabricated UI event or filter write.
+        with page.expect_request(lambda req:req.method=="GET" and req.url==origin+paths[2]):
+            request(page,origin,"POST",f"/api/groups/{group_a}/messages",{"senderMemberId":records[0]["members"][0]["id"],"text":"工作台切换时的独立合成消息"})
+        expect(page.get_by_test_id("p01-graph-refreshing")).to_be_visible()
+        page.wait_for_function("paths=>paths.every(path=>window.__scopeProbe.some(r=>r.path===path&&r.captured))",arg=paths)
+        page.on("request",collect)
+        picker.select_option(project_b)
+        graph_ready(project_b,groups_b)
+        page.wait_for_function("paths=>paths.every(path=>window.__scopeProbe.some(r=>r.path===path&&r.captured&&r.aborted&&r.rejected))",arg=paths)
+        probe=page.evaluate("window.__scopeProbe")
+        assert len(probe)==3 and all(row["aborted"] and row["rejected"] for row in probe),probe
+        assert all(method=="GET" for method,_ in requests),requests
+        # Existing global project/runtime list reads have no per-project target;
+        # all actual scoped requests after selection must belong to B only.
+        for method,path in requests:
+            if path.startswith("/api/projects/"):
+                assert path.startswith(f"/api/projects/{project_b}/"),requests
+            if path.startswith("/api/groups/"):
+                assert path.split("/")[3] in groups_b,requests
+        assert any(path==f"/api/projects/{project_b}/decisions" for _,path in requests),requests
+        report["workbenchScope"]= {"cancelledOldReads":probe,"newScopedReads":requests}
+        expect(page.get_by_test_id("p02-conversation")).to_have_count(0)
+        member_filter=page.get_by_test_id("p01-member-filter")
+        assert member_filter.evaluate("el=>el.selectedIndex")==0
+        expect(member_filter.locator("option:checked")).to_have_text("全部成员")
+        expect(page.get_by_test_id("p01-member-search")).to_have_value("")
+        expect(page.get_by_test_id("p01-zoom-value")).to_have_text("100%")
+    finally:
+        page.remove_listener("request",collect)
+        for route in held:
+            try: route.abort()
+            except Exception: pass
+        for path in paths: page.unroute(origin+path,hold)
+    page.go_back();graph_ready(project_a,groups_a)
+    page.go_forward();graph_ready(project_b,groups_b)
+    for invalid, notice in [("scopeProjectId=not-readable-workbench-project","项目不存在或无权访问"),
+                            (f"scopeProjectId={project_a}&scopeProjectId={project_long}","项目范围无效")]:
+        requests=[];page.on("request",collect)
+        try:
+            page.goto(origin+"/?"+invalid)
+            graph_ready(project_b,groups_b)
+            expect(page.get_by_test_id("p01-scope-notice")).to_contain_text(notice)
+            for method,path in requests:
+                assert method=="GET",requests
+                if path.startswith("/api/projects/"):
+                    assert path.startswith(f"/api/projects/{project_b}/"),requests
+                if path.startswith("/api/groups/"):
+                    assert path.split("/")[3] in groups_b,requests
+        finally: page.remove_listener("request",collect)
+    page.goto(origin+f"/?projectId={project_a}&view=tasks")
+    expect(page).to_have_url(origin+f"/projects/{project_a}/overview?view=tasks")
+    # Deep link stays on Home and uses the actual long-named authorized project.
+    page.goto(origin+f"/?scopeProjectId={project_long}")
+    graph_ready(project_long,groups_long)
+    for width,height,theme in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=theme,reduced_motion="reduce")
+        settle_viewport(page,width,height)
+        key=f"workbench-scope-{width}-{theme}"
+        report["layouts"].append(layout(page,key,strict=True))
+        page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+        report["screenshots"].append(f"{key}.png")
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+    page.goto(origin+f"/projects/{project_a}/overview")
+    report["checks"].append("P01工作台：授权单项目/深链/回退前进与旧路由，图/检查器/待决实际旧GET取消、新项目无外域GET、选择重置、390/1440浅深；不增领域写入")
+
+
 def exercise_canvas_zoom(page, origin, records, output, report):
     """真实 PostgreSQL 快照的表现层缩放、原生横向滚动与缩放后命中。"""
     pid = records[0]["project"]["id"]
@@ -1432,6 +1557,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
         return
     exercise_member_filter(page, origin, records, output, report)
     exercise_inspector_retry(page, origin, records, output, report)
+    exercise_workbench_scope(page, origin, records, output, report)
     exercise_canvas_zoom(page, origin, records, output, report)
     exercise_group_fold(page, origin, records, output, report)
     exercise_outside_group_members(page, origin, records, output, report)
