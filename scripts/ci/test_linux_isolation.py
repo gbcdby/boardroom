@@ -874,25 +874,28 @@ class PgNativeEntryContracts(unittest.TestCase):
                 self.assertEqual(call.kwargs['timeout'], 5)
             return report, [call.args[0] for call in run.call_args_list]
 
-    def test_pg_native_loads_driver_and_addon_without_constructing_database(self):
-        report, argv = self.bootstrap_probe_report('pg-native')
+    def test_private_pg_bootstrap_never_resolves_or_loads_sqlite(self):
+        for entry in ci.PRIVATE_PG_ENTRIES:
+            with self.subTest(entry=entry):
+                report, argv = self.bootstrap_probe_report(entry)
+                self.assertEqual(report['status'], 'PASS')
+                self.assertEqual(argv[0], ['/usr/bin/node', '--version'])
+                self.assertEqual(argv[1][:2], ['/usr/bin/node', '-e'])
+                payload = argv[1][2]
+                self.assertIn("require('pg').Client", payload)
+                for marker in ("sqlite", "binding", ":memory:", "new "):
+                    self.assertNotIn(marker, payload)
+                self.assertEqual(argv[2:], [['/private/bin/' + name, '--version'] for name in ci.PG_PROGRAMS])
+
+    def test_full_suite_keeps_historical_non_opening_native_probe(self):
+        report, argv = self.bootstrap_probe_report('full-suite')
         self.assertEqual(report['status'], 'PASS')
-        self.assertEqual(argv[0], ['/usr/bin/node', '--version'])
-        self.assertEqual(argv[1][:2], ['/usr/bin/node', '-e'])
-        payload = argv[1][2]
         for marker in ("require('pg').Client", "require('better-sqlite3')",
                        "require.resolve('better-sqlite3/package.json')",
                        "'lib','binding.js'", "binding.getBinding()", "typeof addon.Database"):
-            self.assertIn(marker, payload)
-        self.assertNotIn('new ', payload)
-        self.assertNotIn(':memory:', payload)
-        self.assertEqual(argv[2:], [['/private/bin/' + name, '--version'] for name in ci.PG_PROGRAMS])
-
-    def test_full_suite_reuses_the_postgres_and_non_opening_native_probe(self):
-        report, argv = self.bootstrap_probe_report('full-suite')
-        _, native_argv = self.bootstrap_probe_report('pg-native')
-        self.assertEqual(report['status'], 'PASS')
-        self.assertEqual(argv[:2], native_argv[:2])
+            self.assertIn(marker, argv[1][2])
+        self.assertNotIn('new ', argv[1][2])
+        self.assertNotIn(':memory:', argv[1][2])
         self.assertEqual(argv[2:], [['/private/bin/' + name, '--version']
                                    for name in ('npm', 'pg_dump', 'pg_restore', 'psql')])
 

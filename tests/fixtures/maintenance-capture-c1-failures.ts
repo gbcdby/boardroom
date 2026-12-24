@@ -48,8 +48,8 @@ export function registerC1CommitFailures(kind: "sqlite" | "postgres"): void {
   const nativeTest = supported && (kind === "sqlite" || privatePostgresUrl || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": real COMMIT and close failures reject, then a fresh owner reads actual authority", async t => {
     for (const point of ["anchor-before", "commit-before", "commit-after", "source-close"] as const) await t.test(point, async child => {
-      const f = await captureFixture(kind, { privatePostgresUrl }), exec = Database.prototype.exec, prepare = Database.prototype.prepare;
-      const close = Database.prototype.close, query = Client.prototype.query, end = Client.prototype.end;
+      const f = await captureFixture(kind, { privatePostgresUrl });
+      const query = Client.prototype.query, end = Client.prototype.end;
       const failure = new MaintenanceFailure("maintenance_lost", "c1-" + point);
       let sqliteWriter: Database.Database | undefined, pgWriter: Client | undefined, anchors = 0, injected = 0;
       let finalCompleted = false, laterAnchors = 0;
@@ -62,6 +62,7 @@ export function registerC1CommitFailures(kind: "sqlite" | "postgres"): void {
           };
         };
         if (kind === "sqlite") {
+          const exec = Database.prototype.exec, prepare = Database.prototype.prepare, close = Database.prototype.close;
           child.mock.method(Database.prototype, "prepare", function(this: Database.Database, sql: string) {
             if (this.name === f.file && sql.startsWith("UPDATE storage_maintenance SET admission=")) {
               assert(finalCompleted, "automatic facts final must complete before exact CAS"); sqliteWriter = this; anchors++;
