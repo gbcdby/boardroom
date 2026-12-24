@@ -1,10 +1,6 @@
-import path from "node:path";
 import { canonicalJson } from "./canonical.ts";
 import { advanceControllerCancellation } from "./cancel.ts";
-import { parseControllerCommand } from "./controller-command.ts";
-import { commitProfileTakeover } from "./profile-takeover-service.ts";
-import { prepareTakeoverPlanService } from "./prepare-takeover-plan-service.ts";
-import { runV25Takeover } from "./v25-takeover-service.ts";
+import { assertPostgresMaintenanceCommand, parseControllerCommand, postgresMaintenanceDescriptor } from "./controller-command.ts";
 import type { ControllerServiceCommand } from "./controller-command.ts";
 import { awaitControllerAdmission, createControllerOwner, finishControllerCommandOwner, recordControllerFailure, rememberControllerStore } from "./controller-owner.ts";
 import { assertControllerCommandWindow, assertControllerLockCompleted, beginControllerCommand, commitControllerStep } from "./controller-write.ts";
@@ -76,12 +72,11 @@ async function replayPrefix(scope: ControllerCommandScope, lock: SourceLock, pre
 export async function runMaintenanceServiceCommand(options: MaintenanceServiceOptions,
   value: ControllerServiceCommand): Promise<MaintenanceResult> {
   const command = parseControllerCommand(value);
+  assertPostgresMaintenanceCommand(command);
+  postgresMaintenanceDescriptor(options.environment);
   if (command.operation === "inspect-migration") return inspectMaintenance(options, command);
-  if (command.operation === "commit-profile-takeover") return commitProfileTakeover(options, command);
-  if (command.operation === "prepare-takeover-plan") return prepareTakeoverPlanService(options, command);
-  if (command.operation === "run-v25-takeover") return runV25Takeover(options, command);
   const request = command.request, plan = await loadPersistedPlan(request.plan, request.expectedSource);
-  const owner = await createControllerOwner(options, plan), { adapter, descriptor } = owner, failures: unknown[] = [];
+  const owner = await createControllerOwner(options, plan), { adapter } = owner, failures: unknown[] = [];
   let mutex: OperationMutex | undefined, sourceLock: SourceLock | undefined, scope: ControllerCommandScope | undefined;
   let lastObserved: ObservedMaintenanceAnchor | undefined, result: MaintenanceResult | undefined;
   let cancellation = command.operation === "cancel-migration";
@@ -103,7 +98,6 @@ export async function runMaintenanceServiceCommand(options: MaintenanceServiceOp
       : await observeCapturePlanSelection(plan, options, adapter);
     const store = await ArtifactStore.open(request.plan.controlRoot, request.expectedSource);
     rememberControllerStore(owner, store); await maintenanceFilesystem(store.root);
-    if (descriptor.kind === "sqlite") await maintenanceFilesystem(path.dirname(descriptor.sqlitePath));
     await awaitControllerAdmission(owner);
     mutex = await adapter.acquireMutex(store.identity, observed.state);
     await awaitControllerAdmission(owner);

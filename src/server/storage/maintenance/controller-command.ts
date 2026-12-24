@@ -1,12 +1,13 @@
 import path from "node:path";
 import { z } from "zod";
 import { ConfigError } from "../../config-error.ts";
+import { DEFAULT_DB_DRIVER, requirePostgresRuntimeConnection } from "../../config.ts";
 import { canonicalJson, digestJson, parseCanonical } from "./canonical.ts";
 import { MaintenanceFailure } from "./error.ts";
 import { parseMaintenanceCommand } from "./parse.ts";
 import { postgresDescriptorDigest } from "./postgres-tools.ts";
 import { counter, hash, id, ref, source, text } from "./parse-primitives.ts";
-import type { DatabaseDescriptor } from "../../environment.ts";
+import type { DatabaseDescriptor, ResolvedBoardroomEnvironment } from "../../environment.ts";
 import type { MaintenanceCommand, MaintenanceResult, MaintenanceServiceOptions, PersistedPlanRef, SourceRef } from "./types.ts";
 
 /** Values only. None of these objects carries a lock, native owner, or permit. */
@@ -144,15 +145,44 @@ export function parseControllerRequest(value: unknown): ControllerRequest {
   return result;
 }
 
-/** This is the existing read-only resolver, never an ordinary driver or source adapter. */
+/** Historical commands are still parseable as evidence, but never admitted to a
+ * live PostgreSQL controller. These three operations have only a sealed legacy implementation. */
+export function assertPostgresMaintenanceOperation(operation: unknown): void {
+  if (operation === "commit-profile-takeover" || operation === "prepare-takeover-plan" || operation === "run-v25-takeover")
+    throw new ConfigError("当前 PostgreSQL 维护入口不支持旧数据源专用接管操作。",
+      "config_invalid", "请保留历史计划与证据，另行确认 PostgreSQL 接管方案；不会自动迁移或删除原数据。");
+}
+export function assertPostgresMaintenanceCommand(command: ControllerServiceCommand):
+  asserts command is MaintenanceCommand | InspectMaintenanceCommand {
+  assertPostgresMaintenanceOperation(command.operation);
+  if (command.request.expectedSource.kind !== "postgres")
+    throw new ConfigError("当前维护仅支持 PostgreSQL 来源。", "config_invalid",
+      "请核对 PostgreSQL 配置及现有计划的来源身份；保留旧数据与历史证据。");
+}
+
+/** Descriptor check at each actual native/controller assembly boundary.
+ * Return a detached descriptor; checking it grants no source, journal or write authority. */
+export function postgresMaintenanceDescriptor(environment: ResolvedBoardroomEnvironment): Extract<DatabaseDescriptor, { kind: "postgres" }> {
+  const descriptor = environment.databaseDescriptor;
+  const connectionString = requirePostgresRuntimeConnection(descriptor.kind,
+    descriptor.kind === "postgres" ? descriptor.connectionString : undefined);
+  const configured = requirePostgresRuntimeConnection(environment.config.dbDriver ?? DEFAULT_DB_DRIVER, environment.config.pgConnectionString);
+  if (descriptor.kind !== "postgres" || configured !== connectionString)
+    throw new ConfigError("PostgreSQL 维护配置与选定来源不一致。", "config_invalid",
+      "请核对现有 PostgreSQL 配置与来源；不会自动切换数据源。");
+  return Object.freeze({ kind: "postgres", connectionString,
+    ...(descriptor.schema === undefined ? {} : { schema: descriptor.schema }) });
+}
+
+/** Read-only resolver, never an ordinary driver or source adapter. */
 export async function resolveControllerOptions(selection: ControllerSelection): Promise<MaintenanceServiceOptions> {
-  const { resolveBoardroomEnvironment, assertEnvironmentSelected, canonicalizePath } = await import("../../environment.ts");
+  const { resolveStartupEnvironment, assertEnvironmentSelected, canonicalizePath } = await import("../../environment.ts");
   const env = { ...process.env };
   if (selection.dataDir !== undefined) env["AGENT_STUDIO_DATA_DIR"] = selection.dataDir;
-  const environment = await resolveBoardroomEnvironment({ cwd: selection.originalCwd, env, knownLegacyCwds: selection.knownLegacyCwds });
+  const environment = await resolveStartupEnvironment({ cwd: selection.originalCwd, env, knownLegacyCwds: selection.knownLegacyCwds });
+  postgresMaintenanceDescriptor(environment);
   assertEnvironmentSelected(environment);
-  if (environment.layoutVersion !== 1 || environment.startupState !== "legacy_found" || environment.inventory.selectedSourceId === null
-    || environment.databaseDescriptor.kind === "sqlite" && environment.databaseDescriptor.identity === null)
+  if (environment.layoutVersion !== 1 || environment.startupState !== "legacy_found" || environment.inventory.selectedSourceId === null)
     throw new MaintenanceFailure("source_missing");
   if (environment.inventory.selectedSourceId !== selection.expectedSourceId) throw new MaintenanceFailure("source_changed");
   return { environment, originalCwd: selection.originalCwd, expectedSourceId: selection.expectedSourceId,
