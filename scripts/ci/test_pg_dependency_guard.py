@@ -224,7 +224,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(list(self.temp.iterdir()),[])
 
     def test_retired_and_pending_entries_denied_before_hosted_context(self):
-        for entry in (*ci.LEGACY_ENTRIES,*ci.CANDIDATE_ENTRIES):
+        for entry in ci.LEGACY_ENTRIES:
             with patch.object(ci,'hosted_context') as hosted:
                 with self.assertRaises(ci.IsolationError):ci.frontend(entry)
                 hosted.assert_not_called()
@@ -234,7 +234,7 @@ class Tests(unittest.TestCase):
             with patch.object(ci.os,'getuid',return_value=0),patch.object(ci.sys,'platform','linux'),patch.object(ci,'read_json',return_value={'entry':entry}),patch.object(ci,'validate_stage_parent') as stage:
                 with self.assertRaises(ci.IsolationError):ci.supervise(self.root)
                 stage.assert_not_called()
-        for entry in ci.C1_ENTRIES:ci.require_active_entry(entry)
+        for entry in (*ci.C1_ENTRIES, *ci.CANDIDATE_ENTRIES):ci.require_active_entry(entry)
 
 
 if __name__=='__main__':unittest.main()

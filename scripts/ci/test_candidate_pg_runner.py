@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -39,7 +40,8 @@ class CandidateRunnerContracts(unittest.TestCase):
         for entry, url in ((REGRESSION, ci.PG_URL), (C3, None)):
             request = {'entry': entry, 'node_dir': '/opt/node/bin', 'head': 'a' * 40,
                        'tree': 'b' * 40, 'run_id': RUN_ID, 'attempt': ATTEMPT,
-                       'pg_url': url, 'candidate_admission': {'controller_sha': 'c' * 40}}
+                       'pg_url': url, 'candidate_admission': {'controller_sha': 'c' * 40},
+                       'candidate_native_sha256': 'd' * 64}
             env = ci.child_environment(request, Path('/owned/stage'))
             self.assertEqual(env['GITHUB_JOB'], 'candidate-pg')
             self.assertEqual(env['GITHUB_SHA'], request['head'])
@@ -50,8 +52,123 @@ class CandidateRunnerContracts(unittest.TestCase):
             self.assertEqual(env.get('AGENT_STUDIO_PG_TEST_URL'), url)
             self.assertNotIn('GITHUB_TOKEN', env)
             self.assertNotIn('PGHOST', env)
+            self.assertEqual(env['NODE_OPTIONS'], '--no-experimental-sqlite')
+            self.assertEqual(env['BOARDROOM_CANDIDATE_PRESET'], entry)
+            self.assertEqual(env['BOARDROOM_CANDIDATE_NATIVE_SHA256'], 'd' * 64)
+            for invalid in (None, '', 'e'*63, 'not-a-hash'):
+                with self.assertRaises(ci.IsolationError):
+                    ci.child_environment(request | {'candidate_native_sha256': invalid}, Path('/owned/stage'))
             with self.assertRaises(ci.IsolationError):
                 ci.child_environment(request | {'pg_url': None if url else ci.PG_URL}, Path('/owned/stage'))
+
+    def test_guard_actual_synthetic_canaries_and_child_receipts(self):
+        # These names are trapped before any module resolution or native load.
+        # The only positive test imports node:assert; no DB/engine files exist.
+        node = shutil.which('node')
+        self.assertIsNotNone(node)
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory).resolve()
+            guard = workspace / 'scripts/ci/candidate-pg-no-sqlite.cjs'
+            guard.parent.mkdir(parents=True)
+            shutil.copyfile(Path(__file__).with_name(guard.name), guard)
+            # Two inert header-compatible bodies; synthetic positive only
+            # invokes a sentinel instead of real native dlopen.
+            valid = bytearray(80)
+            valid[:7] = b'\x7fELF\x02\x01\x01'
+            valid[16:20] = b'\x03\x00\x3e\x00'
+            valid[79] = 1
+            wrong = bytes(valid[:-1]) + b'\x02'
+            valid = bytes(valid)
+            sentinel = workspace / 'sentinel.cjs'
+            sentinel.write_text("process.dlopen=()=>{process.stdout.write('synthetic-not-loaded\\n')};\n")
+            import hashlib
+            expected_native = hashlib.sha256(valid).hexdigest()
+            request = {'entry': REGRESSION, 'candidate_native_sha256': expected_native,
+                       'protected_sha256': {'scripts/ci/' + guard.name: ci.digest(guard)}}
+            for entry in (REGRESSION, C3):
+                request['entry'] = entry
+                output = workspace / '.agent-output/linux-ci-isolation' / entry / 'candidate-guard'
+                output.mkdir(parents=True)
+                def run(logname, argv, expected, sentinel_only=False, expected_hash=expected_native):
+                    log = output / logname
+                    log.write_bytes(b'')
+                    log.chmod(0o600)
+                    env = {'PATH': os.environ['PATH'], 'BOARDROOM_CANDIDATE_PRESET': entry,
+                           'BOARDROOM_CANDIDATE_GUARD_LOG': str(log),
+                           'BOARDROOM_CANDIDATE_NATIVE_SHA256': expected_hash,
+                           'NODE_OPTIONS': '--no-experimental-sqlite ' + ('--require=' + str(sentinel) + ' ' if sentinel_only else '') + '--require=' + str(guard)}
+                    result = subprocess.run([node, *argv], env=env, cwd=workspace,
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    if sentinel_only:
+                        self.assertEqual(result.stdout, 'synthetic-not-loaded\n' if expected == 0 else '')
+                    return log
+                # A same-name but invalid file, symlink, and arbitrary relative
+                # .node must be denied before dlopen/normal resolution. No
+                # actual native file or SQLite module is present.
+                addon = workspace / 'build/maintenance-platform/maintenance-source-files-linux-x64.node'
+                addon.parent.mkdir(parents=True, exist_ok=True)
+                if addon.exists(): addon.unlink()
+                addon.write_bytes(b'x' * 64)
+                addon.chmod(0o700)
+                run('canary-native.log', ['-e', f'process.dlopen({{}},{json.dumps(str(addon))})'], 97)
+                addon.unlink()
+                fake = addon.with_name('other.node')
+                fake.write_bytes(b'x' * 64)
+                fake.chmod(0o700)
+                addon.symlink_to(fake)
+                run('canary-native.log', ['-e', f'process.dlopen({{}},{json.dumps(str(addon))})'], 97)
+                addon.unlink()
+                fake.unlink()
+                run('canary-native.log', ['-e', "require('./unknown.node')"], 97)
+                addon.write_bytes(valid)
+                addon.chmod(0o700)
+                self.assertEqual(ci.candidate_native_digest(workspace, os.getuid(), expected_native), expected_native)
+                invoke = ['-e', f'process.dlopen({{}},{json.dumps(str(addon))})']
+                run('canary-native.log', invoke, 0, sentinel_only=True)
+                addon.write_bytes(wrong)
+                with self.assertRaises(ci.IsolationError):
+                    ci.candidate_native_digest(workspace, os.getuid(), expected_native)
+                run('canary-native.log', invoke, 97, sentinel_only=True)
+                addon.write_bytes(valid)
+                run('canary-native.log', invoke, 97, sentinel_only=True, expected_hash='')
+
+                for label, expression in (('cjs', "require('node:sqlite')"),
+                                          ('esm', "import('better-sqlite3')"),
+                                          ('native', "process.dlopen({},'/nonexistent/fixture.node')")):
+                    run('canary-' + label + '.log', ['-e', expression], 97)
+                fixture = workspace / 'ordinary.test.cjs'
+                fixture.write_text("require('node:test')('pure test',()=>require('node:assert').ok(true));\n")
+                for test in ci.CANDIDATE_TESTS[entry]:
+                    log = run(Path(test).name + '.log', ['--test', str(fixture)], 0)
+                verified = ci.candidate_guard_receipts(workspace, request, os.getuid())
+                self.assertEqual(set(verified['tests']), set(ci.CANDIDATE_TESTS[entry]))
+                self.assertEqual(verified['native_sha256'], expected_native)
+                for value in verified['tests'].values():
+                    self.assertEqual(value['attempts'], 0)
+                    self.assertGreaterEqual(value['children'], 1)
+                original = log.read_bytes()
+                for invalid in (b'', b'startup:1\n', b'child:1\nstartup:1\n',
+                                b'startup:1\nchild:2\nstartup:2\n',
+                                b'startup:1\nstartup:1\nchild:1\n', original + b'attempt:1\n',
+                                b'startup:1\nstartup:2\nchild:2\nchild:2\n'):
+                    log.write_bytes(invalid)
+                    with self.subTest(invalid=invalid), self.assertRaises(ci.IsolationError):
+                        ci.candidate_guard_receipts(workspace, request, os.getuid())
+                log.write_bytes(original)
+                log.chmod(0o644)
+                with self.assertRaises(ci.IsolationError):
+                    ci.candidate_guard_receipts(workspace, request, os.getuid())
+                log.chmod(0o600)
+                log.unlink()
+                with self.assertRaises(OSError):
+                    ci.candidate_guard_receipts(workspace, request, os.getuid())
+                log.write_bytes(original)
+                log.chmod(0o600)
+                guard.write_bytes(guard.read_bytes() + b'\n')
+                with self.assertRaises(ci.IsolationError):
+                    ci.candidate_guard_receipts(workspace, request, os.getuid())
+                shutil.copyfile(Path(__file__).with_name(guard.name), guard)
 
     def test_diff_modes_and_paths_fail_closed(self):
         valid_path = 'tests/fixtures/maintenance-backup-lifecycle.ts'
@@ -87,7 +204,7 @@ class CandidateRunnerContracts(unittest.TestCase):
             temporary.mkdir()
             git(controller, 'init', '-q')
             fixture = 'tests/fixtures/maintenance-backup-lifecycle.ts'
-            for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py', 'scripts/ci/pg_dependency_guard.py', fixture):
+            for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py', 'scripts/ci/pg_dependency_guard.py', 'scripts/ci/candidate-pg-no-sqlite.cjs', fixture):
                 path = controller / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('test fixture\n')

@@ -148,8 +148,10 @@ test('从可信控制器准备依赖、固定 PG 工具与精确候选，不在 
   assert.equal(lookup('trusted_build')['working-directory'], 'ci-controller');
   assert.match(lookup('trusted_build').run, /pg_dependency_guard\.py prepare/);
   assert.match(lookup('trusted_build').run, /pg_dependency_guard\.py installed/);
-  assert.match(jobs['dispatch-scope'].steps[0].run, /candidate PG fixture dependency qualification pending/);
+  assert.match(jobs['dispatch-scope'].steps[0].run, /values\["candidate_preset"\] not in \("maintenance-pg-regressions", "maintenance-ready-readonly"\)/);
   assert.match(lookup('trusted_build').run, /npm run build/);
+  assert.equal(lookup('trusted_build').run.match(/node --no-experimental-sqlite scripts\/build-maintenance-platform\.mjs --source-files/g).length, 2);
+  assert.match(lookup('trusted_build').run, /test "\$trusted_native" =/);
   assert.match(lookup('trusted_build').run, /cp -a --/);
   assert.match(lookup('pg_restart_tools').run, /B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8/);
   assert.match(lookup('pg_restart_tools').run, /bash scripts\/prepare-ci-pg16-tools\.sh/);
@@ -189,6 +191,10 @@ test('失败或跳过不得成为正向证据：独立清理、终局重验、�
   assert.equal(upload.with['retention-days'], 7);
   assert.match(upload.with.path, /linux-ci-isolation/);
   assert.doesNotMatch(upload.with.path, /^\s*ci-candidate\/\s*$/m);
+  for (const root of ['ci-candidate', 'ci-controller']) {
+    for (const file of [...regressionFiles, ...readonlyFiles, 'canary-cjs', 'canary-esm', 'canary-native'])
+      assert.ok(upload.with.path.includes(root + '/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/' + file + '.log'));
+  }
 });
 
 // 执行 workflow 的终局 shell 门槛（合成回执而非实际候选验收），避免只有字符串匹配。
@@ -213,6 +219,12 @@ function gateProbe(preset, mutate = () => {}) {
     const lifecycle = {entry: preset, candidate: admitted.subject_sha, tree: admitted.subject_tree,
       command_exit: 0, exit_code: 0, setup_complete: true, cleanup_complete: true, errors: [],
       candidate_admission: structuredClone(admitted), candidate_tap: Object.fromEntries(files.map(f => ['tests/' + f, {...tapSummary}]))};
+    const guardSummary = {bytes: tapSummary.bytes, sha256: tapSummary.sha256};
+    lifecycle.candidate_guard = {
+      guard_sha256: tapSummary.sha256, native_sha256: tapSummary.sha256,
+      canaries: Object.fromEntries(["cjs", "esm", "native"].map(label => [label, {...guardSummary, attempts: 1, startups: 1, children: 0}])),
+      tests: Object.fromEntries(files.map(f => ["tests/" + f, {...guardSummary, attempts: 0, startups: 2, children: 1}]))
+    };
     const env = {...process.env, RUNNER_TEMP: temp, PRESET: preset, SUBJECT_SHA: admitted.subject_sha,
       SUBJECT_TREE: admitted.subject_tree, REGRESSION_RESULT: preset === variants[0] ? 'success' : 'skipped',
       READONLY_RESULT: preset === variants[1] ? 'success' : 'skipped', CLEANUP_RESULT: 'success',
@@ -223,12 +235,17 @@ function gateProbe(preset, mutate = () => {}) {
       fs.mkdirSync(dirname(path), {recursive: true});
       fs.writeFileSync(path, content);
     }
+    put(join(root, 'ci-controller/scripts/ci/candidate-pg-no-sqlite.cjs'), tapContent);
+    put(join(root, 'ci-controller/build/maintenance-platform/maintenance-source-files-linux-x64.node'), tapContent);
     put(join(temp, 'boardroom-candidate-admission.json'), JSON.stringify(admitted) + '\n');
     if (!context.omit.has('cleanup')) put(join(root, 'ci-controller/.agent-output/linux-ci-isolation/final-cleanup.json'), JSON.stringify(cleanup));
     if (!context.omit.has('lifecycle')) put(join(dir, 'lifecycle.json'), JSON.stringify(lifecycle));
     for (const file of files) {
       if (!context.omit.has(file)) put(join(dir, 'candidate-tap', file + '.tap'), tapContent);
+      if (!context.omit.has(file + '.log')) put(join(dir, 'candidate-guard', file + '.log'), tapContent);
     }
+    for (const label of ["cjs", "esm", "native"])
+      if (!context.omit.has(label)) put(join(dir, 'candidate-guard', 'canary-' + label + '.log'), tapContent);
     const gate = pg.steps.find(s => s.id === 'positive_gate');
     return spawnSync('bash', ['-c', gate.run], {cwd: root, env, encoding: 'utf8', timeout: 5000});
   } finally {
@@ -254,6 +271,15 @@ test('终局 shell 实际拒绝未执行、身份漂移、回执/工件缺失和
       v => { Object.values(v.lifecycle.candidate_tap)[0].sha256 = '0'.repeat(64); },
       v => { Object.values(v.lifecycle.candidate_tap)[0].bytes += 1; },
       v => { Object.values(v.lifecycle.candidate_tap)[0].skipped = 1; },
+      v => { delete v.lifecycle.candidate_guard; },
+      v => { v.lifecycle.candidate_guard.guard_sha256 = '0'.repeat(64); },
+      v => { v.lifecycle.candidate_guard.native_sha256 = '0'.repeat(64); },
+      v => { Object.values(v.lifecycle.candidate_guard.tests)[0].attempts = 1; },
+      v => { Object.values(v.lifecycle.candidate_guard.tests)[0].children = 0; },
+      v => { v.lifecycle.candidate_guard.canaries.cjs.attempts = 0; },
+      v => { v.lifecycle.candidate_guard.canaries.esm.sha256 = "0".repeat(64); },
+      v => { v.omit.add("native"); },
+      v => { v.omit.add((preset === variants[0] ? regressionFiles[0] : readonlyFiles[0]) + ".log"); },
       v => { v.lifecycle.command_exit = 124; },
       v => { v.lifecycle.errors = ['synthetic error']; },
       v => { v.lifecycle.cleanup_complete = false; },
