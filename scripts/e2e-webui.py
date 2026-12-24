@@ -1017,6 +1017,99 @@ def exercise_group_fold(page, origin, records, output, report):
     page.set_viewport_size({"width":1440,"height":1000})
 
 
+def exercise_graph_tab_restore(page, origin, records, output, report):
+    """同项目成员↔任务本地切 tab 仍保留真实图与横滚，不增读写。"""
+    pid=records[0]["project"]["id"]
+    gid=records[0]["groups"][0]["id"]
+    group_name=records[0]["groups"][0]["name"]
+    page.goto(origin+f"/projects/{pid}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+    canvas=page.get_by_test_id("p01-graph-canvas-element")
+    viewport=page.get_by_test_id("p01-graph-viewport")
+    members_tab=page.get_by_role("button",name="成员关系",exact=True)
+    tasks_tab=page.get_by_test_id("p03-tasks-tab")
+    fold=page.get_by_test_id("p01-fold-control")
+    option=page.locator(f'[data-testid=p01-group-fold][data-fold-group-id="{gid}"]')
+    search=page.get_by_test_id("p01-member-search")
+    for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=color,reduced_motion="reduce")
+        page.goto(origin+"/")
+        expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+        page.get_by_test_id("p01-member-filter").select_option(gid)
+        search.fill("林可")
+        result=page.get_by_test_id("p01-member-search-result")
+        expect(result).to_have_count(1)
+        with page.expect_request(lambda req:req.method=="GET" and urlsplit(req.url).path==f"/api/groups/{gid}/messages"):
+            result.focus();page.keyboard.press("Enter")
+        expect(page.get_by_test_id("p02-inspector-messages")).to_be_visible()
+        fold.click();option.click()
+        expect(option).to_have_attribute("aria-pressed","true")
+        page.get_by_test_id("p01-zoom-in").click()
+        page.get_by_test_id("p01-zoom-in").click()
+        expect(page.get_by_test_id("p01-zoom-value")).to_have_text("150%")
+        settle_viewport(page,width,height)
+        viewport.evaluate("el=>el.scrollIntoView({block:'start'})")
+        # 以真实滚动容器的可滚动宽度确定稳定偏移；缩放测试另行覆盖原生方向键。
+        page.wait_for_function("el=>el.scrollWidth>el.clientWidth",arg=viewport.element_handle())
+        pan=viewport.evaluate("el=>{el.scrollLeft=Math.min(80,el.scrollWidth-el.clientWidth);return el.scrollLeft}")
+        assert pan>0
+        canvas.evaluate("el=>window.__tabGraphCanvas=el")
+        requests=[]
+        def collect(req):
+            path=urlsplit(req.url).path
+            if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+                requests.append((req.method,path))
+        page.on("request",collect)
+        try:
+            tasks_tab.focus();page.keyboard.press("Enter")
+            expect(tasks_tab).to_be_focused()
+            expect(page.get_by_test_id("p03-taskflow")).to_be_visible()
+            expect(canvas).not_to_be_visible()
+            # 画布离开可见区域而不销毁，避免旧消息登记丢失。
+            assert page.evaluate("window.__tabGraphCanvas.isConnected"),"切任务流转不应销毁原画布"
+            assert page.locator(".graph-accessible-controls").get_by_role("button").count()==0
+            members_tab.focus();page.keyboard.press("Enter")
+            expect(members_tab).to_be_focused()
+            expect(canvas).to_be_visible()
+            settle_viewport(page,width,height)
+            assert canvas.evaluate("el=>el===window.__tabGraphCanvas")
+            expect(page.get_by_test_id("p01-member-filter")).to_have_value(gid)
+            expect(search).to_have_value("林可")
+            expect(result).to_have_count(1)
+            expect(option).to_have_attribute("aria-pressed","true")
+            expect(page.get_by_test_id("p01-zoom-value")).to_have_text("150%")
+            assert "含所选成员" in canvas.get_attribute("aria-label")
+            expect(page.get_by_test_id("p02-inspector-messages")).to_be_visible()
+            expect(page.get_by_test_id("p02-conversation")).to_contain_text(group_name)
+            assert viewport.evaluate("el=>el.scrollLeft")==pan,(width,color,pan,viewport.evaluate("el=>el.scrollLeft"))
+            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
+            assert requests==[],requests
+            key=f"graph-tab-restore-{width}-{color}"
+            report["layouts"].append(layout(page,key,strict=True))
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+        finally:
+            page.remove_listener("request",collect)
+    # 任务视图中离开当前项目；另一项目的真实图重新以默认状态出现。
+    tasks_tab.click()
+    other=records[1]["project"]["id"]
+    page.goto(origin+f"/projects/{other}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=other)
+    page.goto(origin+"/")
+    expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+    expect(search).to_have_value("")
+    expect(page.get_by_test_id("p01-zoom-value")).to_have_text("100%")
+    expect(fold).to_have_attribute("aria-expanded","false")
+    assert viewport.evaluate("el=>el.scrollLeft")==0
+    expect(page.get_by_test_id("p02-conversation")).to_have_count(0)
+    page.goto(origin+f"/projects/{pid}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+    report["checks"].append("P01-#178/P03: 成员↔任务 tab 保持画布实例/横滚/缩放/筛选/搜索/折叠/选中、键盘焦点、零 tab API、切项目重置")
+
+
 def exercise_member_status(page, origin, records, output, report, workdir):
     """真实未启动配置/人工成员只展示观察事实；不启动宿主或模型。"""
     project = request(page, origin, "POST", "/api/projects", {"name":"成员状态验收"})["project"]
@@ -1142,6 +1235,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
     exercise_member_filter(page, origin, records, output, report)
     exercise_canvas_zoom(page, origin, records, output, report)
     exercise_group_fold(page, origin, records, output, report)
+    exercise_graph_tab_restore(page, origin, records, output, report)
     exercise_member_status(page, origin, records, output, report, workdir)
     report["checks"].append("UI-01/02: 8个路由×4种视口/主题，标题与页面无横向溢出")
 
