@@ -65,6 +65,7 @@ class C1Contracts(unittest.TestCase):
             node = root / 'node'
             node.write_text('synthetic executable')
             good = {'status':'PASS','role':'read-only-owned-c1-service-preflight','stage':'complete',
+                    'ports':['127.0.0.1:55432'],
                     'readback':{'database':'boardroom_c1','user':'boardroom','systemIdentifier':'1234',
                                 'postmasterStartedAt':'fixed time'}}
             boot = '12345678-1234-1234-1234-123456789abc'
@@ -73,6 +74,10 @@ class C1Contracts(unittest.TestCase):
                 ('malformed', '{', boot, ci.C1_PG_URL),
                 ('wrong shape', '[]', boot, ci.C1_PG_URL),
                 ('missing readback', json.dumps(good | {'readback':{}}), boot, ci.C1_PG_URL),
+                ('missing ports', json.dumps({k:v for k,v in good.items() if k != 'ports'}), boot, ci.C1_PG_URL),
+                ('wildcard ports', json.dumps(good | {'ports':['0.0.0.0:55432','[::]:55432']}), boot, ci.C1_PG_URL),
+                ('extra wildcard port', json.dumps(good | {'ports':['127.0.0.1:55432','[::]:55432']}), boot, ci.C1_PG_URL),
+                ('wrong port', json.dumps(good | {'ports':['127.0.0.1:5432']}), boot, ci.C1_PG_URL),
                 ('invalid identity', json.dumps(good | {'readback':good['readback'] | {'systemIdentifier':1234}}), boot, ci.C1_PG_URL),
                 ('invalid boot', json.dumps(good), '-'*36, ci.C1_PG_URL),
                 ('wrong dsn', json.dumps(good), boot, ci.PG_URL),
@@ -95,6 +100,25 @@ class C1Contracts(unittest.TestCase):
                         write.assert_not_called()
                         run.assert_not_called()
                     self.assertFalse(stage.exists())
+
+    def test_private_fixture_port_assertion_rejects_non_loopback_publication(self):
+        # Exercise the exact Node readback validator as a pure function: no Docker,
+        # PostgreSQL process, package installation or filesystem receipt.
+        source = '''
+import assert from "node:assert/strict";
+import { assertPrivateFixturePorts as check } from "./scripts/ci/verify-pg-fixture.mjs";
+assert.doesNotThrow(() => check(["127.0.0.1:55432"]));
+for (const ports of [undefined, null, [], "127.0.0.1:55432", ["0.0.0.0:55432"],
+  ["[::]:55432"], ["0.0.0.0:55432", "[::]:55432"],
+  ["127.0.0.1:55432", "[::]:55432"], ["127.0.0.1:55432", "127.0.0.1:55432"],
+  ["127.0.0.1:5432"], ["127.0.0.2:55432"]]) {
+  assert.throws(() => check(ports), { code: "fixture_port_mismatch" });
+}
+'''
+        result = subprocess.run(['node', '--input-type=module', '-e', source],
+                                cwd=Path(__file__).resolve().parents[2],
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_actual_node_reporter_escapes_c1_title(self):
         with tempfile.TemporaryDirectory() as d:

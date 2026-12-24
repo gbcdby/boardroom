@@ -17,6 +17,7 @@ import time
 import traceback
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
+from e2e_webui_fixture import record_fixture_message_id, expected_fixture_message_ids
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,9 +38,12 @@ def seed(page, origin):
         request(page, origin, "PUT", f"/api/org/nodes/{root_node['id']}/assignee", {"memberId": members[0]["id"]})
         request(page, origin, "PUT", f"/api/org/nodes/{child['id']}/assignee", {"memberId": members[1]["id"]})
         groups = [request(page, origin, "POST", f"/api/projects/{pid}/groups", {"name": label, "participantMemberIds": [m["id"] for m in members]})["group"] for label in ["产品协作", "设计讨论"]]
+        fixture_message_ids = []
         for group, text in zip(groups, ["新的协作从这里开始。\n先整理目标，再一起推进。", "这条消息只属于设计讨论。"]):
-            request(page, origin, "POST", f"/api/groups/{group['id']}/messages", {"senderMemberId": members[0]["id"], "text": text})
-        records.append({"project": project, "members": members, "groups": groups})
+            message = request(page, origin, "POST", f"/api/groups/{group['id']}/messages", {"senderMemberId": members[0]["id"], "text": text})["message"]
+            record_fixture_message_id(fixture_message_ids, message, group["id"])
+        expected_fixture_message_ids(fixture_message_ids, 2)
+        records.append({"project": project, "members": members, "groups": groups, "fixtureMessageIds": fixture_message_ids})
     return records
 
 def layout(page, label, strict=True):
@@ -942,7 +946,9 @@ def exercise_workbench_scope(page, origin, records, output, report):
         # Explicit authorized synthetic fixture message provokes the existing
         # real WS hint/GET snapshot, not a fabricated UI event or filter write.
         with page.expect_request(lambda req:req.method=="GET" and req.url==origin+paths[2]):
-            request(page,origin,"POST",f"/api/groups/{group_a}/messages",{"senderMemberId":records[0]["members"][0]["id"],"text":"工作台切换时的独立合成消息"})
+            message = request(page,origin,"POST",f"/api/groups/{group_a}/messages",{"senderMemberId":records[0]["members"][0]["id"],"text":"工作台切换时的独立合成消息"})["message"]
+            record_fixture_message_id(records[0]["fixtureMessageIds"], message, group_a)
+            expected_fixture_message_ids(records[0]["fixtureMessageIds"], 3)
         expect(page.get_by_test_id("p01-graph-refreshing")).to_be_visible()
         page.wait_for_function("paths=>paths.every(path=>window.__scopeProbe.some(r=>r.path===path&&r.captured))",arg=paths)
         page.on("request",collect)
@@ -1132,13 +1138,21 @@ def exercise_group_fold(page, origin, records, output, report):
     result = page.get_by_test_id("p01-member-search-result").filter(has_text=group_name)
     accessible = page.locator(".graph-accessible-controls").get_by_role("button", name=f"查看林可（{group_name}）的成员会话")
     zoom = page.get_by_test_id("p01-zoom-value")
+    # The preceding workbench scope test deliberately persists a third real
+    # message in this project. Verify all exact returned IDs, independent of
+    # message ordering, both before and after folding (never infer from DOM).
+    expected_ids = expected_fixture_message_ids(records[0]["fixtureMessageIds"], 3)
+    def assert_message_facts():
+        expect(page.get_by_test_id("p01-message-accessible")).to_have_count(len(expected_ids))
+        page.wait_for_function("""ids => JSON.stringify([...document.querySelectorAll('[data-testid=p01-message-accessible]')].map(el=>el.dataset.messageId).sort())===JSON.stringify(ids)""", arg=expected_ids, timeout=5000)
+        expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text(f"当前显示 {len(expected_ids)} 条标记 · 项目共 {len(expected_ids)} 条")
     for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
         page.set_viewport_size({"width":width,"height":height})
         page.emulate_media(color_scheme=color,reduced_motion="reduce")
         page.goto(origin+"/")
         expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
         expect(fold).to_be_enabled()
-        expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
+        assert_message_facts()
         settle_viewport(page,width,height)
         original_height = canvas.evaluate("el => el.getBoundingClientRect().height")
         page.get_by_test_id("p01-zoom-in").click()
@@ -1165,9 +1179,8 @@ def exercise_group_fold(page, origin, records, output, report):
             expect(page.get_by_test_id("p01-fold-status")).to_contain_text("隐藏 2 个群成员")
             assert canvas.get_attribute("aria-label").find(f"{group_name}已折叠 2 名成员")>=0
             expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
-            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
+            assert_message_facts()
             expect(accessible).to_have_count(1)
-            expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text("项目共 2 条")
             settle_viewport(page,width,height)
             if width==390:
                 assert canvas.evaluate("el=>el.getBoundingClientRect().height")<expanded_height

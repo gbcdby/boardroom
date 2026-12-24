@@ -1899,7 +1899,8 @@ def frontend(entry):
             fixture = read_json(source / '.agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json')
             readback = fixture['readback']
             if fixture.get('status') != 'PASS' or fixture.get('role') != 'read-only-owned-c1-service-preflight' or \
-               fixture.get('stage') != 'complete' or readback.get('database') != 'boardroom_c1' or readback.get('user') != 'boardroom':
+               fixture.get('stage') != 'complete' or fixture.get('ports') != ['127.0.0.1:55432'] or \
+               readback.get('database') != 'boardroom_c1' or readback.get('user') != 'boardroom':
                 raise IsolationError('Missing exact C1 service verification')
             boot_id = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
             if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id):
