@@ -5,7 +5,8 @@ import fs from "node:fs";
 import promises from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import childProcess from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { Client } from "pg";
@@ -49,6 +50,105 @@ test("maintenance PostgreSQL fixtures refuse unsafe DSNs before opening a client
   }
 });
 
+
+// The source-audit protocol requires prepared-transaction capability before
+// allocating a private source fixture. These controls never contact a server.
+test("maintenance PostgreSQL audit preflight closes failed owners before any fixture allocation", async t => {
+  const { openPostgresAuditAdmin, postgresAuditFixture, protocolPostgresAuditFixture } =
+    await import("./fixtures/maintenance-source-audit-postgres.ts");
+  const saved = { ...process.env };
+  const scratch = await promises.mkdtemp(join(tmpdir(), "br-audit-preflight-test-"));
+  const primary = new Error("synthetic connection or query failure"), secondary = new Error("synthetic admin close failure");
+  let connectError: unknown, queryError: unknown, endError: unknown;
+  let rows: unknown[] = [];
+  let events: string[] = [], active: Client | undefined;
+  t.mock.method(Client.prototype, "connect", async function (this: Client) {
+    assert.equal(active, undefined);
+    active = this;
+    events.push("connect");
+    if (connectError !== undefined) throw connectError;
+  });
+  t.mock.method(Client.prototype, "query", async function (this: Client, statement: unknown) {
+    assert.equal(this, active);
+    assert.equal(statement, "SHOW max_prepared_transactions", "no setup or database mutation before capability proof");
+    events.push("show");
+    if (queryError !== undefined) throw queryError;
+    return { rows };
+  });
+  t.mock.method(Client.prototype, "end", async function (this: Client) {
+    assert.equal(this, active);
+    active = undefined;
+    events.push("end");
+    if (endError !== undefined) throw endError;
+  });
+  const reset = () => {
+    assert.equal(active, undefined);
+    connectError = queryError = endError = undefined;
+    events = [];
+  };
+  const noAllocation = async (expected: string[]) => {
+    assert.deepEqual(events, expected);
+    assert.equal(active, undefined);
+    assert.deepEqual(await promises.readdir(scratch), [], "no leaked private source directory");
+  };
+  try {
+    for (const key of Object.keys(process.env)) if (/^PG[A-Z]/.test(key)) delete process.env[key];
+    process.env.AGENT_STUDIO_PG_TEST_URL = "postgresql://test@127.0.0.1:5432/boardroom_ci";
+    process.env.TMPDIR = scratch;
+    connectError = primary;
+    await assert.rejects(postgresAuditFixture(), error => error === primary);
+    await noAllocation(["connect", "end"]);
+    reset();
+    connectError = primary; endError = secondary;
+    await assert.rejects(protocolPostgresAuditFixture(), error => error instanceof AggregateError &&
+      error.cause === primary && error.errors[0] === primary && error.errors[1] === secondary && error.errors.length === 2);
+    await noAllocation(["connect", "end"]);
+    reset();
+    queryError = primary;
+    await assert.rejects(protocolPostgresAuditFixture(), error => error === primary);
+    await noAllocation(["connect", "show", "end"]);
+    reset();
+    queryError = primary; endError = secondary;
+    await assert.rejects(protocolPostgresAuditFixture(), error => error instanceof AggregateError &&
+      error.cause === primary && error.errors[0] === primary && error.errors[1] === secondary && error.errors.length === 2);
+    await noAllocation(["connect", "show", "end"]);
+    reset();
+    for (const invalid of [[], [{}], [{ max_prepared_transactions: "0" }], [{ max_prepared_transactions: 8 }],
+      [{ max_prepared_transactions: " 8" }], [{ max_prepared_transactions: "08" }],
+      [{ max_prepared_transactions: "8e0" }], [{ max_prepared_transactions: "2147483648" }],
+      [{ max_prepared_transactions: "8" }, { max_prepared_transactions: "8" }]]) {
+      rows = invalid;
+      await assert.rejects(protocolPostgresAuditFixture(), /must enable real prepared transactions/);
+      await noAllocation(["connect", "show", "end"]);
+      reset();
+    }
+    rows = [{ max_prepared_transactions: "8" }];
+    const prepared = await openPostgresAuditAdmin(true);
+    assert.equal(prepared.admin, active);
+    assert.deepEqual(events, ["connect", "show"]);
+    await prepared.admin.end();
+    await noAllocation(["connect", "show", "end"]);
+    reset();
+    rows = [{ max_prepared_transactions: "0" }];
+    const ordinary = await openPostgresAuditAdmin();
+    assert.equal(ordinary.admin, active);
+    assert.deepEqual(events, ["connect"], "raw fixture does not require prepared transactions");
+    await ordinary.admin.end();
+    await noAllocation(["connect", "end"]);
+    reset();
+    // A real private mkdir failure after successful admin preflight must also
+    // release the connected owner, without touching any database.
+    rows = [{ max_prepared_transactions: "8" }];
+    process.env.TMPDIR = join(scratch, "missing-parent");
+    await assert.rejects(protocolPostgresAuditFixture(), { code: "ENOENT" });
+    await noAllocation(["connect", "show", "end"]);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    t.mock.restoreAll();
+    await promises.rm(scratch, { recursive: true });
+  }
+});
 
 pgTest("D-AC01 PG uses a real exported snapshot and pg_dump before its owners complete", async () => {
   const f = await postgresBackupFixture();
