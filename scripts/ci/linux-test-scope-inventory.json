@@ -1016,8 +1016,8 @@
     {
       "path": "tests/maintenance-backup-lifecycle-postgres.test.ts",
       "scope": "postgres",
-      "blob": "7e4e7755d3b1fd99ad159e0376813e2af5d79ac5",
-      "evidence": "静态引擎范围（NOT_RUN）：L16/19–48 严格测试 DSN gate 与无连接负例（SQLite URI 被拒）；L53–322 真实 PG backup fixture、pg_dump 与文件所有权；共享 postgresBackupFixture 验证 DSN 后才连接，负例不计 PG 执行通过。 当前 maintenance-backup-lifecycle.ts blob 7d8006e81e65da8eab31ffab4fa8fc1357ad0662 L22 PG fixture无旧引擎导入，L126–132 仅显式旧 fixture 动态导入；PG 无连接 DSN负例及 import-only PASS，实际 DB NOT_RUN。"
+      "blob": "5764a89900507455e8bd961f889ddaa710c8b457",
+      "evidence": "静态引擎范围：L16–17 严格测试 DSN gate，L20–51 无连接 DSN 负例（SQLite URI 被拒），L56–151 新增无实际 DB 的 admin prepared preflight/连接与清理负控和正控；L153–447 真实 PG backup fixture、pg_dump 与文件所有权。maintenance-backup-lifecycle.ts blob 7d8006e81e65da8eab31ffab4fa8fc1357ad0662 L22 PG fixture 无旧引擎导入，L126–132 仅显式旧 fixture 动态导入；旧静态/import-only 证据不变。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 18/18，零 fail/skip/cancel/todo，TAP SHA256 f9a7fba59e626122b8c1c483da0a55fc5788b5ac02ba0ace60a7ec7ad855ced1；本文件固定最低 18，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-backup-lifecycle-sqlite.test.ts",
@@ -1101,7 +1101,7 @@
       "path": "tests/maintenance-control-sql-postgres.test.ts",
       "scope": "postgres",
       "blob": "a5138ea91901b717008dde038ea1e10198cc9901",
-      "evidence": "静态引擎范围（NOT_RUN）：L1–12 仅 PG Client / protocolPostgresAuditFixture，严格测试 DSN；L32–273 顶层 pgTest 均沿 PG seed/adapter；共享 PG fixture 严格校验先于 Client.connect；未开启 SQLite。"
+      "evidence": "静态引擎范围（NOT_RUN）：L1–12 仅 PG Client / protocolPostgresAuditFixture，严格测试 DSN；L32–273 顶层 pgTest 均沿 PG seed/adapter；共享 PG fixture 严格校验先于 Client.connect；未开启 SQLite。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 28/28，零 fail/skip/cancel/todo，TAP SHA256 4268409dc8993d1396942a88445c23e4a9e814c7b9570951201839ed4fb0ed6d；本文件固定最低 28，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-control-sql-sqlite.test.ts",
@@ -1179,7 +1179,7 @@
       "path": "tests/maintenance-controller-history-postgres.test.ts",
       "scope": "postgres",
       "blob": "b0e5f0d966de06ee8d377c72fdb4a35a14017044",
-      "evidence": "静态引擎范围（NOT_RUN）：L9–16 严格测试 DSN 后注册、前两用例 Linux+controllerWriterFixture('postgres')，L112/153/166 走 PG audit fixture；controller/enter target 链仍有原始 DSN 读取，未独立取得执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 1e7846e144b76845df3dc8560eaed1511d2033b3 L52–54/119–129 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
+      "evidence": "静态引擎范围（NOT_RUN）：L9–16 严格测试 DSN 后注册、前两用例 Linux+controllerWriterFixture('postgres')，L112/153/166 走 PG audit fixture；controller/enter target 链仍有原始 DSN 读取，未独立取得执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 1e7846e144b76845df3dc8560eaed1511d2033b3 L52–54/119–129 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 9/9，零 fail/skip/cancel/todo，TAP SHA256 8ee4afc5f47a2cdf8ff669450bd9db4b0b991ac4b077bd2be4884f91281b33c7；本文件固定最低 9，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-controller-history-postgres/archive-ready.test.ts",
@@ -1245,13 +1245,13 @@
       "path": "tests/maintenance-mutex-heartbeat-postgres.test.ts",
       "scope": "postgres",
       "blob": "16ccaca7bef3ee364cef2558ce38fb88bb05735d",
-      "evidence": "静态引擎范围（NOT_RUN）：L17–18 使用严格测试 DSN；L23–28 controlled wire 控制无 PG 服务，L206 真实 PostgreSQL pgTest，L130–192 仅 PG 机制控制；无 SQLite DB 运行，机制控制不计作实际 PG 证据。"
+      "evidence": "静态引擎范围（NOT_RUN）：L17–18 使用严格测试 DSN；L23–28 controlled wire 控制无 PG 服务，L206 真实 PostgreSQL pgTest，L130–192 仅 PG 机制控制；无 SQLite DB 运行，机制控制不计作实际 PG 证据。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 7/7，零 fail/skip/cancel/todo，TAP SHA256 1f70fe7a7c938d93693d3864470212544977dc1b906f1d2ffd36af31824687e7；本文件固定最低 7，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-mutex-lifecycle-postgres.test.ts",
       "scope": "postgres",
       "blob": "4f25cec19288efa9983903f8df6590746b7f53ed",
-      "evidence": "静态引擎范围（NOT_RUN）：L18–19 明确纯机制控制不是 PostgreSQL 证据；L125–400 10 个控制，L435–650 七个真实 PG 顶层 pgTest，经受严格校验的 PG audit fixture；L666 仍读取原始测试 DSN，不能仅由 scope 视为完成执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L18–19 明确纯机制控制不是 PostgreSQL 证据；L125–400 10 个控制，L435–650 七个真实 PG 顶层 pgTest，经受严格校验的 PG audit fixture；L666 仍读取原始测试 DSN，不能仅由 scope 视为完成执行资格。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 53/53，零 fail/skip/cancel/todo，TAP SHA256 b9983d156c6adb24c418b1eb5a3cb0d7c1067697520bf6b1134e4a58cde1aa68；本文件固定最低 22，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-mutex-lifecycle-sqlite.test.ts",
@@ -1419,7 +1419,7 @@
       "path": "tests/maintenance-source-audit-postgres.test.ts",
       "scope": "postgres",
       "blob": "53d955c235cd8357e0e19ba8da1d4f447e344ae7",
-      "evidence": "静态引擎范围（NOT_RUN）：L11 原始测试 DSN presence gate；L13/57/77/95/118/138/209 七个顶层测试只调用 protocolPostgresAuditFixture（共享 fixture 先验证 DSN 再连接）；无 SQLite DB；入口 gate 仍待统一。"
+      "evidence": "静态引擎范围（NOT_RUN）：L11 原始测试 DSN presence gate；L13/57/77/95/118/138/209 七个顶层测试只调用 protocolPostgresAuditFixture（共享 fixture 先验证 DSN 再连接）；无 SQLite DB；入口 gate 仍待统一。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 11/11，零 fail/skip/cancel/todo，TAP SHA256 26bbd8808fcb8adb49907731761e49060cf5f0ab744157a265b32219afdf65e1；本文件固定最低 11，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-source-audit-sqlite.test.ts",
@@ -1473,7 +1473,7 @@
       "path": "tests/maintenance-source-facts-postgres.test.ts",
       "scope": "postgres",
       "blob": "dbfd71f1dffccbe462e36c63d07bd137f2794260",
-      "evidence": "静态引擎范围（NOT_RUN）：L21–30 缓存严格测试 DSN；L117–348 仅 pgTest，实际 PG driver/adapter；L148–165 SQLite 外来 session 仅负例材料，不是实际 SQLite DB。"
+      "evidence": "静态引擎范围（NOT_RUN）：L21–30 缓存严格测试 DSN；L117–348 仅 pgTest，实际 PG driver/adapter；L148–165 SQLite 外来 session 仅负例材料，不是实际 SQLite DB。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 23/23，零 fail/skip/cancel/todo，TAP SHA256 92397645e843a70b37c64d4d278f6604a4bc6c898079796b148679a6ca4193ed；本文件固定最低 23，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-source-facts-sqlite.test.ts",
@@ -1539,7 +1539,7 @@
       "path": "tests/maintenance-source-lock-lifecycle-postgres.test.ts",
       "scope": "postgres",
       "blob": "d76ac74cb69f5fa9726644b46eeed408fd4ee327",
-      "evidence": "静态引擎范围（NOT_RUN）：L11 原始测试 DSN presence gate；L17–27 seed 和 L70/118/173 三个顶层用例均走 protocolPostgresAuditFixture（共享 fixture 严格校验）；无 SQLite DB；入口 gate 仍待统一。"
+      "evidence": "静态引擎范围（NOT_RUN）：L11 原始测试 DSN presence gate；L17–27 seed 和 L70/118/173 三个顶层用例均走 protocolPostgresAuditFixture（共享 fixture 严格校验）；无 SQLite DB；入口 gate 仍待统一。 #496 共享 maintenance-source-audit-postgres.ts blob d09450a610b092470d53fdce59d802419d6fbc0b：L21–41 专用 DSN/admin 预验及失败清理；L44–65 源目录分配失败归属清理；L153–155 protocol 明确要求 prepared transactions，raw fixture 默认不要求。 #496 固定候选的已验历史凭据（非本库存执行授权）：run51586167168 attempt1，subject e47434647d1655c7858e9334ebf4bb74cf59c3d6 / tree 19e776624ef3bea09e7d627fc67d261b7f79c4b3，artifact17769305758 SHA256 b1cf05cef1d69c18c0a2b64b9323d64b249769cb3b65d5529ec95c3d250c83a4；本文件实际 19/19，零 fail/skip/cancel/todo，TAP SHA256 1b263075f75660ccc1288694807280164713256c8311b268c6599c13e79cd71d；本文件固定最低 19，整组实际168/168，固定最低137。严格无旧引擎 guard 零尝试、归属清理通过；并非其他范围或新主线执行资格。"
     },
     {
       "path": "tests/maintenance-source-lock-lifecycle-sqlite.test.ts",

@@ -144,14 +144,14 @@ test('mapped files are insufficient if an independent required control is missin
   assert.throws(() => plan(cohorts, { names, cs, full: true }), /full lane incomplete/);
 });
 
-test('maintenance regressions preserve the exact fixed eight-file counts', () => {
+test('maintenance ledger preserves exact eight-file observed counts distinct from supervisor minima', () => {
   const pathsAndCounts = [
-    ['tests/maintenance-backup-lifecycle-postgres.test.ts', 17],
+    ['tests/maintenance-backup-lifecycle-postgres.test.ts', 18],
     ['tests/maintenance-control-sql-postgres.test.ts', 28],
     ['tests/maintenance-controller-history-postgres.test.ts', 9],
     ['tests/maintenance-mutex-heartbeat-postgres.test.ts', 7],
     ['tests/maintenance-source-facts-postgres.test.ts', 23],
-    ['tests/maintenance-mutex-lifecycle-postgres.test.ts', 22],
+    ['tests/maintenance-mutex-lifecycle-postgres.test.ts', 53],
     ['tests/maintenance-source-audit-postgres.test.ts', 11],
     ['tests/maintenance-source-lock-lifecycle-postgres.test.ts', 19],
   ];
@@ -165,9 +165,19 @@ test('maintenance regressions preserve the exact fixed eight-file counts', () =>
   assert.equal(result.cohorts[0].requiresSupervisor, true);
   assert.equal(result.cohorts[0].runnerPreset, 'maintenance-pg-regressions');
   assert.equal(result.cohorts[0].executionPolicy, 'NOT_EXECUTABLE');
-  assert.equal(result.cohorts[0].expectedTests.reduce((n, row) => n + row.tests, 0), 136);
+  assert.equal(result.cohorts[0].expectedTests.reduce((n, row) => n + row.tests, 0), 168);
   assert.throws(() => plan([{ ...cohort, files: perFile.slice(1) }], { names, reviewed, cs }), /fixed file set/);
-  assert.throws(() => plan([{ ...cohort, files: [{ ...perFile[0], tests: 18 }, ...perFile.slice(1)] }], { names, reviewed, cs }), /fixed TAP count/);
+  assert.throws(() => plan([{ ...cohort, files: [{ ...perFile[0], tests: 17 }, ...perFile.slice(1)] }], { names, reviewed, cs }), /fixed TAP count/);
+  const mutexIndex = names.indexOf('tests/maintenance-mutex-lifecycle-postgres.test.ts');
+  assert.throws(() => plan([{ ...cohort, files: perFile.map((f, i) => i === mutexIndex ? { ...f, tests: 22 } : f) }],
+    { names, reviewed, cs }), /fixed TAP count/);
+  // An actual-shaped receipt must report all observed tests, not the
+  // supervisor floor and not a projected/padded aggregate.
+  for (const [index, count] of [[0, 17], [mutexIndex, 22], [mutexIndex, 54]]) {
+    const good = qualify(cohort);
+    good.receipt.files[index] = { ...good.receipt.files[index], tests: count, passed: count };
+    assert.throws(() => plan([good], { names, reviewed, cs }), /receipt expected tests/);
+  }
 });
 test('external verification cannot mutate a validated execution plan', () => {
   const c = qualify({ ...pgCohort, files: structuredClone(pgCohort.files) });

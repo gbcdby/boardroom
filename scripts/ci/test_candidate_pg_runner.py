@@ -25,7 +25,17 @@ class CandidateRunnerContracts(unittest.TestCase):
     def test_presets_map_only_to_real_candidate_job_and_fixed_commands(self):
         self.assertEqual(ci.ENTRY_HOSTED_JOBS[REGRESSION], 'candidate-pg')
         self.assertEqual(ci.ENTRY_HOSTED_JOBS[C3], 'candidate-pg')
-        self.assertEqual(len(ci.CANDIDATE_TESTS[REGRESSION]), 8)
+        self.assertEqual(ci.CANDIDATE_TESTS[REGRESSION], {
+            'tests/maintenance-backup-lifecycle-postgres.test.ts': 18,
+            'tests/maintenance-control-sql-postgres.test.ts': 28,
+            'tests/maintenance-controller-history-postgres.test.ts': 9,
+            'tests/maintenance-mutex-heartbeat-postgres.test.ts': 7,
+            'tests/maintenance-source-facts-postgres.test.ts': 23,
+            'tests/maintenance-mutex-lifecycle-postgres.test.ts': 22,
+            'tests/maintenance-source-audit-postgres.test.ts': 11,
+            'tests/maintenance-source-lock-lifecycle-postgres.test.ts': 19,
+        })
+        self.assertEqual(sum(ci.CANDIDATE_TESTS[REGRESSION].values()), 137)
         self.assertEqual(len(ci.CANDIDATE_TESTS[C3]), 1)
         for entry in (REGRESSION, C3):
             command = ci.command_for(entry)
