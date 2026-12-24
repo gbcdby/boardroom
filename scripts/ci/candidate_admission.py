@@ -31,7 +31,7 @@ _EXPECT = {
 _REQUIRED = frozenset(("candidate_mode", "candidate_pr", "candidate_head",
                        "candidate_base", "candidate_tree", "candidate_preset"))
 _OPTIONAL = frozenset(("browser_preview", "browser_preview_candidate",
-                       "full_matrix", "macos_native"))
+                       "full_matrix", "macos_native", "postgres_web_only"))
 _SHA = re.compile(r"[0-9a-f]{40}")
 _ID = re.compile(r"[1-9][0-9]{0,15}")
 _TOKEN = re.compile(r"ghs_[A-Za-z0-9_.-]{20,4092}")
@@ -186,6 +186,7 @@ def _inputs(event, controller):
     _require(inputs.get("browser_preview", "false") == "false"
              and inputs.get("browser_preview_candidate", "") == ""
              and inputs.get("macos_native", "false") == "false"
+             and inputs.get("postgres_web_only", "false") == "false"
              and inputs.get("full_matrix", "true") in ("true", "false"), "conflicting_inputs")
     # Full-matrix default remains a legacy input; the caller must select only
     # this candidate's fixed preset when candidate_mode=true.

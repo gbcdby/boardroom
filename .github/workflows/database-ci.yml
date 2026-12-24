@@ -3,6 +3,11 @@ name: 数据库与 SDK 集成验证
 on:
   workflow_dispatch:
     inputs:
+      postgres_web_only:
+        description: '仅所有者手动运行主线 PostgreSQL Chromium（关闭 full_matrix）'
+        type: boolean
+        required: false
+        default: false
       browser_preview:
         description: '仅运行经确认的 PostgreSQL Chromium 预览'
         type: boolean
@@ -66,8 +71,15 @@ permissions:
 concurrency:
   # Unrelated Issue closures must not replace the queued authorized run.
   group: >-
-    ${{ github.repository_id == '1428690613' &&
-        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true && inputs.candidate_mode != true) ||
+    ${{ github.repository_id == '1428690613' && github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
+        github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
+        inputs.postgres_web_only == true && inputs.full_matrix == false &&
+        inputs.macos_native != true && inputs.browser_preview != true && inputs.candidate_mode != true &&
+        inputs.browser_preview_candidate == '' && inputs.candidate_pr == '' && inputs.candidate_head == '' &&
+        inputs.candidate_base == '' && inputs.candidate_tree == '' && inputs.candidate_preset == 'maintenance-pg-regressions' &&
+        'boardroom-postgres-web-main' || github.repository_id == '1428690613' &&
+        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true && inputs.candidate_mode != true && inputs.postgres_web_only != true) ||
         (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
         github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
         github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -80,7 +92,7 @@ jobs:
   candidate-scope:
     name: 候选 PostgreSQL · 核对所有者与不可变 PR
     # 冲突/错误输入必须失败而非把其它 job 跳过后得到假绿。
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true }}
     permissions:
       contents: read
       pull-requests: read
@@ -144,7 +156,7 @@ jobs:
   candidate-pg:
     name: 候选 PostgreSQL · 专属 UID 固定专项
     needs: candidate-scope
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && needs.candidate-scope.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && needs.candidate-scope.result == 'success' }}
     permissions:
       contents: read
       pull-requests: read
@@ -439,20 +451,44 @@ jobs:
     name: 核对触发身份与候选分支
     # 不可信 Issue 的事件在 job 调度前跳过，不分配 runner。所有其它 job 依赖本门。
     if: >-
-      ${{ github.repository_id == '1428690613' &&
-          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true) ||
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true) ||
+          (github.repository_id == '1428690613' &&
+          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true && inputs.postgres_web_only != true) ||
            (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
             github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
             github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
             github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
-            github.triggering_actor == 'gbcdby')) }}
+            github.triggering_actor == 'gbcdby'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: 核对平台事件，不从 Issue 正文取指令
+        env:
+          PG_WEB_ONLY: ${{ inputs.postgres_web_only }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
+          if [ "${PG_WEB_ONLY:-false}" = true ]; then
+            test "$GITHUB_REPOSITORY" = gbcdby/boardroom
+            test "$GITHUB_REPOSITORY_ID" = 1428690613
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test "$GITHUB_ACTOR_ID" = 137158171
+            test "$GITHUB_ACTOR" = gbcdby
+            test "$GITHUB_TRIGGERING_ACTOR" = gbcdby
+            test "${#GITHUB_SHA}" -eq 40
+            case "$GITHUB_SHA" in *[!0-9a-f]*) exit 1 ;; esac
+            jq -e '.repository.id == 1428690613 and .sender.id == 137158171 and .sender.login == "gbcdby" and
+              (.inputs | type == "object" and all(.[]; type == "string") and
+                (. | keys - ["postgres_web_only","full_matrix","macos_native","browser_preview","browser_preview_candidate",
+                  "candidate_mode","candidate_preset","candidate_pr","candidate_head","candidate_base","candidate_tree"] | length == 0) and
+                .postgres_web_only == "true" and .full_matrix == "false" and
+                (.macos_native // "false") == "false" and (.browser_preview // "false") == "false" and
+                (.candidate_mode // "false") == "false" and (.browser_preview_candidate // "") == "" and
+                (.candidate_preset // "maintenance-pg-regressions") == "maintenance-pg-regressions" and
+                (.candidate_pr // "") == "" and (.candidate_head // "") == "" and
+                (.candidate_base // "") == "" and (.candidate_tree // "") == "")' "$GITHUB_EVENT_PATH" >/dev/null
+            printf 'scope=postgres-web-only source=%s run=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          fi
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch) ;;
             issues)
@@ -469,7 +505,7 @@ jobs:
     name: 核对浏览器预览入口
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true }}
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -516,7 +552,7 @@ jobs:
     name: 浏览器预览 · 依赖准备
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
           needs.browser-preview-scope.result == 'success' }}
@@ -690,7 +726,7 @@ jobs:
     name: 浏览器预览 · PostgreSQL Chromium
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
           needs.browser-preview-scope.result == 'success' && needs.browser-preview-producer.result == 'success' }}
@@ -1011,7 +1047,7 @@ jobs:
     name: 浏览器预览 · 本轮结果
     if: >-
       ${{ !cancelled() && github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' }}
     needs: [browser-preview-scope, browser-preview-producer, browser-preview-consumer]
@@ -1099,6 +1135,7 @@ jobs:
   smoke:
     name: 代码检查与构建
     needs: dispatch-scope
+    if: ${{ inputs.postgres_web_only != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -1126,7 +1163,7 @@ jobs:
   browser-dependencies:
     name: 浏览器同候选依赖准备
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
+    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     outputs:
@@ -1201,7 +1238,7 @@ jobs:
   database-partitions:
     name: Linux 全量 · ${{ matrix.partition }}
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
+    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true }}
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -1316,7 +1353,7 @@ jobs:
   database-integration:
     name: SQLite / PostgreSQL · 独立诊断与端到端
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) }}
+    if: ${{ needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -1553,7 +1590,7 @@ jobs:
   database-tests:
     name: Node 24 · SQLite / PostgreSQL
     needs: [dispatch-scope, database-partitions, database-integration]
-    if: ${{ always() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)) }}
+    if: ${{ always() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1566,7 +1603,7 @@ jobs:
   managed-web-browser:
     name: Chromium · 工作台与托管 Agent 页面
     needs: [dispatch-scope, browser-dependencies]
-    if: ${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)) }}
+    if: ${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # 与下方 Python 包版本一致；资源隐藏验收另在本 job 安装固定 Openbox。
@@ -1778,6 +1815,7 @@ jobs:
   docker-native:
     name: 固定 Node 容器运行原生测试
     needs: dispatch-scope
+    if: ${{ inputs.postgres_web_only != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -1818,7 +1856,7 @@ jobs:
   macos-native:
     name: macOS · 原生 preflight
     needs: dispatch-scope
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_native }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_native && inputs.postgres_web_only != true }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
