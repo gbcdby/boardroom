@@ -1,5 +1,7 @@
 """Pure MB1 gate/runner checks: no Docker invocation or database."""
 import json
+import contextlib
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -190,8 +192,8 @@ class Tests(unittest.TestCase):
 
     def test_blocked_stderr_prevents_success(self):
         cid="a"*64
-        live={"Id":cid,"State":{"Running":True,"Pid":100}}
-        dead={"Id":cid,"State":{"Running":False,"Pid":0}}
+        live={"Id":cid,"State":{"Running":True,"Pid":100,"ExitCode":0,"OOMKilled":False,"Error":""}}
+        dead={"Id":cid,"State":{"Running":False,"Pid":0,"ExitCode":1,"OOMKilled":False,"Error":""}}
         def done(stdout="",stderr="",rc=0):return subprocess.CompletedProcess([],rc,stdout,stderr)
         with patch.object(m,"own",side_effect=[live,live,dead,dead]),patch.object(m,"check_config"),patch.object(m,"docker",side_effect=[done(cid),done(),done(m.MARKER+"\nMB1_SYNTHETIC_DESCENDANT:13:14\n","unexpected"),done(),done(),done("", "Error: No such object: "+cid,1)]) as call:
             rec={}
@@ -201,8 +203,8 @@ class Tests(unittest.TestCase):
 
     def test_kill_only_exact_id_and_reap_before_remove(self):
         cid="a"*64
-        live={"Id":cid,"State":{"Running":True,"Pid":100}}
-        dead={"Id":cid,"State":{"Running":False,"Pid":0,"ExitCode":137}}
+        live={"Id":cid,"State":{"Running":True,"Pid":100,"ExitCode":0,"OOMKilled":False,"Error":""}}
+        dead={"Id":cid,"State":{"Running":False,"Pid":0,"ExitCode":137,"OOMKilled":False,"Error":""}}
         logs=m.MARKER+"\nMB1_SYNTHETIC_DESCENDANT:13:14\n"
         calls=[]
         def cli(*args,**kwargs):
@@ -211,6 +213,7 @@ class Tests(unittest.TestCase):
             elif args[0]=="logs":out=logs
             elif args[0]=="top" and kwargs.get("check") is False:
                 return subprocess.CompletedProcess([],1,"","container "+cid+" is not running")
+            elif args[0]=="top":out="PID PPID COMMAND\n100 50 sh\n101 100 sh\n102 101 sleep\n"
             elif args[0]=="wait":out="137"
             elif args[0]=="inspect" and ("rm",cid) in calls:
                 return subprocess.CompletedProcess([],1,"","Error: No such object: "+cid)
@@ -232,15 +235,94 @@ class Tests(unittest.TestCase):
                     self.assertLess(calls.index(("verified-reaped",)),calls.index(("rm",cid)))
                 self.assertEqual([c for c in calls if c[0]=="kill"],[("kill","--signal","KILL",cid)])
 
+    def test_closed_probe_failure_protocol_and_no_raw_values(self):
+        # Execute only the fixed pure shell helper with synthetic functions,
+        # never the actual proc/sysfs/container probe.
+        helper="\n".join(line for line in m.PROBE.splitlines() if line.startswith(("deny()","expect()")))
+        for script,rc,stderr in [
+            ("expect uid expected printf expected",0,""),
+            ("expect uid expected printf secret-canary",91,"MB1_SYNTHETIC_DENIED:uid\n"),
+            ("bad() { printf expected; printf secret-canary >&2; return 1; }; expect gid expected bad",91,"MB1_SYNTHETIC_DENIED:gid\n"),
+            ("deny groups-nonempty",91,"MB1_SYNTHETIC_DENIED:groups-nonempty\n"),
+        ]:
+            proc=subprocess.run(["sh","-c",helper+"\n"+script],capture_output=True,text=True)
+            self.assertEqual((proc.returncode,proc.stdout,proc.stderr),(rc,"",stderr))
+        for text,exit_code,expected in [
+            ("MB1_SYNTHETIC_DENIED:groups-nonempty\n",91,"groups-nonempty"),
+            ("MB1_SYNTHETIC_DENIED:groups-nonempty\n",1,None),
+            ("MB1_SYNTHETIC_DENIED:secret-canary\n",91,None),
+            ("secret-canary\n",91,None),("",91,None),
+            ("MB1_SYNTHETIC_DENIED:uid\nMB1_SYNTHETIC_DENIED:gid\n",91,None),
+        ]:
+            rec={}
+            denial=m.observe_logs(rec,subprocess.CompletedProcess([],0,"secret-canary",text))
+            with self.assertRaisesRegex(RuntimeError,"synthetic-control-failed"):
+                m.terminal_failure(rec,exit_code,denial,"synthetic-control-failed")
+            self.assertEqual(rec.get("denial"),expected)
+            self.assertNotIn("secret-canary",json.dumps(rec))
+        self.assertIn('test -z "$groups" || deny groups-nonempty',m.PROBE)
+        self.assertNotIn('group-add',m.create_args("owned","owned","normal"))
+
+    def test_normal_failure_retains_terminal_state_and_cleanup(self):
+        cid="a"*64
+        dead={"Id":cid,"State":{"Running":False,"Pid":0,"ExitCode":91,"OOMKilled":False,"Error":"secret-canary"}}
+        def done(stdout="",stderr="",rc=0):return subprocess.CompletedProcess([],rc,stdout,stderr)
+        with patch.object(m,"own",side_effect=[dead,dead,dead,dead]),patch.object(m,"check_config"),patch.object(m,"docker",side_effect=[
+            done(cid),done(),done("", "MB1_SYNTHETIC_DENIED:groups-nonempty\n"),done(),done(),done("", "Error: No such object: "+cid,1)]):
+            rec={}
+            with self.assertRaisesRegex(RuntimeError,"synthetic-control-failed"):
+                m.run_case("normal",rec,m.time.monotonic()+3)
+            self.assertTrue(rec["removed"])
+            self.assertEqual(rec["status"],"FAIL_CLOSED")
+            self.assertEqual(rec["denial"],"groups-nonempty")
+            self.assertEqual(rec["state"],{"Running":False,"Pid":0,"ExitCode":91,"OOMKilled":False,"error_present":True})
+            self.assertEqual(rec["cleanup_state"],rec["state"])
+            self.assertNotIn("secret-canary",json.dumps(rec))
+
+    def test_cli_and_receipt_closed_error_labels(self):
+        env={"GITHUB_RUN_ID":"100","GITHUB_JOB":"mb1-isolation","GITHUB_SHA":"a"*40}
+        for error,expected in (
+            (RuntimeError("secret-canary"),"unclassified"),
+            (RuntimeError("private secret canary"),"unclassified"),
+            (RuntimeError("container-id"),"unclassified"),
+            (m.GateFailure("secret-canary"),"unclassified"),
+            (m.GateFailure("container-id"),"container-id"),
+            (OSError("private secret canary"),"unclassified"),
+        ):
+            with self.subTest(expected=expected),tempfile.TemporaryDirectory() as d:
+                output=Path(d)/"mb1-isolation-receipt.json"
+                stderr=io.StringIO()
+                with patch.dict(m.os.environ,env,clear=True),patch.object(m,"local_daemon",side_effect=error),contextlib.redirect_stderr(stderr):
+                    self.assertEqual(m.cli(["mb1",str(output)]),1)
+                result=json.loads(output.read_text())
+                self.assertEqual(result["status"],"FAIL_CLOSED")
+                self.assertEqual(result["error"],expected)
+                self.assertEqual(stderr.getvalue(),"MB1_SYNTHETIC_FAIL:"+expected+"\n")
+                self.assertNotIn("secret",json.dumps(result))
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(m.cli(["mb1"]),1)
+        self.assertEqual(stderr.getvalue(),"MB1_SYNTHETIC_FAIL:fixed-receipt-only\n")
+
     def test_image_fail_closed(self):
         def done(stdout,code=0):return subprocess.CompletedProcess([],code,stdout,"")
         row={"Id":m.IMAGE_ID,"Os":"linux","Architecture":"amd64","RepoDigests":[m.IMAGE]}
         with patch.object(m.platform,"system",return_value="Linux"),patch.object(m.platform,"machine",return_value="x86_64"):
-            with patch.object(m,"docker",side_effect=[done("linux/amd64"),done(json.dumps([row]))]) as fake:
-                self.assertEqual(m.prepare_image()["image_id"],m.IMAGE_ID)
+            with patch.object(m,"docker",side_effect=[done("linux/amd64 28.0.4"),done(json.dumps([row]))]) as fake:
+                provider=m.prepare_image()
+                self.assertEqual(provider["image_id"],m.IMAGE_ID)
+                self.assertEqual(provider["server_version"],"28.0.4")
+                self.assertFalse(provider["server_version_suffix_present"])
                 self.assertEqual(fake.call_count,2)
+            with patch.object(m,"docker",side_effect=[done("linux/amd64 28.0.4-secretcanary"),done(json.dumps([row]))]):
+                provider=m.prepare_image()
+                self.assertEqual(provider["server_version"],"28.0.4")
+                self.assertTrue(provider["server_version_suffix_present"])
+                self.assertNotIn("secretcanary",json.dumps(provider))
+            for version in ("linux/amd64", "linux/arm64 28.0.4", "linux/amd64 secret-canary"):
+                with patch.object(m,"docker",return_value=done(version)):
+                    with self.assertRaisesRegex(RuntimeError,"x64-version"):m.prepare_image()
             for bad in [dict(row,Id="sha256:"+"0"*64),dict(row,Architecture="arm64"),dict(row,RepoDigests=[])]:
-                with patch.object(m,"docker",side_effect=[done("linux/amd64"),done(json.dumps([bad]))]):
+                with patch.object(m,"docker",side_effect=[done("linux/amd64 28.0.4"),done(json.dumps([bad]))]):
                     with self.assertRaises(RuntimeError):m.prepare_image()
         with patch.object(m.platform,"machine",return_value="aarch64"),patch.object(m,"docker") as fake:
             with self.assertRaisesRegex(RuntimeError,"x64"):m.prepare_image()
