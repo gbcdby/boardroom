@@ -45,9 +45,12 @@ C1_TITLES = {
 }
 C1_ENTRIES = tuple(C1_TESTS)
 C1_PG_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_c1'
+# Accepted per-file minima, not exact receipt counts. #496 run 51586167168
+# verified 168/168; backup gained a required pure control (18). The existing
+# mutex-lifecycle floor 22 is kept even though observed nested TAP count was 53.
 CANDIDATE_TESTS = {
     CANDIDATE_REGRESSION: {
-        'tests/maintenance-backup-lifecycle-postgres.test.ts': 17,
+        'tests/maintenance-backup-lifecycle-postgres.test.ts': 18,
         'tests/maintenance-control-sql-postgres.test.ts': 28,
         'tests/maintenance-controller-history-postgres.test.ts': 9,
         'tests/maintenance-mutex-heartbeat-postgres.test.ts': 7,

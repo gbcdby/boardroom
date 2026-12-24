@@ -14,13 +14,17 @@ const IDS = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const matches = (regex, value) => typeof value === 'string' && regex.test(value);
 const literal = /^[A-Za-z0-9._/-]+$/;
 const MAX_FILES = 1024, MAX_CONTROLS = 32768;
+// Exact source-bound observed TAP counts for the non-executable receipt ledger.
+// #496 run 51586167168 verified 168/168 including the new backup preflight
+// and the nested mutex-lifecycle cases. This differs deliberately from the
+// runtime supervisor's accepted minimum (137, mutex-lifecycle floor 22).
 const maintenanceCounts = {
-  'tests/maintenance-backup-lifecycle-postgres.test.ts': 17,
+  'tests/maintenance-backup-lifecycle-postgres.test.ts': 18,
   'tests/maintenance-control-sql-postgres.test.ts': 28,
   'tests/maintenance-controller-history-postgres.test.ts': 9,
   'tests/maintenance-mutex-heartbeat-postgres.test.ts': 7,
   'tests/maintenance-source-facts-postgres.test.ts': 23,
-  'tests/maintenance-mutex-lifecycle-postgres.test.ts': 22,
+  'tests/maintenance-mutex-lifecycle-postgres.test.ts': 53,
   'tests/maintenance-source-audit-postgres.test.ts': 11,
   'tests/maintenance-source-lock-lifecycle-postgres.test.ts': 19,
 };
