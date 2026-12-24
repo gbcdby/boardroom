@@ -369,7 +369,12 @@ jobs:
           set -euo pipefail
           # Fixed npm ci, lifecycle scripts disabled, private cache and physical audit.
           python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
-          npm run build
+          # Both fixed maintenance presets execute server-side fixtures only.
+          # Do not build/copy frontend assets or leave Vite config-cache dirs.
+          for frontend in dist ../ci-candidate/dist; do
+            test ! -e "$frontend"
+            test ! -L "$frontend"
+          done
           # Compile only the unchanged protected source-FD bridge on this
           # runner; later per-file fixture rebuilds must match the trusted SHA.
           test ! -e build/maintenance-platform/maintenance-source-files-linux-x64.node
@@ -382,7 +387,7 @@ jobs:
           node --test scripts/ci/test-candidate-pg-workflow.mjs
           test -d node_modules
           test ! -L node_modules
-          for item in node_modules dist build; do
+          for item in node_modules build; do
             test ! -e "../ci-candidate/$item"
             test ! -L "../ci-candidate/$item"
             if [ -d "$item" ]; then

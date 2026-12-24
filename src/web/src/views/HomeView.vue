@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import CollabGraphCanvas from "../components/CollabGraphCanvas.vue";
 import TaskFlowBoard from "../components/TaskFlowBoard.vue";
@@ -24,9 +24,14 @@ interface HealthReport {
 
 // P01 中央图、顶部计数与右侧动态均来自当前项目真实只读 API；空数据就是空图。
 const context = useCurrentProject();
+const route = useRoute();
 const { display: pendingDisplay, refresh: refreshPending } = usePendingReviewDecisions();
-const graphProjectId = computed(() => context.currentProjectId.value);
-const { graph, loading: graphLoading, error: graphError, load: loadGraph } = useCollabGraph(graphProjectId);
+const graphProjectId = computed(() => route.name === "home" && context.currentProject.value && !context.error.value
+  ? context.currentProjectId.value : null);
+const graphScopeKey = computed(() => graphProjectId.value === null ? null
+  : JSON.stringify([route.fullPath, graphProjectId.value, context.generation.value]));
+const graphResource = useCollabGraph({ visible: document.visibilityState !== "hidden" });
+const { graph, loading: graphLoading, refreshing: graphRefreshing, error: graphError, lastSuccessAt: graphLastSuccessAt, load: loadGraph } = graphResource;
 const graphCanvasData = computed<GraphCanvasData>(() => toGraphCanvasData(graph.value));
 const memberGroupFilter = ref<string | null>(null);
 const foldControlsOpen = ref(false);
@@ -75,12 +80,11 @@ const messageLayerStatus = computed(() => {
   if (!messageLayerVisible.value) return `消息层已关闭，${layer.totalCount} 条真实消息仍照常更新`;
   const counts = visibleMessageCounts(layer, new Set(filteredCanvasData.value.groups.map(group => group.id)));
   const overflow = counts.aggregated ? ` · 聚合 ${counts.aggregated} 条` : "";
-  return `消息层：当前显示 ${counts.markers} 条标记${overflow} · 项目共 ${counts.projectTotal} 条`;
+  return `消息快照：当前显示 ${counts.markers} 条标记${overflow} · 项目共 ${counts.projectTotal} 条`;
 });
 const graphScopeName = computed(() => context.projects.value.find((project) => project.id === graphProjectId.value)?.name ?? "");
 const selectedMemberId = ref<string | null>(null);
 const pendingConversationIntent = ref(initialConversationSelection(new URLSearchParams(location.search).get("view")).pendingDeepLink);
-watch([graphProjectId, () => context.generation.value], () => { void loadGraph(); }, { immediate: true });
 watch(
   [graphProjectId, graphCanvasData, graphLoading, graphError] as const,
   ([projectId, data, loading, error], previous) => {
@@ -101,12 +105,11 @@ const tasksTab = ref<HTMLButtonElement | null>(null);
 const selectedTaskId = ref<string | null>(null);
 const taskColumns = computed(() => buildTaskFlowBoard(graph.value.tasks));
 const selectedTask = computed(() => graph.value.tasks.find((task) => task.id === selectedTaskId.value) ?? null);
-watch([graphProjectId, graphLoading, graphError] as const, ([projectId, loading, error], previous) => {
-  if (previous && projectId === previous[0] && !loading && !error) return;
-  selectedTaskId.value = null;
+watch([graphProjectId, graphLoading, graphError, graph] as const, ([projectId, loading, error, data], previous) => {
+  if (!previous || projectId !== previous[0] || error || (!loading && selectedTaskId.value && !data.tasks.some(task => task.id === selectedTaskId.value))) selectedTaskId.value = null;
 });
 function selectTask(id: string): void { selectedTaskId.value = id; }
-function refreshTaskFlow(): void { void loadGraph().finally(() => tasksTab.value?.focus()); }
+function refreshTaskFlow(): void { loadGraph(); tasksTab.value?.focus(); }
 // 图层开关与暂停只改变画布表现；图投影与消息事实仍照常更新。
 const relationLayerVisible = ref(true);
 const messageLayerVisible = ref(true);
@@ -141,7 +144,7 @@ const activeInspectorScope = computed<InspectorScope | null>(() => {
     memberName: member?.name ?? null,
   };
 });
-watch(activeInspectorScope, (next) => { void selectInspector(next); }, { immediate: true });
+watch(activeInspectorScope, (next) => { if (document.visibilityState !== "hidden") void selectInspector(next); }, { immediate: true });
 watch(graphCanvasData, (data) => {
   if (selectedGroupId.value && !data.groups.some(group => group.id === selectedGroupId.value)) selectedGroupId.value = null;
 });
@@ -171,16 +174,23 @@ const projectError = context.error;
 const loading = ref(true);
 const refreshing = ref(false);
 const connection = ref<"connecting" | "connected" | "disconnected">("connecting");
-const lastEvent = ref<string | null>(null);
 let socket: WebSocket | null = null;
 let healthTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let disposed = false;
+let mounted = false;
 const activeCount = computed(() => projects.value.filter((project) => project.status === "active").length);
 const groupCount = computed(() => projects.value.reduce((total, project) => total + (project.groupCount ?? 0), 0));
 const connectedLabel = computed(() => healthError.value ? "连接异常" : !health.value ? "连接中" : health.value.status === "ok" ? "已连接" : "服务降级");
 const serviceLabel = computed(() => healthError.value ? "暂时无法连接" : !health.value ? "正在连接" : health.value.status === "ok" ? "服务正常" : "服务需要关注");
-const wsLabel = computed(() => connection.value === "connected" ? "实时连接正常" : connection.value === "connecting" ? "实时连接中" : "连接中断，正在重连");
+const graphSnapshotLabel = computed(() => {
+  if (!graphProjectId.value) return "未选择可读项目";
+  if (graphError.value) return "关系快照不可读";
+  if (graphLoading.value || graphLastSuccessAt.value === null) return "等待关系快照";
+  const at = new Date(graphLastSuccessAt.value).toLocaleTimeString("zh-CN");
+  return `上次关系快照 ${at}${graphRefreshing.value ? "（正在重读）" : ""}${connection.value !== "connected" ? "（提示连接未就绪）" : ""}`;
+});
+const wsLabel = computed(() => connection.value === "connected" ? "刷新提示连接正常" : connection.value === "connecting" ? "连接中" : "连接未就绪");
 const unavailableReason = ref<string | null>(null);
 function explainUnavailable(label: string): void {
   unavailableReason.value = `「${label}」是静态演示控件，本批未接入真实交互。`;
@@ -200,20 +210,54 @@ async function refreshOverview(reloadGraph: boolean): Promise<void> {
   const generation = context.generation.value;
   await Promise.allSettled([refreshHealth(), context.refreshProjects()]);
   if (reloadGraph && !disposed && projectId === graphProjectId.value && generation === context.generation.value) {
-    void loadGraph();
+    loadGraph();
   }
   if (!disposed) { loading.value = false; refreshing.value = false; }
 }
 function refresh(): void { void refreshOverview(true); }
+function stopSocket(): void {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  const previous = socket; socket = null;
+  previous?.close();
+  connection.value = "disconnected";
+}
 function connect(): void {
-  if (disposed) return;
+  if (disposed || !mounted || socket || !graphScopeKey.value || document.visibilityState === "hidden") return;
+  const key = graphScopeKey.value;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${protocol}//${location.host}/ws`);
+  const current = new WebSocket(`${protocol}//${location.host}/ws`);
+  socket = current;
+  const active = () => !disposed && current === socket && graphScopeKey.value === key && document.visibilityState !== "hidden";
   connection.value = "connecting";
-  socket.addEventListener("open", () => { if (!disposed) connection.value = "connected"; });
-  socket.addEventListener("message", (event) => { if (!disposed) lastEvent.value = String(event.data); });
-  socket.addEventListener("close", () => { if (!disposed) { connection.value = "disconnected"; reconnectTimer = setTimeout(connect, 2000); } });
-  socket.addEventListener("error", () => { if (!disposed) connection.value = "disconnected"; });
+  let opened = false;
+  current.addEventListener("open", () => {
+    if (!active()) return;
+    opened = true; connection.value = "connected"; graphResource.reconnect();
+  });
+  // Payload is a best-effort invalidation hint, not a source of messages, scope or diagnostics.
+  current.addEventListener("message", event => { if (active()) graphResource.hint(event.data); });
+  current.addEventListener("close", () => {
+    if (!active()) return;
+    socket = null; connection.value = "disconnected";
+    if (opened) graphResource.disconnect();
+    reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, 2000);
+  });
+  current.addEventListener("error", () => { if (active()) connection.value = "disconnected"; });
+}
+watch(graphScopeKey, (key) => {
+  stopSocket();
+  clearInspector();
+  selectedGroupId.value = null;
+  graphResource.setScope(key && graphProjectId.value ? { projectId: graphProjectId.value, key } : null);
+  // Router and context can publish synchronously in successive steps; do not connect for intermediate keys.
+  queueMicrotask(() => { if (graphScopeKey.value === key) connect(); });
+}, { immediate: true, flush: "sync" });
+function onGraphVisibility(): void {
+  const visible = document.visibilityState !== "hidden";
+  graphResource.setVisible(visible);
+  if (!visible) { stopSocket(); clearInspector(); }
+  else connect();
 }
 function recentActivity(value?: string | null): string {
   if (!value) return "暂无对话";
@@ -226,12 +270,13 @@ function uptime(seconds: number): string {
 }
 onMounted(() => {
   // 当前项目的首次图加载由上面的 watcher 负责；挂载只启动概览和连接。
+  mounted = true; document.addEventListener("visibilitychange", onGraphVisibility);
   void refreshOverview(false); connect(); healthTimer = setInterval(() => void refreshHealth(), 15000);
   // 原型浏览 split view 可经 query 直达 P02（成员会话）/P03（任务流转）。
   const view = new URLSearchParams(location.search).get("view");
   if (view === "tasks") activeView.value = "tasks";
 });
-onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInterval(healthTimer); if (reconnectTimer) clearTimeout(reconnectTimer); });
+onUnmounted(() => { disposed = true; mounted = false; document.removeEventListener("visibilitychange", onGraphVisibility); stopSocket(); graphResource.dispose(); clearInspector(); if (healthTimer) clearInterval(healthTimer); });
 </script>
 
 <template>
@@ -240,7 +285,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
       <div class="header-title"><span class="page-icon"><AppIcon name="layers" :size="24" /></span><div><h1>协作总览</h1><p class="page-description" data-testid="p01-counts">{{ graph.groups.length }} 个群组 · {{ graph.memberCount }} 位群成员 · {{ graph.messageCount }} 条消息</p></div></div>
       <div class="collab-header-meta">
         <button type="button" class="toolbar-control scope-control" aria-disabled="true" title="范围切换是静态演示控件" data-testid="p01-scope" @click="explainUnavailable('范围切换')">范围：{{ graphScopeName || '未选择项目' }}<AppIcon name="chevron" :size="14" /></button>
-        <span class="connected-state" :class="healthError || health?.status === 'degraded' ? 'bad' : health ? 'ok' : 'muted'" data-testid="p01-connected"><span class="connected-dot" aria-hidden="true"></span>{{ connectedLabel }} · 刚刚更新</span>
+        <span class="connected-state" :class="healthError || health?.status === 'degraded' ? 'bad' : health ? 'ok' : 'muted'" data-testid="p01-connected"><span class="connected-dot" aria-hidden="true"></span>服务：{{ connectedLabel }}</span><span class="muted small" data-testid="p01-snapshot-state">{{ graphSnapshotLabel }}</span>
       </div>
     </header>
     <div v-if="projectError" class="error" role="alert">项目暂时无法加载：{{ projectError }} <button type="button" class="text-button" :disabled="refreshing" @click="refresh">重新加载</button></div>
@@ -283,6 +328,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
       <div class="collab-main">
         <section v-show="activeView === 'members'" class="panel graph-panel" aria-label="协作关系图（当前项目真实数据）">
           <div class="graph-canvas" data-testid="p01-graph-canvas">
+            <p v-if="graphRefreshing" class="muted small" role="status" data-testid="p01-graph-refreshing">正在重新读取当前项目，暂显示上次成功快照。</p>
             <p v-if="graphError" class="graph-empty error" role="alert" data-testid="p01-graph-error">关系图读取失败：{{ graphError }} <button type="button" class="text-button" @click="loadGraph()">重试</button></p>
             <p v-else-if="graphLoading" class="graph-empty muted" role="status" data-testid="p01-graph-loading">正在读取当前项目的真实成员与群…</p>
             <p v-else-if="graph.groups.length === 0" class="graph-empty" data-testid="p01-graph-empty">当前范围没有可读取的群，群关系图为空。<template v-if="graph.outsideGroupMembers.length">当前仍有可读取的项目成员。</template><RouterLink v-else to="/projects">选择或创建项目</RouterLink></p>
@@ -327,7 +373,8 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
               :relation-layer="relationLayerVisible"
               :message-layer="messageLayerVisible"
               :paused="animationPaused"
-              :scope-key="graphProjectId"
+              :scope-key="graphScopeKey"
+              :snapshot-only="true"
               :zoom="graphZoom"
               :fit-revision="graphFitRevision"
               :collapsed-group-ids="collapsedGroupIds"
@@ -440,8 +487,8 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
           </section>
           <template v-else>
           <section class="panel side-panel" aria-labelledby="activity-title">
-            <div class="side-heading"><h2 id="activity-title">实时动态<span class="real-chip">真实消息</span></h2><button type="button" class="follow-toggle" aria-pressed="true" @click="explainUnavailable('自动跟随')"><span aria-hidden="true"></span>自动跟随</button></div>
-            <p v-if="graph.recent.length === 0" class="muted small" data-testid="p01-activity-empty">当前项目暂无真实消息。</p>
+            <div class="side-heading"><h2 id="activity-title">最近消息<span class="real-chip">真实快照</span></h2><button type="button" class="follow-toggle" aria-pressed="true" @click="explainUnavailable('自动跟随')"><span aria-hidden="true"></span>自动跟随</button></div>
+            <p v-if="graph.recent.length === 0" class="muted small" data-testid="p01-activity-empty">当前快照暂无真实消息。</p>
             <ul v-else class="activity-list" data-testid="p01-activity-list"><li v-for="(item, index) in graph.recent" :key="item.id" :data-message-id="item.id" :title="`消息 ID ${item.id} · ${item.createdAt}`"><span class="activity-rail" aria-hidden="true"><span class="rail-dot" :class="{ first: index === 0 }"></span></span><span class="activity-copy"><small>{{ recentActivity(item.createdAt) }} · {{ item.groupName }}</small><span class="activity-bubble"><span class="avatar avatar-sm" :class="`avatar-${item.avatarSeed}`">{{ item.sender.slice(0, 1) }}</span>{{ item.sender }}：{{ item.text }}</span></span></li></ul>
           </section>
           <section class="panel side-panel" aria-labelledby="pending-title">
@@ -465,7 +512,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
         </template>
       </aside>
     </div>
-    <details class="service-details"><summary><span class="service-title"><AppIcon name="server" :size="18" />本地服务</span><span class="service-state" :class="healthError || health?.status === 'degraded' ? 'bad' : health ? 'ok' : 'muted'">{{ serviceLabel }}</span></summary><div class="service-body"><p class="muted small">{{ wsLabel }}。此处显示服务连接情况，成员的工作状态请查看状态看板。</p><p v-if="healthError" class="error" role="alert">健康检查失败：{{ healthError }}</p><dl class="service-grid"><div><dt>数据库</dt><dd>{{ healthError ? '连接未知' : !health ? '正在检查…' : health.database.writable ? '可读写' : '需要检查' }}</dd></div><div><dt>运行时长</dt><dd>{{ health ? uptime(health.uptimeSeconds) : '—' }}</dd></div><div><dt>数据库版本</dt><dd>{{ health?.migrations.version ?? '—' }}</dd></div><div><dt>心跳间隔 / 超时</dt><dd>{{ health ? `${health.heartbeat.intervalMs / 1000}s / ${health.heartbeat.timeoutMs / 1000}s` : '—' }}</dd></div></dl><details v-if="lastEvent" class="event-details"><summary>最近连接事件</summary><pre>{{ lastEvent }}</pre></details></div></details>
+    <details class="service-details"><summary><span class="service-title"><AppIcon name="server" :size="18" />本地服务</span><span class="service-state" :class="healthError || health?.status === 'degraded' ? 'bad' : health ? 'ok' : 'muted'">{{ serviceLabel }}</span></summary><div class="service-body"><p class="muted small">{{ wsLabel }}。此处显示服务连接情况，成员的工作状态请查看状态看板。</p><p v-if="healthError" class="error" role="alert">健康检查失败：{{ healthError }}</p><dl class="service-grid"><div><dt>数据库</dt><dd>{{ healthError ? '连接未知' : !health ? '正在检查…' : health.database.writable ? '可读写' : '需要检查' }}</dd></div><div><dt>运行时长</dt><dd>{{ health ? uptime(health.uptimeSeconds) : '—' }}</dd></div><div><dt>数据库版本</dt><dd>{{ health?.migrations.version ?? '—' }}</dd></div><div><dt>心跳间隔 / 超时</dt><dd>{{ health ? `${health.heartbeat.intervalMs / 1000}s / ${health.heartbeat.timeoutMs / 1000}s` : '—' }}</dd></div></dl></div></details>
   </section>
 </template>
 

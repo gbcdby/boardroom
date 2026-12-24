@@ -18,6 +18,8 @@ const props = defineProps<{
   messageLayer?: boolean;
   paused?: boolean;
   scopeKey?: string | null;
+  /** Snapshot observations cannot prove delivery time; never animate newly discovered history. */
+  snapshotOnly?: boolean;
   zoom?: number;
   fitRevision?: number;
   collapsedGroupIds?: ReadonlySet<string>;
@@ -65,7 +67,7 @@ const ariaLabel = computed(() => {
   const layer = messageLayer.value
     ? `项目真实消息 ${counts.projectTotal} 条，当前显示标记 ${counts.markers} 条${counts.aggregated ? `，聚合 ${counts.aggregated} 条` : ""}`
     : `消息层已关闭，真实消息 ${direction.value.totalCount} 条仍照常更新`;
-  return `协作关系图：${lead}；${groups ? `群组：${groups}` : "当前没有可读取的群组"}。${layer}${presentation.value.animate ? "" : "；动态已暂停，静态箭头与计数仍可读"}。节点来自真实只读数据${foldDescription}；点击成员或群入口查看该群已保存的 Boardroom 消息。`;
+  return `协作关系图：${lead}；${groups ? `群组：${groups}` : "当前没有可读取的群组"}。${layer}${props.snapshotOnly ? "；快照仅显示静态箭头，不表示实时送达" : presentation.value.animate ? "" : "；动态已暂停，静态箭头与计数仍可读"}。节点来自真实只读数据${foldDescription}；点击成员或群入口查看该群已保存的 Boardroom 消息。`;
 });
 const avatarCache = new Map<number, HTMLImageElement>();
 let observer: ResizeObserver | null = null;
@@ -445,7 +447,7 @@ function syncMessageSeen(): void {
   const initial = scopeChanged || !initializedScopes.has(scopeId);
   const now = typeof performance !== "undefined" ? performance.now() : Date.now();
   const next: Record<string, number> = {};
-  const canAnimate = presentation.value.animate && messageLayer.value;
+  const canAnimate = !props.snapshotOnly && presentation.value.animate && messageLayer.value;
   for (const marker of direction.value.traceable) {
     if (!seenMessageIds.has(marker.id)) {
       seenMessageIds.add(marker.id);
@@ -549,7 +551,7 @@ onBeforeUnmount(() => {
 });
 watch(() => [
   props.data, props.selectedId, props.messageDirection, props.messageLayer, props.relationLayer,
-  props.paused, focusedId.value, focusedMessageId.value, focusedAggregateKey.value,
+  props.paused, props.scopeKey, props.snapshotOnly, focusedId.value, focusedMessageId.value, focusedAggregateKey.value,
   theme.snapshot.value.appearance, width.value, reducedMotion.value,
 ] as const, () => {
   syncMessageSeen();

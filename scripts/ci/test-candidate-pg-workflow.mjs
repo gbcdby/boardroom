@@ -149,7 +149,10 @@ test('从可信控制器准备依赖、固定 PG 工具与精确候选，不在 
   assert.match(lookup('trusted_build').run, /pg_dependency_guard\.py prepare/);
   assert.match(lookup('trusted_build').run, /pg_dependency_guard\.py installed/);
   assert.match(jobs['dispatch-scope'].steps[0].run, /values\["candidate_preset"\] not in \("maintenance-pg-regressions", "maintenance-ready-readonly"\)/);
-  assert.match(lookup('trusted_build').run, /npm run build/);
+  assert.doesNotMatch(lookup('trusted_build').run, /npm run build|vite build/);
+  assert.match(lookup('trusted_build').run, /for frontend in dist \.\.\/ci-candidate\/dist; do\n +test ! -e "\$frontend"\n +test ! -L "\$frontend"\ndone/);
+  assert.match(lookup('trusted_build').run, /for item in node_modules build; do/);
+  assert.doesNotMatch(lookup('trusted_build').run, /for item in [^\n]*\bdist\b/);
   assert.equal(lookup('trusted_build').run.match(/node --no-experimental-sqlite scripts\/build-maintenance-platform\.mjs --source-files/g).length, 2);
   assert.match(lookup('trusted_build').run, /test "\$trusted_native" =/);
   assert.match(lookup('trusted_build').run, /cp -a --/);
@@ -168,6 +171,29 @@ test('从可信控制器准备依赖、固定 PG 工具与精确候选，不在 
     assert.doesNotMatch(launch.run, /GITHUB_(?:SHA|JOB)=|sudo|npm/);
   }
   assert.equal(pg.steps.some(s => s['working-directory'] === 'ci-candidate'), false);
+});
+
+test('固定候选的实际前端目录门禁仅接受双方 dist 缺失', () => {
+  const run = pg.steps.find(s => s.id === 'trusted_build').run;
+  const guard = run.match(/for frontend in dist \.\.\/ci-candidate\/dist; do[\s\S]*?\ndone/)?.[0];
+  assert.ok(guard);
+  const root = fs.mkdtempSync(join(tmpdir(), 'boardroom-candidate-no-web-'));
+  const controller = join(root, 'ci-controller'), candidate = join(root, 'ci-candidate');
+  try {
+    fs.mkdirSync(controller); fs.mkdirSync(candidate);
+    const probe = () => spawnSync('bash', ['-e', '-c', guard], {cwd: controller, encoding: 'utf8', timeout: 5000});
+    assert.equal(probe().status, 0);
+    for (const base of [controller, candidate]) {
+      const dist = join(base, 'dist');
+      fs.mkdirSync(dist);
+      assert.notEqual(probe().status, 0);
+      fs.rmdirSync(dist);
+      fs.symlinkSync('missing-target', dist);
+      assert.notEqual(probe().status, 0);
+      fs.unlinkSync(dist);
+    }
+    assert.equal(probe().status, 0);
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
 });
 
 test('失败或跳过不得成为正向证据：独立清理、终局重验、有限工件', () => {

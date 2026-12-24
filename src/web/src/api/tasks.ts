@@ -12,7 +12,7 @@ const projectUrl = (projectId: string) => `/api/projects/${encodeURIComponent(pr
 const taskUrl = (projectId: string, taskId: string) => `${projectUrl(projectId)}/tasks/${encodeURIComponent(taskId)}`;
 
 export const tasksApi = {
-  list(projectId: string): Promise<{ tasks: Task[] }> { return request("GET", `${projectUrl(projectId)}/tasks`); },
+  list(projectId: string, signal?: AbortSignal): Promise<{ tasks: Task[] }> { return request("GET", `${projectUrl(projectId)}/tasks`, undefined, signal); },
   get(projectId: string, taskId: string): Promise<TaskDetail> { return request("GET", taskUrl(projectId, taskId)); },
   settings(projectId: string): Promise<{ settings: TaskSettings }> { return request("GET", `${projectUrl(projectId)}/task-settings`); },
   setSettings(projectId: string, expectedRevision: number, defaultReviewerMemberId: string | null): Promise<{ settings: TaskSettings }> {
