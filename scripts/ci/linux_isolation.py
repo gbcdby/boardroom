@@ -45,6 +45,34 @@ MEMORY_PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isola
                     MEMORY_PREP, MEMORY_GUARD, *MEMORY_TESTS)
 MEMORY_SECONDS = 240
 MEMORY_SUPERVISOR_SECONDS = 420
+TRANSACTION_ENTRY = 'transaction-data'
+TRANSACTION_GROUPS = {
+    'after-commit': ('tests/after-commit-postgres.test.ts', 5),
+    'read-snapshot': ('tests/database-read-snapshot-postgres.test.ts', 3),
+    'work-event': ('tests/work-event-lifecycle-postgres.test.ts', 3),
+}
+TRANSACTION_TESTS = {path: count for path, count in TRANSACTION_GROUPS.values()}
+TRANSACTION_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_transaction_pg'
+TRANSACTION_PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
+                         'scripts/ci/pg_dependency_guard.py', 'scripts/ci/verify-pg-fixture.mjs',
+                         MEMORY_PREP, MEMORY_GUARD, *TRANSACTION_TESTS,
+                         'scripts/ci/identity-pg-batch.mjs', 'tests/helpers/transaction-test-postgres-url.ts',
+                         'tests/helpers/identity-fixture.ts', 'tests/helpers/after-commit-cases.ts',
+                         'tests/helpers/database-read-snapshot-postgres-cases.ts',
+                         'tests/helpers/work-event-lifecycle-cases.ts')
+# Fixed source-owned roster, not a runtime selector or command input. Both
+# lanes share the same isolation/bounds; keep Memory's existing receipt keys.
+DATA_LANES = {
+    MEMORY_ENTRY: {'groups': MEMORY_GROUPS, 'url': MEMORY_URL, 'database': 'boardroom_memory_pg',
+                   'protected': MEMORY_PROTECTED, 'key': 'memory', 'guard_env': 'BOARDROOM_MEMORY_GUARD_LOG'},
+    TRANSACTION_ENTRY: {'groups': TRANSACTION_GROUPS, 'url': TRANSACTION_URL, 'database': 'boardroom_transaction_pg',
+                        'protected': TRANSACTION_PROTECTED, 'key': 'transaction', 'guard_env': 'BOARDROOM_TRANSACTION_GUARD_LOG'},
+}
+DATA_JOBS = {entry: 'postgres-' + entry for entry in DATA_LANES}
+
+
+def data_protected(entry):
+    return DATA_LANES[entry]['protected'] if entry in DATA_LANES else PROTECTED
 
 CANDIDATE_REGRESSION = 'maintenance-pg-regressions'
 CANDIDATE_C3 = 'maintenance-ready-readonly'
@@ -100,7 +128,7 @@ CANDIDATE_DIFF_ALLOWLIST = {
                             'tests/fixtures/postgres-catalog-guard-cluster.ts']),
 }
 ENTRY_HOSTED_JOBS = {
-    MEMORY_ENTRY: 'postgres-memory-data',
+    **DATA_JOBS,
     'sqlite': 'database-integration',
     'full-suite': 'database-partitions',
     'pg-native': 'database-integration',
@@ -110,7 +138,7 @@ ENTRY_HOSTED_JOBS = {
 }
 ENTRIES = tuple(ENTRY_HOSTED_JOBS)
 PRIVATE_PG_ENTRIES = ('pg-native', *CANDIDATE_ENTRIES, *C1_ENTRIES)
-LEGACY_ENTRIES = tuple(entry for entry in ENTRIES if entry not in (*CANDIDATE_ENTRIES, *C1_ENTRIES, MEMORY_ENTRY))
+LEGACY_ENTRIES = tuple(entry for entry in ENTRIES if entry not in (*CANDIDATE_ENTRIES, *C1_ENTRIES, *DATA_LANES))
 FULL_SUITE_PARTITIONS = tuple(f'{index}/16' for index in range(1, 17))
 # CI231 reached 2041 passing top-level tests before the old outer 900s limit.
 # Keep the full-suite budget separate from supervisor setup and final receipts.
@@ -160,7 +188,7 @@ def require_active_entry(entry):
     # but never allocate a new historical mixed or unqualified candidate run.
     if entry in LEGACY_ENTRIES:
         raise IsolationError('RETIRED/NOT_RUN: historical mixed/native entry')
-    if entry not in (*C1_ENTRIES, *CANDIDATE_ENTRIES, MEMORY_ENTRY):
+    if entry not in (*C1_ENTRIES, *CANDIDATE_ENTRIES, *DATA_LANES):
         raise IsolationError('Unknown active PG entry')
 
 
@@ -206,7 +234,9 @@ def command_for(entry, partition=None):
                 "tests/maintenance-postgres-cap01-qualification.test.ts "
                 "tests/work-event-wl10-wl11-native.acceptance.ts "
                 "2>&1 | tee .agent-output/maintenance-pg-restart/native-restart.log")
-    if entry == MEMORY_ENTRY:
+    if entry in DATA_LANES:
+        lane = DATA_LANES[entry]
+        guard_env = lane['guard_env']
         output = f'.agent-output/linux-ci-isolation/{entry}'
         guard = output + '/guard'
         options = f'--no-experimental-sqlite --require=$PWD/{MEMORY_GUARD}'
@@ -219,15 +249,15 @@ def command_for(entry, partition=None):
         ):
             log = f'{guard}/canary-{label}.log'
             commands += [f'install -m 0600 /dev/null {log}', 'set +e',
-                         f'BOARDROOM_MEMORY_GUARD_LOG="$PWD/{log}" NODE_OPTIONS="{options}" node -e "{expression}"',
+                         f'{guard_env}="$PWD/{log}" NODE_OPTIONS="{options}" node -e "{expression}"',
                          'canary_rc=$?', 'set -e', 'test "$canary_rc" -eq 97']
-        for label, (path, _) in MEMORY_GROUPS.items():
+        for label, (path, _) in lane['groups'].items():
             base = Path(path).name
             log = f'{guard}/{base}.log'
             commands += [
                 f'node {MEMORY_PREP} {label}-before {output}/service/{label}-before.json',
                 f'install -m 0600 /dev/null {log}', 'set +e',
-                f'BOARDROOM_MEMORY_GUARD_LOG="$PWD/{log}" NODE_OPTIONS="{options}" '
+                f'{guard_env}="$PWD/{log}" NODE_OPTIONS="{options}" '
                 f'node --test --test-concurrency=1 --test-reporter=tap {path} '
                 f'2>&1 | tee {output}/tap/{base}.tap',
                 'test_rc=$?', 'set -e',
@@ -305,13 +335,18 @@ def child_environment(request, stage):
         if request.get('pg_url') != PG_URL:
             raise IsolationError('Candidate regression requires the temporary CI PostgreSQL service URL')
         env['AGENT_STUDIO_PG_TEST_URL'] = PG_URL
-    elif request['entry'] == MEMORY_ENTRY:
-        if request.get('pg_url') != MEMORY_URL or not re.fullmatch(r'[0-9]{1,24}', request.get('memory_service_id', '')) or \
-           not isinstance(request.get('memory_postmaster_started'), str) or not request['memory_postmaster_started']:
-            raise IsolationError('Memory data requires the exact owned private service receipt')
-        env.update(NODE_OPTIONS='--no-experimental-sqlite', AGENT_STUDIO_PG_TEST_URL=MEMORY_URL,
-                   BOARDROOM_MEMORY_SERVICE_IDENTIFIER=request['memory_service_id'],
-                   BOARDROOM_MEMORY_POSTMASTER_STARTED=request['memory_postmaster_started'])
+    elif request['entry'] in DATA_LANES:
+        lane = DATA_LANES[request['entry']]
+        key = lane['key']
+        service_id = request.get(key + '_service_id')
+        started = request.get(key + '_postmaster_started')
+        if (request.get('pg_url') != lane['url'] or not isinstance(service_id, str) or
+            not re.fullmatch(r'[0-9]{1,24}', service_id) or not isinstance(started, str) or
+            not started.strip() or len(started) > 512 or any(c in started for c in '\r\n\0')):
+            raise IsolationError('Fixed data lane requires the exact owned private service receipt')
+        env.update(NODE_OPTIONS='--no-experimental-sqlite', AGENT_STUDIO_PG_TEST_URL=lane['url'])
+        env['BOARDROOM_' + key.upper() + '_SERVICE_IDENTIFIER'] = service_id
+        env['BOARDROOM_' + key.upper() + '_POSTMASTER_STARTED'] = started
     elif request['entry'] in C1_ENTRIES:
         env['NODE_OPTIONS'] = '--no-experimental-sqlite'
         if request.get('pg_url') != C1_PG_URL or not re.fullmatch(r'[0-9]{1,24}', request.get('c1_service_id', '')) or \
@@ -616,7 +651,7 @@ def verify_child_bootstrap(request, stage):
     if not errors:
         # Exercise loaders and npm's env-node shebang under the real child identity.
         native = "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"
-        if request['entry'] in PRIVATE_PG_ENTRIES or request['entry'] == MEMORY_ENTRY:
+        if request['entry'] in PRIVATE_PG_ENTRIES or request['entry'] in DATA_LANES:
             # PostgreSQL-only bootstrap does not resolve or load SQLite JS or
             # its native ABI. Historical full-suite probes stay separate.
             native = ("const assert=require('node:assert/strict');"
@@ -1132,7 +1167,7 @@ def supervise(stage, cleanup_only=False):
                     raise IsolationError('Missing trusted candidate native fingerprint')
             expected_archives = {'source.tar', 'dependencies.tar'} | ({'pg-tools.tar'} if request['entry'] in PRIVATE_PG_ENTRIES else set())
             if set(request['archives']) != expected_archives or \
-               set(request['protected_sha256']) != set(MEMORY_PROTECTED if request['entry'] == MEMORY_ENTRY else PROTECTED):
+               set(request['protected_sha256']) != set(data_protected(request['entry'])):
                 raise IsolationError('Only the exact source/dependency archives and candidate fingerprints are allowed')
             if 'uid' in state or account_record(state['name']) or group_record(state['name']):
                 raise IsolationError('Entry resources already exist; do not rerun a product command')
@@ -1179,9 +1214,9 @@ def supervise(stage, cleanup_only=False):
                     extract_pg_tools(archive, workspace, request['pg_tools'])
                 else:
                     safe_extract(archive, workspace)
-            if request['entry'] == MEMORY_ENTRY and any((workspace / name).exists() or (workspace / name).is_symlink()
+            if request['entry'] in DATA_LANES and any((workspace / name).exists() or (workspace / name).is_symlink()
                                                         for name in ('build', 'dist', str(PG_TOOLS))):
-                raise IsolationError('Memory data requires dependency-only staging, no native tools or web build')
+                raise IsolationError('Fixed data requires dependency-only staging, no native tools or web build')
             report['pg_dependency_audit'] = pg_dependency_receipt(workspace)
             if report['pg_dependency_audit'] != request.get('pg_dependency_audit'):
                 raise IsolationError('Staged dependency identity changed')
@@ -1213,7 +1248,7 @@ def supervise(stage, cleanup_only=False):
                     '--inh-caps=-all', '--ambient-caps=-all', '--bounding-set=-all', '--no-new-privs',
                     '/usr/bin/python3', '-I', str(stage / 'launcher.py'), '--child', str(stage)]
             report['execution'] = run_command(argv, stage, {'PATH': SYSTEM_PATH},
-                                              timeout=(MEMORY_SECONDS if request['entry'] == MEMORY_ENTRY else
+                                              timeout=(MEMORY_SECONDS if request['entry'] in DATA_LANES else
                                                        CANDIDATE_REGRESSION_SECONDS if request['entry'] == CANDIDATE_REGRESSION
                                                        else (FULL_SUITE_SECONDS if request.get('partition')
                                                              else UNPARTITIONED_FULL_SUITE_SECONDS)
@@ -1255,19 +1290,19 @@ def supervise(stage, cleanup_only=False):
                         report['candidate_tap'] = candidate_tap_receipts(stage / WORKSPACE, request['entry'], state['uid'])
                     except Exception as error:
                         report['errors'].append('candidate TAP: ' + str(error))
-                if request['entry'] == MEMORY_ENTRY and not cleanup_only:
+                if request['entry'] in DATA_LANES and not cleanup_only:
                     try:
                         if pg_dependency_receipt(stage / WORKSPACE) != request.get('pg_dependency_audit'):
-                            raise IsolationError('Memory staged dependencies changed after test')
+                            raise IsolationError('Fixed data staged dependencies changed after test')
                         for name, expected in request['protected_sha256'].items():
                             if digest(stage / WORKSPACE / name) != expected:
-                                raise IsolationError('Memory protected source changed after test')
+                                raise IsolationError('Fixed data protected source changed after test')
                         if any((stage / WORKSPACE / name).exists() or (stage / WORKSPACE / name).is_symlink()
                                for name in ('build', 'dist', str(PG_TOOLS))):
-                            raise IsolationError('Memory unexpected build or native tools after test')
-                        report['memory_data'] = memory_data_receipts(stage / WORKSPACE, request, state['uid'])
+                            raise IsolationError('Fixed data unexpected build or native tools after test')
+                        report[DATA_LANES[request['entry']]['key'] + '_data'] = data_receipts(request['entry'], stage / WORKSPACE, request, state['uid'])
                     except Exception as error:
-                        report['errors'].append('memory data evidence: ' + str(error))
+                        report['errors'].append('fixed data evidence: ' + str(error))
                 if request['entry'] in C1_ENTRIES and not cleanup_only:
                     try:
                         report['c1'] = c1_receipts(stage / WORKSPACE, request, state['uid'])
@@ -1501,17 +1536,21 @@ def candidate_tap_receipts(workspace, entry, uid):
     return rows
 
 
-def memory_data_receipts(workspace, request, uid):
-    output = workspace / '.agent-output/linux-ci-isolation' / MEMORY_ENTRY
+def data_receipts(entry, workspace, request, uid):
+    lane = DATA_LANES[entry]
+    key = lane['key']
+    if request.get('entry') != entry:
+        raise IsolationError('Fixed data receipt entry mismatch')
+    output = workspace / '.agent-output/linux-ci-isolation' / entry
     guard_path = workspace / MEMORY_GUARD
     if (guard_path.resolve(strict=True) != guard_path or not guard_path.is_file() or
         guard_path.lstat().st_nlink != 1 or digest(guard_path) != request['protected_sha256'][MEMORY_GUARD]):
-        raise IsolationError('Memory guard source identity changed')
+        raise IsolationError('Fixed data guard source identity changed')
     guards, taps, services = output / 'guard', output / 'tap', output / 'service'
     for directory in (workspace / '.agent-output', output.parent, output, guards, taps, services):
         real_directory(directory)
         if directory.stat().st_uid != uid:
-            raise IsolationError('Memory data receipt directory ownership changed')
+            raise IsolationError('Fixed data receipt directory ownership changed')
 
     def bounded(directory, name, limit):
         fd = os.open(directory / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -1519,11 +1558,11 @@ def memory_data_receipts(workspace, request, uid):
             info = os.fstat(fd)
             if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != uid or
                 stat.S_IMODE(info.st_mode) != 0o600 or not 0 < info.st_size <= limit):
-                raise IsolationError('Memory data receipt file identity or size')
+                raise IsolationError('Fixed data receipt file identity or size')
             with os.fdopen(fd, 'rb', closefd=False) as stream:
                 payload = stream.read(limit + 1)
             if len(payload) != info.st_size:
-                raise IsolationError('Memory receipt evidence bytes changed')
+                raise IsolationError('Fixed data receipt evidence bytes changed')
         finally:
             os.close(fd)
         return payload, {'sha256': hashlib.sha256(payload).hexdigest(), 'bytes': len(payload)}
@@ -1532,26 +1571,26 @@ def memory_data_receipts(workspace, request, uid):
         payload, receipt = bounded(guards, name, 65536)
         rows = payload.decode('ascii').splitlines()
         if not payload.endswith(b'\n') or not all(re.fullmatch(r'(startup|child|attempt):[1-9][0-9]{0,9}', row) for row in rows):
-            raise IsolationError('Malformed Memory guard receipt')
+            raise IsolationError('Malformed Fixed data guard receipt')
         if canary:
             if len(rows) != 2 or not rows[0].startswith('startup:') or rows[1] != rows[0].replace('startup:', 'attempt:'):
-                raise IsolationError('Memory canary did not intercept the exact negative')
+                raise IsolationError('Fixed data canary did not intercept the exact negative')
             return receipt | {'startups': 1, 'children': 0, 'attempts': 1}
         # Each fixed --test invocation has exactly one parent and one actual
         # file child. Reject missing/extra contexts, attempts and reordered records.
         if (len(rows) != 3 or not rows[0].startswith('startup:') or not rows[1].startswith('startup:') or
             rows[0] == rows[1] or rows[2] != rows[1].replace('startup:', 'child:')):
-            raise IsolationError('Memory actual file child evidence missing or unexpected guard attempt')
+            raise IsolationError('Fixed data actual file child evidence missing or unexpected guard attempt')
         return receipt | {'startups': 2, 'children': 1, 'attempts': 0}
 
     canaries = {label: guard('canary-' + label + '.log', True) for label in ('cjs', 'esm', 'native', 'child')}
     tests, readback = {}, {}
-    for label, (path, count) in MEMORY_GROUPS.items():
+    for label, (path, count) in lane['groups'].items():
         base = Path(path).name
         payload, fingerprint = bounded(taps, base + '.tap', 1024 * 1024)
         result = candidate_tap_summary(payload.decode('utf-8'), count)
         if result['tests'] != count or result['suites'] != 0:
-            raise IsolationError('Memory exact TAP count or suites mismatch')
+            raise IsolationError('Fixed data exact TAP count or suites mismatch')
         tests[path] = {'tap': result | fingerprint, 'guard': guard(base + '.log', False)}
         for boundary in ('before', 'after'):
             phase = label + '-' + boundary
@@ -1560,44 +1599,50 @@ def memory_data_receipts(workspace, request, uid):
                 value = {}
                 for key, item in pairs:
                     if key in value:
-                        raise IsolationError('Duplicate Memory service receipt field')
+                        raise IsolationError('Duplicate Fixed data service receipt field')
                     value[key] = item
                 return value
             value = json.loads(data.decode('utf-8'), object_pairs_hook=unique_object)
-            expected = {'phase': phase, 'status': 'PASS', 'systemIdentifier': request['memory_service_id'],
-                        'postmasterStartedAt': request['memory_postmaster_started'], 'database': 'boardroom_memory_pg',
+            expected = {'phase': phase, 'status': 'PASS', 'systemIdentifier': request[key + '_service_id'],
+                        'postmasterStartedAt': request[key + '_postmaster_started'], 'database': lane['database'],
                         'user': 'boardroom', 'version': '160016', 'autovacuum': 'off', 'fsync': 'on',
                         'prepared_max': '8', 'readonly': 'on', 'otherClients': 0, 'prepared': 0,
-                        'databases': ['boardroom_memory_pg', 'postgres', 'template0', 'template1'],
+                        'databases': [lane['database'], 'postgres', 'template0', 'template1'],
                         'schemas': ['public'], 'roles': ['boardroom'], 'publicObjects': 0}
             if value != expected or any(type(value[k]) is not int for k in ('otherClients', 'prepared', 'publicObjects')):
-                raise IsolationError('Memory exact service identity or cleanup failed')
+                raise IsolationError('Fixed data exact service identity or cleanup failed')
             readback[phase] = fingerprint
     if ({p.name for p in guards.iterdir()} != {'canary-' + label + '.log' for label in canaries} |
             {Path(path).name + '.log' for path in tests} or
         {p.name for p in taps.iterdir()} != {Path(path).name + '.tap' for path in tests} or
         {p.name for p in services.iterdir()} != {phase + '.json' for phase in readback}):
-        raise IsolationError('Unexpected or missing Memory data receipt file')
-    return {'scope': MEMORY_ENTRY, 'guard_sha256': request['protected_sha256'][MEMORY_GUARD],
+        raise IsolationError('Unexpected or missing Fixed data receipt file')
+    return {'scope': entry, 'guard_sha256': request['protected_sha256'][MEMORY_GUARD],
             'canaries': canaries, 'tests': tests, 'service_readback': readback}
 
 
-def verify_memory_result():
-    source, _, run_id, attempt = hosted_context(MEMORY_ENTRY)
+def memory_data_receipts(workspace, request, uid):
+    return data_receipts(MEMORY_ENTRY, workspace, request, uid)
+
+
+def verify_data_result(entry):
+    lane = DATA_LANES[entry]
+    key = lane['key']
+    source, _, run_id, attempt = hosted_context(entry)
     if (tool(['git', 'rev-parse', 'HEAD'], source) != os.environ.get('GITHUB_SHA') or
         tool(['git', 'status', '--porcelain', '--untracked-files=no'], source) or
         any((source / name).exists() or (source / name).is_symlink() for name in ('build', 'dist', str(PG_TOOLS)))):
-        raise IsolationError('Memory final trusted source mismatch')
+        raise IsolationError('Fixed data final trusted source mismatch')
     output = source / '.agent-output/linux-ci-isolation'
-    report = read_json(output / MEMORY_ENTRY / 'lifecycle.json')
+    report = read_json(output / entry / 'lifecycle.json')
     cleanup = read_json(output / 'final-cleanup.json')
-    transport = read_json(output / MEMORY_ENTRY / 'launcher-transport.json')
+    transport = read_json(output / entry / 'launcher-transport.json')
     fixture = read_json(source / '.agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json')
     def completed(value):
         return (type(value) is dict and type(value.get('returncode')) is int and value['returncode'] == 0 and
                 value.get('timed_out') is False and value.get('signal') is None and value.get('reaped') is True)
     resources = report.get('cleanup', {})
-    if (report.get('entry') != MEMORY_ENTRY or report.get('candidate') != os.environ.get('GITHUB_SHA') or
+    if (report.get('entry') != entry or report.get('candidate') != os.environ.get('GITHUB_SHA') or
         report.get('tree') != tool(['git', 'rev-parse', 'HEAD^{tree}'], source) or
         report.get('setup_complete') is not True or report.get('cleanup_complete') is not True or
         type(report.get('exit_code')) is not int or report['exit_code'] != 0 or
@@ -1609,18 +1654,38 @@ def verify_memory_result():
         resources.get('remaining_processes') != [] or
         set(resources.get('removed_paths', [])) != {'work', 'home', 'tmp', 'npm-cache'} or
         fixture.get('status') != 'PASS' or fixture.get('stage') != 'complete' or
-        fixture.get('role') != 'read-only-owned-memory-service-preflight' or fixture.get('ports') != ['127.0.0.1:55432'] or
-        cleanup != {'run_id': run_id, 'attempt': attempt, 'checked_entries': [MEMORY_ENTRY], 'errors': [], 'status': 'PASS'}):
-        raise IsolationError('Memory lifecycle or final cleanup did not pass')
-    request = {'memory_service_id': fixture['readback']['systemIdentifier'],
-               'memory_postmaster_started': fixture['readback']['postmasterStartedAt'],
-               'protected_sha256': {name: digest(source / name) for name in MEMORY_PROTECTED}}
+        fixture.get('role') != 'read-only-owned-' + key + '-service-preflight' or fixture.get('ports') != ['127.0.0.1:55432'] or
+        cleanup != {'run_id': run_id, 'attempt': attempt, 'checked_entries': [entry], 'errors': [], 'status': 'PASS'}):
+        raise IsolationError('Fixed data lifecycle or final cleanup did not pass')
+    if entry == TRANSACTION_ENTRY:
+        # Independently require the actual child identity and fixture evidence
+        # in the imported raw bundle, not just the supervisor's exit code.
+        actual = read_json(output / entry / 'child-identity.json')
+        identity = report.get('identity', {})
+        uid, gid = identity.get('uid'), identity.get('gid')
+        if (type(uid) is not int or type(gid) is not int or uid != gid or not 40000 <= uid < 60000 or
+            type(actual.get('no_new_privs')) is not int or actual.get('entry') != entry or
+            actual.get('candidate') != report['candidate'] or actual.get('tree') != report['tree'] or
+            actual.get('architecture') != 'x86_64' or actual.get('complete_proc') is not True or
+            actual.get('supervisor_visible') is not True or set(actual.get('capabilities', {})) != set(CAP_FIELDS) or
+            fixture.get('readback', {}).get('database') != lane['database'] or
+            fixture['readback'].get('user') != 'boardroom' or
+            type(fixture['readback'].get('serverVersionNum')) is not int or fixture['readback']['serverVersionNum'] != 160016):
+            raise IsolationError('Transaction raw child or fixture identity mismatch')
+        assert_identity(actual, uid, gid, os.readlink('/proc/self/ns/pid'))
+    request = {'entry': entry, key + '_service_id': fixture['readback']['systemIdentifier'],
+               key + '_postmaster_started': fixture['readback']['postmasterStartedAt'],
+               'protected_sha256': {name: digest(source / name) for name in lane['protected']}}
     if (report.get('protected_sha256') != request['protected_sha256'] or
         report.get('pg_dependency_audit') != pg_dependency_receipt(source) or
-        report.get('memory_data') != memory_data_receipts(source, request, os.getuid())):
-        raise IsolationError('Memory final receipt/source/dependencies changed')
-    print('memory-data: fixed 38 actual PG assertions; not full suite/production qualification')
+        report.get(key + '_data') != data_receipts(entry, source, request, os.getuid())):
+        raise IsolationError('Fixed data final receipt/source/dependencies changed')
+    print(f"{entry}: fixed {sum(count for _, count in lane['groups'].values())} actual PG assertions; not full suite/production qualification")
     return 0
+
+
+def verify_memory_result():
+    return verify_data_result(MEMORY_ENTRY)
 
 
 def c1_receipts(workspace, request, uid):
@@ -1759,7 +1824,8 @@ def candidate_receipt(entry, source, temporary, run_id, attempt):
 def require_owned_pg_issue(job):
     """Revalidate the true bounded event, never spoof workflow_dispatch."""
     expected = {'postgres-regressions': (519, 7248061001),
-                'postgres-memory-data': (520, 7248061300)}.get(job)
+                'postgres-memory-data': (520, 7248061300),
+                 'postgres-transaction-data': (529, 7250578916)}.get(job)
 
     def unique_object(pairs):
         value = {}
@@ -1803,7 +1869,7 @@ def hosted_context(entry):
     if not sys.platform.startswith('linux') or os.getuid() == 0 or \
        os.environ.get('GITHUB_ACTIONS') != 'true' or not allowed_job:
         raise IsolationError('This launcher requires the nonroot Linux GitHub Actions job for the fixed entry')
-    if job in ('postgres-regressions', 'postgres-memory-data'):
+    if job in ('postgres-regressions', *DATA_JOBS.values()):
         if any(os.environ.get(key) != value for key, value in {
             'GITHUB_REPOSITORY': 'gbcdby/boardroom', 'GITHUB_REPOSITORY_ID': '1428690613',
             'GITHUB_REF': 'refs/heads/main', 'GITHUB_ACTOR_ID': '137158171',
@@ -1818,8 +1884,8 @@ def hosted_context(entry):
     run_id, attempt = os.environ.get('GITHUB_RUN_ID', ''), os.environ.get('GITHUB_RUN_ATTEMPT', '')
     if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or not re.fullmatch(r'[1-9][0-9]{0,9}', attempt):
         raise IsolationError('Missing exact hosted run identity')
-    if job == 'postgres-memory-data' and attempt != '1':
-        raise IsolationError('Memory data requires first owner dispatch attempt')
+    if job in DATA_JOBS.values() and attempt != '1':
+        raise IsolationError('Fixed data requires first owner dispatch attempt')
     source = real_directory(Path(os.environ['GITHUB_WORKSPACE']))
     temporary = real_directory(Path(os.environ['RUNNER_TEMP']))
     if job == 'candidate-pg':
@@ -1853,7 +1919,8 @@ def frontend(entry):
         errors = []
         cleanup_entries = (CANDIDATE_ENTRIES if os.environ.get('GITHUB_JOB') == 'candidate-pg'
                            else C1_ENTRIES if os.environ.get('GITHUB_JOB') == 'postgres-regressions'
-                           else (MEMORY_ENTRY,) if os.environ.get('GITHUB_JOB') == 'postgres-memory-data' else LEGACY_ENTRIES)
+                           else tuple(entry for entry, job in DATA_JOBS.items() if job == os.environ.get('GITHUB_JOB'))
+                           if os.environ.get('GITHUB_JOB') in DATA_JOBS.values() else LEGACY_ENTRIES)
         for name in cleanup_entries:
             stage = stage_directory(run_id, attempt, name)
             try:
@@ -1914,25 +1981,27 @@ def frontend(entry):
         request.update(c1_boot_id=boot_id, c1_service_id=service_id, c1_postmaster_started=started)
         # No directory/account/DB mutation before every C1 preflight passes.
         child_environment(request, stage)
-    if entry == MEMORY_ENTRY:
+    if entry in DATA_LANES:
+        lane = DATA_LANES[entry]
+        key = lane['key']
         try:
             fixture = read_json(source / '.agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json')
             readback = fixture['readback']
             if (fixture.get('status') != 'PASS' or fixture.get('stage') != 'complete' or
-                fixture.get('role') != 'read-only-owned-memory-service-preflight' or
+                fixture.get('role') != 'read-only-owned-' + key + '-service-preflight' or
                 fixture.get('ports') != ['127.0.0.1:55432'] or
-                readback.get('database') != 'boardroom_memory_pg' or readback.get('user') != 'boardroom'):
-                raise IsolationError('Missing exact Memory service verification')
+                readback.get('database') != lane['database'] or readback.get('user') != 'boardroom'):
+                raise IsolationError('Missing exact fixed data service verification')
             service_id, started = readback['systemIdentifier'], readback['postmasterStartedAt']
             if (not isinstance(service_id, str) or not re.fullmatch(r'[0-9]{1,24}', service_id) or
                 not isinstance(started, str) or not started.strip() or len(started) > 512 or any(c in started for c in '\r\n\0')):
-                raise IsolationError('Invalid Memory service identity')
+                raise IsolationError('Invalid fixed data service identity')
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            raise IsolationError('Missing or invalid Memory service verification') from error
-        request.update(memory_service_id=service_id, memory_postmaster_started=started)
+            raise IsolationError('Missing or invalid fixed data service verification') from error
+        request.update({key + '_service_id': service_id, key + '_postmaster_started': started})
         child_environment(request, stage)
         if any((source / name).exists() or (source / name).is_symlink() for name in ('build', 'dist', str(PG_TOOLS))):
-            raise IsolationError('Memory data does not transport web/native builds')
+            raise IsolationError('Fixed data does not transport web/native builds')
     request['pg_dependency_audit'] = pg_dependency_receipt(source)
     if admission is not None:
         request['candidate_admission'] = admission
@@ -1962,11 +2031,11 @@ def frontend(entry):
                                                    stage / 'pg-tools.tar', transport_deadline)
             archives.append('pg-tools.tar')
         request['archives'] = {name: digest(stage / name) for name in archives}
-        request['protected_sha256'] = {name: digest(source / name) for name in (MEMORY_PROTECTED if entry == MEMORY_ENTRY else PROTECTED)}
+        request['protected_sha256'] = {name: digest(source / name) for name in data_protected(entry)}
         write_json(stage / 'request.json', request)
         completed = run_command(['sudo', '-n', '--', '/usr/bin/python3', '-I', str(Path(__file__).resolve()),
                                  '--supervise', str(stage)], source, {'PATH': os.environ['PATH']},
-                                timeout=(MEMORY_SUPERVISOR_SECONDS if entry == MEMORY_ENTRY else
+                                timeout=(MEMORY_SUPERVISOR_SECONDS if entry in DATA_LANES else
                                          CANDIDATE_REGRESSION_SUPERVISOR_SECONDS if entry == CANDIDATE_REGRESSION
                                          else FULL_SUITE_SUPERVISOR_SECONDS if entry == 'full-suite' else 900), grace=35)
         if not (stage / 'result.json').exists():
@@ -1989,16 +2058,19 @@ def main():
     parser.add_argument('entry', nargs='?', choices=(*ENTRIES, 'cleanup'))
     parser.add_argument('--verify-candidate', action='store_true')
     parser.add_argument('--verify-memory-result', action='store_true')
+    parser.add_argument('--verify-transaction-result', action='store_true')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--supervise', type=Path)
     modes.add_argument('--cleanup-root', type=Path)
     modes.add_argument('--child', type=Path)
     args = parser.parse_args()
     try:
-        if args.verify_memory_result:
-            if args.entry != MEMORY_ENTRY or args.verify_candidate or args.supervise or args.cleanup_root or args.child:
-                raise IsolationError('Only the fixed Memory data job verifies its result')
-            return verify_memory_result()
+        if args.verify_memory_result or args.verify_transaction_result:
+            entry = MEMORY_ENTRY if args.verify_memory_result else TRANSACTION_ENTRY
+            if (args.entry != entry or (args.verify_memory_result and args.verify_transaction_result) or
+                args.verify_candidate or args.supervise or args.cleanup_root or args.child):
+                raise IsolationError('Only the exact fixed data job verifies its result')
+            return verify_data_result(entry)
         if args.verify_candidate:
             if args.entry not in CANDIDATE_ENTRIES or args.supervise or args.cleanup_root or args.child:
                 raise IsolationError('Only a fixed candidate entry has a verification-only preflight')

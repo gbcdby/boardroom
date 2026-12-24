@@ -26,12 +26,12 @@ node scripts/ci/run-identity-pg-batch.mjs
 
 ## GitHub Actions 手动验收
 
-在 Actions 中选择「数据库与 SDK 集成验证」，仅仓库所有者在 `main` 手动显式选一个已登记模式。`full_matrix` 与 `macos_native` 必须保持 false；旧 [CI 控制 Issue #390](https://github.com/gbcdby/boardroom/issues/390) 的真实所有者完成关闭只返回退役拒绝，不再分配测试作业；其他 Issue 事件不分配 runner。无模式、冲突或未经授权的输入均失败，不修改分支保护，不执行 PR、推送或周期触发。
+在 Actions 中选择「数据库与 SDK 集成验证」，仅仓库所有者在 `main` 手动显式选一个已登记模式。`full_matrix` 与 `macos_native` 必须保持 false；旧 [CI 控制 Issue #390](https://github.com/gbcdby/boardroom/issues/390) 的真实所有者完成关闭只返回退役拒绝，不再分配测试作业；仅固定控制 Issue [#519](https://github.com/gbcdby/boardroom/issues/519)（C1）、[#520](https://github.com/gbcdby/boardroom/issues/520)（Memory）、[#521](https://github.com/gbcdby/boardroom/issues/521)（Chromium）、[#529](https://github.com/gbcdby/boardroom/issues/529)（Transaction）由真实所有者以 completed 首次关闭事件选择对应专项；正文、标签和评论不作为输入。其他 Issue 事件不分配本工作流 runner。无模式、冲突或未经授权的输入均失败，不修改分支保护，不执行 PR、推送或周期触发。
 
 | 明确专项 | 覆盖 |
 | --- | --- |
 | `postgres_web_only` | 已登记 PostgreSQL Chromium、专属依赖产物绑定和清理。 |
-| `postgres_regressions` | C1 三个独立固定 PostgreSQL 专项（PARTIAL_PG）。 |
+| `postgres_regressions` | `postgres_regression_preset=c1-private`（默认）：C1 三个独立固定 PostgreSQL 专项（PARTIAL_PG）；`memory-data`：固定四个文件 38 项；`transaction-data`：固定提交回调 5、读取快照 3、工作事件 3 项，合计 11 项。两数据专项各使用独占 PG16.16 专用环回服务和实际非特权 UID，严格无引擎依赖、原生/子进程拦截、零跳过和清理证据；仅报告各自实际结果。 |
 | `browser_preview` | 已批准的候选注册预览，精确候选／产物绑定。 |
 | `candidate_mode` | 固定候选 PostgreSQL preset，精确 PR/base/head/tree 及差异范围。 |
 | `mb1_isolation` | 专属外部隔离合成控制，不启动数据库或 guest。 |

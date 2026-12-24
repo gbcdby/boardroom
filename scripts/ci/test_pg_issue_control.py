@@ -15,7 +15,7 @@ GATE = WF['jobs']['dispatch-scope']['steps'][0]['run']
 OWNER = {'GITHUB_REPOSITORY':'gbcdby/boardroom','GITHUB_REPOSITORY_ID':'1428690613','GITHUB_REF':'refs/heads/main',
          'GITHUB_ACTOR_ID':'137158171','GITHUB_ACTOR':'gbcdby','GITHUB_TRIGGERING_ACTOR':'gbcdby',
          'GITHUB_SHA':'a'*40,'GITHUB_RUN_ID':'100','GITHUB_RUN_ATTEMPT':'1','GITHUB_EVENT_NAME':'issues'}
-MODES = {(519,7248061001):'c1-private',(520,7248061300):'memory-data',(521,7248062404):'postgres-web-only'}
+MODES = {(519,7248061001):'c1-private',(520,7248061300):'memory-data',(521,7248062404):'postgres-web-only',(529,7250578916):'transaction-data'}
 
 
 def payload(number, issue_id):
@@ -80,6 +80,18 @@ class Control(unittest.TestCase):
             self.assertEqual(output,'mode='+expected[bits]+'\n' if bits in expected else '')
             for flag in ('full_matrix','macos_native'):
                 result,output=manual(inputs|{flag:'true'});self.assertNotEqual(result.returncode,0);self.assertEqual(output,'');self.assertIn('RETIRED/NOT_RUN',result.stdout)
+        for preset in ('memory-data','transaction-data'):
+            for bits in range(16):
+                inputs=base|{key:('true' if bits&(1<<i) else 'false') for i,key in enumerate(fields)}|{'postgres_regression_preset':preset}
+                if bits&4:inputs['browser_preview_candidate']='approved-candidate'
+                if bits&8:inputs.update(candidate_pr='12',candidate_head='b'*40,candidate_base='a'*40,candidate_tree='c'*40)
+                result,output=manual(inputs)
+                self.assertEqual(result.returncode==0,bits==2,(preset,bits,result.stderr))
+                self.assertEqual(output,'mode='+preset+'\n' if bits==2 else '')
+                for flag in ('full_matrix','macos_native','mb1_isolation'):
+                    result,output=manual(inputs|{flag:'true'});self.assertNotEqual(result.returncode,0);self.assertEqual(output,'')
+            result,output=manual(base|{'postgres_regressions':'true','postgres_regression_preset':preset},{'GITHUB_RUN_ATTEMPT':'2'})
+            self.assertNotEqual(result.returncode,0);self.assertEqual(output,'')
         memory=base|{'postgres_regressions':'true','postgres_regression_preset':'memory-data'}
         self.assertEqual(manual(memory)[1],'mode=memory-data\n')
         self.assertNotEqual(manual(memory,{'GITHUB_RUN_ATTEMPT':'2'})[0].returncode,0)
@@ -97,7 +109,7 @@ class Control(unittest.TestCase):
         controls=" || ".join(pair_expr(*pair) for pair in MODES)
         expected="${{ (github.event_name == 'workflow_dispatch' && inputs.mb1_isolation != true) || ("+identity_checks+" && ("+pair_expr(390,7078908726)+" || (github.run_attempt == '1' && ("+controls+")))) }}"
         self.assertEqual(' '.join(gate['if'].split()),expected)
-        modejobs={'postgres-regressions':'c1-private','postgres-memory-data':'memory-data','browser-dependencies':'postgres-web-only','managed-web-browser':'postgres-web-only'}
+        modejobs={'postgres-regressions':'c1-private','postgres-memory-data':'memory-data','postgres-transaction-data':'transaction-data','browser-dependencies':'postgres-web-only','managed-web-browser':'postgres-web-only'}
         for job,mode in modejobs.items():
             self.assertIn(f"needs.dispatch-scope.outputs.mode == '{mode}'",WF['jobs'][job]['if']);self.assertIn("needs.dispatch-scope.result == 'success'",WF['jobs'][job]['if'])
         for job in ('candidate-scope','candidate-pg','browser-preview-scope','browser-preview-producer','browser-preview-consumer','browser-preview-aggregate','mb1-isolation'):
@@ -115,7 +127,7 @@ class Control(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve(); source=root/'source'; temp=root/'temp'; source.mkdir();temp.mkdir(); event=root/'event.json'
             base=OWNER|{'GITHUB_ACTIONS':'true','GITHUB_WORKSPACE':str(source),'RUNNER_TEMP':str(temp),'GITHUB_EVENT_PATH':str(event)}
-            for job,entries,pair in [('postgres-regressions',(*ci.C1_ENTRIES,'cleanup'),(519,7248061001)),('postgres-memory-data',(ci.MEMORY_ENTRY,'cleanup'),(520,7248061300))]:
+            for job,entries,pair in [('postgres-regressions',(*ci.C1_ENTRIES,'cleanup'),(519,7248061001)),('postgres-memory-data',(ci.MEMORY_ENTRY,'cleanup'),(520,7248061300)),('postgres-transaction-data',(ci.TRANSACTION_ENTRY,'cleanup'),(529,7250578916))]:
                 for entry in entries:
                     with self.subTest(job=job,entry=entry), patch.dict(os.environ,base|{'GITHUB_JOB':job},clear=True),patch.object(ci.os,'getuid',return_value=1001),patch.object(ci.sys,'platform','linux'):
                         event.write_text(json.dumps(payload(*pair)))
@@ -133,7 +145,7 @@ class Control(unittest.TestCase):
                         with patch.dict(os.environ,{'GITHUB_EVENT_NAME':'workflow_dispatch'}):
                             self.assertEqual(ci.hosted_context(entry),(source,temp,'100','1'))
                             with patch.dict(os.environ,{'GITHUB_RUN_ATTEMPT':'2'}):
-                                if job=='postgres-memory-data':
+                                if job in ('postgres-memory-data','postgres-transaction-data'):
                                     with self.assertRaises(ci.IsolationError):ci.hosted_context(entry)
                                 else:self.assertEqual(ci.hosted_context(entry),(source,temp,'100','2'))
 
