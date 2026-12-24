@@ -8,7 +8,7 @@ import type { GraphCanvasData } from "../components/collabGraphLayout.ts";
 import { api } from "../api/client.ts";
 import { visibleMessageCounts } from "../composables/messageDirectionLayer.ts";
 import { useCollabGraph } from "../composables/useCollabGraph.ts";
-import { buildTaskFlowBoard, toGraphCanvasData, filterGraphCanvasGroup } from "../composables/collabGraphProjection.ts";
+import { buildTaskFlowBoard, toGraphCanvasData, filterGraphCanvasGroup, searchGraphMembers } from "../composables/collabGraphProjection.ts";
 import {
   toInspectorMessage, useGroupConversationInspector, type InspectorScope,
 } from "../composables/groupConversationInspector.ts";
@@ -28,9 +28,22 @@ const { graph, loading: graphLoading, error: graphError, load: loadGraph } = use
 const graphCanvasData = computed<GraphCanvasData>(() => toGraphCanvasData(graph.value));
 const memberGroupFilter = ref<string | null>(null);
 const filteredCanvasData = computed(() => filterGraphCanvasGroup(graphCanvasData.value, memberGroupFilter.value));
+const memberSearch = ref("");
+const memberSearchInput = ref<HTMLInputElement | null>(null);
+const hasMemberSearch = computed(() => memberSearch.value.normalize("NFKC").trim() !== "");
+const memberSearchResults = computed(() => graphLoading.value || graphError.value
+  ? [] : searchGraphMembers(filteredCanvasData.value, memberSearch.value));
+function clearMemberSearch(): void {
+  memberSearch.value = "";
+  memberSearchInput.value?.focus();
+}
+function openMemberSearchResult(id: string): void {
+  // 点击只导航到当前结果中的具体群成员；输入查询不触发会话请求。
+  if (memberSearchResults.value.some(result => result.id === id)) openConversation(id);
+}
 const visibleMemberCount = computed(() => filteredCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0));
 const hiddenMemberCount = computed(() => graphCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0) - visibleMemberCount.value);
-watch(graphProjectId, () => { memberGroupFilter.value = null; }, { flush: "sync" });
+watch(graphProjectId, () => { memberGroupFilter.value = null; memberSearch.value = ""; }, { flush: "sync" });
 watch([graphCanvasData, graphLoading, graphError], ([data, loading, error]) => {
   // 中途加载不清除同项目筛选，真正成功的快照移除不可读群后清除旧 ID。
   if (!loading && !error && memberGroupFilter.value !== null && !data.groups.some(group => group.id === memberGroupFilter.value)) {
@@ -237,6 +250,10 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
           <option :value="null">全部成员</option>
           <option v-for="group in graph.groups" :key="group.id" :value="group.id">{{ group.name }}</option>
         </select>
+        <div class="member-search-control">
+          <input ref="memberSearchInput" v-model="memberSearch" type="search" aria-label="搜索当前范围成员" placeholder="搜索成员" data-testid="p01-member-search" :disabled="graphLoading || !!graphError || graph.groups.length === 0" @keydown.esc.stop.prevent="clearMemberSearch" />
+          <button type="button" data-testid="p01-member-search-clear" :disabled="!memberSearch" @click="clearMemberSearch">清空</button>
+        </div>
       </template>
     </section>
     <p v-if="unavailableReason" class="collab-status muted small" role="status" data-testid="p01-unconnected-status">{{ unavailableReason }}</p>
@@ -249,6 +266,16 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             <p v-else-if="graphLoading" class="graph-empty muted" role="status" data-testid="p01-graph-loading">正在读取当前项目的真实成员与群…</p>
             <p v-else-if="graph.groups.length === 0" class="graph-empty" data-testid="p01-graph-empty">当前范围没有可读取的群与成员，关系图为空。<RouterLink to="/projects">选择或创建项目</RouterLink></p>
             <p v-if="!graphError && !graphLoading && memberGroupFilter !== null" class="small muted" role="status" data-testid="p01-filter-status">当前显示 {{ visibleMemberCount }} 个群成员 · 隐藏 {{ hiddenMemberCount }} 个群成员。{{ visibleMemberCount === 0 ? "所选群没有可读取的成员，可选择全部成员恢复。" : "" }}</p>
+            <section v-if="!graphError && !graphLoading && hasMemberSearch" class="member-search-results" aria-label="成员搜索结果" data-testid="p01-member-search-results">
+              <p class="small muted" role="status">{{ memberSearchResults.length ? `找到 ${memberSearchResults.length} 个群成员` : "未找到可读取的群成员，清空搜索或更换关键词。" }}</p>
+              <ul v-if="memberSearchResults.length">
+                <li v-for="result in memberSearchResults" :key="result.id">
+                  <button type="button" data-testid="p01-member-search-result" :aria-label="`查看${result.name}（${result.groupName}）的成员会话`" @click="openMemberSearchResult(result.id)">
+                    <strong>{{ result.name }}</strong><span class="small muted">{{ result.groupName }}</span>
+                  </button>
+                </li>
+              </ul>
+            </section>
             <!-- 保持画布实例跨刷新存活：新逻辑 ID 才能触发一次流动标记，历史重载不重放。 -->
             <CollabGraphCanvas
               v-show="!graphError && !graphLoading && graph.groups.length > 0"
@@ -394,6 +421,13 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 .scope-control { min-height: 36px; padding: .3rem .7rem; }
 .connected-state { display: inline-flex; align-items: center; gap: 7px; font-size: .82rem; color: var(--muted); white-space: nowrap; }.connected-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--relation); }.connected-state.ok .connected-dot { background: var(--ok); }.connected-state.bad .connected-dot { background: var(--bad); }.connected-state.muted .connected-dot { background: var(--muted); }
 .collab-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: transparent; border: 0; border-radius: 0; padding: 0; margin: 0 0 18px; box-shadow: none; }
+.member-search-control { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.member-search-control input { min-width: 0; width: 11rem; max-width: 100%; min-height: 36px; color: var(--fg); background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: .3rem .65rem; }
+.member-search-control button { flex: none; min-height: 36px; }
+.member-search-results { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.member-search-results p { margin: 0; }
+.member-search-results ul { list-style: none; padding: 4px 0 0; margin: 0; max-height: 180px; overflow: auto; }
+.member-search-results button { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; max-width: 100%; width: 100%; text-align: left; border: 0; background: transparent; overflow-wrap: anywhere; }
 .filter-control { min-height: 36px; max-width: 100%; padding: .3rem .7rem; color: var(--fg); background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; }
 .toolbar-control[aria-disabled="true"], .view-tab[aria-disabled="true"], .graph-controls button[aria-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .toolbar-views, .toolbar-layers { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 9px; padding: 3px; background: var(--surface-subtle); }

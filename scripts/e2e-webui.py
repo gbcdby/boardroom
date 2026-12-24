@@ -687,6 +687,8 @@ def exercise_member_filter(page, origin, records, output, report):
     group_control = page.get_by_test_id("p01-group-accessible")
     canvas = page.get_by_test_id("p01-graph-canvas-element")
     picker = page.get_by_test_id("p01-member-filter")
+    search = page.get_by_test_id("p01-member-search")
+    results = page.get_by_test_id("p01-member-search-result")
     # 通过真实项目路由选定作用域；/ 是全局工作台。
     page.goto(origin + f"/projects/{project_id}/overview")
     page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId') === id", arg=project_id)
@@ -709,6 +711,18 @@ def exercise_member_filter(page, origin, records, output, report):
                 requests.append((req.method, path))
         page.on("request", collect)
         try:
+            expect(search).to_be_enabled()
+            search.fill(" 林可 ")
+            expect(results).to_have_count(2)
+            expect(results.filter(has_text="产品协作")).to_have_count(1)
+            expect(results.filter(has_text="设计讨论")).to_have_count(1)
+            expect(group_control).to_have_count(2)
+            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
+            assert canvas.evaluate("el => el.height") == original_height, "搜索不应改变原画布布局"
+            search_key = f"member-search-{width}-{theme}"
+            report["layouts"].append(layout(page, search_key, strict=True))
+            page.screenshot(path=str(output / f"{search_key}.png"), full_page=True, animations="disabled")
+            report["screenshots"].append(f"{search_key}.png")
             picker.focus()
             page.keyboard.press("Shift+Tab")
             page.keyboard.press("Tab")
@@ -718,6 +732,8 @@ def exercise_member_filter(page, origin, records, output, report):
             expect(picker).to_be_focused()
             expect(group_control).to_have_count(1)
             expect(group_control).to_have_attribute("data-group-id", group_b)
+            expect(results).to_have_count(1)
+            expect(results.first).to_contain_text("设计讨论")
             expect(page.get_by_test_id("p01-filter-status")).to_contain_text("隐藏 2 个群成员")
             expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
             expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text("当前显示 1 条标记 · 项目共 2 条")
@@ -731,11 +747,39 @@ def exercise_member_filter(page, origin, records, output, report):
             expect(page.get_by_test_id("p01-filter-status")).to_have_count(0)
             expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
             expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text("当前显示 2 条标记 · 项目共 2 条")
+            expect(results).to_have_count(2)
+            search.fill("没有授权可读的名称")
+            expect(results).to_have_count(0)
+            expect(page.get_by_test_id("p01-member-search-results")).to_contain_text("未找到可读取的群成员")
+            page.get_by_test_id("p01-member-search-clear").click()
+            expect(search).to_be_focused()
+            expect(search).to_have_value("")
+            expect(page.get_by_test_id("p01-member-search-results")).to_have_count(0)
+            search.fill("林可")
+            search.press("Escape")
+            expect(search).to_be_focused()
+            expect(search).to_have_value("")
             settle_viewport(page, width, height)
             assert canvas.evaluate("el => el.height") == original_height, "清空筛选未恢复原画布布局"
             assert requests == [], f"仅筛选不应产生业务 API 请求: {requests}"
         finally:
             page.remove_listener("request", collect)
+    # 明确导航才允许现有群内检查器只读请求；搜索本身没有该请求。
+    search.fill("林可")
+    requests = []
+    page.on("request", collect)
+    try:
+        result = results.filter(has_text="设计讨论")
+        result.focus()
+        with page.expect_request(lambda req: req.method == "GET" and urlsplit(req.url).path == f"/api/groups/{group_b}/messages"):
+            page.keyboard.press("Enter")
+        expect(page.get_by_test_id("p02-inspector-messages")).to_contain_text("这条消息只属于设计讨论。")
+        assert requests == [("GET", f"/api/groups/{group_b}/messages")], f"搜索结果导航只允许当前群只读消息: {requests}"
+    finally:
+        page.remove_listener("request", collect)
+    page.get_by_role("button", name="关闭会话检查器").click()
+    page.get_by_test_id("p01-member-search-clear").click()
+    report["checks"].append("P01-#178:搜索只看当前快照/群，同名分群、零查询请求、空态/清空焦点，仅明确 Enter 读取所属群检查器")
     report["checks"].append("P01-#178:真实群筛选、Tab 焦点、还原布局、过滤后方向来源及零筛选相关 API 请求")
     page.emulate_media(color_scheme="light", reduced_motion="no-preference")
     page.set_viewport_size({"width": 1440, "height": 1000})
