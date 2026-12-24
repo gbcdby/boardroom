@@ -149,7 +149,11 @@ def command_for(entry, partition=None):
         return '\n'.join([
             f'mkdir -p {output}',
             f'node scripts/ci/verify-c1-private-service.mjs before {output}/before.json',
+            f'install -m 0600 /dev/null {output}/canary.log',
+            f'install -m 0600 /dev/null {output}/guard.log',
+            'set +e',
             f'BOARDROOM_C1_GUARD_LOG="$PWD/{output}/canary.log" NODE_OPTIONS="--require=$PWD/scripts/ci/c1-no-sqlite.cjs" node scripts/ci/c1-guard-canary.cjs',
+            'canary_rc=$?', 'set -e', 'test "$canary_rc" -eq 97',
             f'export BOARDROOM_C1_GUARD_LOG="$PWD/{output}/guard.log"',
             'export NODE_OPTIONS="--require=$PWD/scripts/ci/c1-no-sqlite.cjs"',
             'set +e',
@@ -462,8 +466,14 @@ def verify_child_bootstrap(request, stage):
     if not errors:
         # Exercise loaders and npm's env-node shebang under the real child identity.
         native = "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"
-        if request['entry'] in ('full-suite', *PRIVATE_PG_ENTRIES):
-            # Keep the staged addon ABI check without constructing a SQLite database.
+        if request['entry'] in PRIVATE_PG_ENTRIES:
+            # PostgreSQL-only bootstrap does not resolve or load SQLite JS or
+            # its native ABI. Historical full-suite probes stay separate.
+            native = ("const assert=require('node:assert/strict');"
+                      "assert.equal(typeof require('pg').Client,'function');"
+                      "console.log('PostgreSQL dependency loaded')")
+        elif request['entry'] == 'full-suite':
+            # Preserve the historical mixed lane's non-opening ABI probe.
             # The locked driver's resolver handles both shipped prebuilds and local builds.
             native = (
                 "const assert=require('node:assert/strict');const path=require('node:path');"
@@ -1013,6 +1023,8 @@ def supervise(stage, cleanup_only=False):
                     extract_pg_tools(archive, workspace, request['pg_tools'])
                 else:
                     safe_extract(archive, workspace)
+            if request['entry'] in C1_ENTRIES and os.path.lexists(workspace / 'node_modules/better-sqlite3'):
+                raise IsolationError('C1 staged real SQLite package forbidden')
             for directory, dirs, files in os.walk(workspace, followlinks=False):
                 for name in dirs + files:
                     os.chown(Path(directory) / name, uid, uid, follow_symlinks=False)
@@ -1503,7 +1515,8 @@ def frontend(entry):
             raise IsolationError('Use this job\'s real npm ci dependency tree, not a shared symlink')
         extras = ['node_modules'] + [name for name in ('dist', 'build') if (source / name).is_dir()]
         transport_deadline = time.monotonic() + 90
-        tool(['tar', '-cf', str(stage / 'dependencies.tar'), '-C', str(source), *extras], timeout=90)
+        excludes = ['--exclude=node_modules/better-sqlite3', '--exclude=*/node_modules/better-sqlite3'] if entry in C1_ENTRIES else []
+        tool(['tar', *excludes, '-cf', str(stage / 'dependencies.tar'), '-C', str(source), *extras], timeout=90)
         archives = ['source.tar', 'dependencies.tar']
         if entry in PRIVATE_PG_ENTRIES:
             request['pg_tools'] = archive_pg_tools(Path(os.environ.get('AGENT_STUDIO_PG_RESTART_BIN', '')), temporary,
