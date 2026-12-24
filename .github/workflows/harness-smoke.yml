@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: 'Connectivity or native synthetic skill (no tools)'
+        description: 'Connectivity, native synthetic skill, or registered behavior (no tools)'
         type: choice
-        options: [connectivity, native-skill]
+        options: [connectivity, native-skill, behavior-worker-review]
         default: connectivity
         required: true
   issues:
@@ -43,6 +43,7 @@ jobs:
     outputs:
       matrix: ${{ steps.registry.outputs.matrix }}
       command: ${{ steps.registry.outputs.command }}
+      fixture: ${{ steps.registry.outputs.fixture }}
     steps:
       - name: 核对平台身份和分支
         run: |
@@ -71,13 +72,20 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/ci/harness-smoke/test_contract.py
+          fixture=''
           case "$PROBE" in
             connectivity) command=run; matrix=matrix ;;
             native-skill) command=skill; matrix=skill-matrix ;;
+            behavior-worker-review) command=behavior; matrix=behavior-matrix; fixture=worker-review-convergence-v1 ;;
             *) exit 2 ;;
           esac
           printf 'command=%s\n' "$command" >>"$GITHUB_OUTPUT"
-          printf 'matrix=%s\n' "$(python3 scripts/ci/harness-smoke/run.py "$matrix")" >>"$GITHUB_OUTPUT"
+          printf 'fixture=%s\n' "$fixture" >>"$GITHUB_OUTPUT"
+          if [[ "$command" == behavior ]]; then
+            printf 'matrix=%s\n' "$(python3 scripts/ci/harness-smoke/run.py "$matrix" "$fixture")" >>"$GITHUB_OUTPUT"
+          else
+            printf 'matrix=%s\n' "$(python3 scripts/ci/harness-smoke/run.py "$matrix")" >>"$GITHUB_OUTPUT"
+          fi
 
   smoke:
     needs: plan
@@ -97,12 +105,16 @@ jobs:
         env:
           HARNESS_ID: ${{ matrix.id }}
           COMMAND: ${{ needs.plan.outputs.command }}
+          FIXTURE: ${{ needs.plan.outputs.fixture }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'image=%s version=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
-          case "$COMMAND" in run|skill) ;; *) exit 2 ;; esac
-          python3 scripts/ci/harness-smoke/run.py "$COMMAND" "$HARNESS_ID"
+          case "$COMMAND" in
+            run|skill) test -z "$FIXTURE"; python3 scripts/ci/harness-smoke/run.py "$COMMAND" "$HARNESS_ID" ;;
+            behavior) test "$FIXTURE" = worker-review-convergence-v1; python3 scripts/ci/harness-smoke/run.py "$COMMAND" "$HARNESS_ID" "$FIXTURE" ;;
+            *) exit 2 ;;
+          esac
 
   result:
     needs: [plan, smoke]
@@ -116,6 +128,7 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
           COMMAND: ${{ needs.plan.outputs.command }}
+          FIXTURE: ${{ needs.plan.outputs.fixture }}
         run: |
           set -euo pipefail
           test "$PLAN_RESULT" = success
@@ -123,5 +136,6 @@ jobs:
           case "$COMMAND" in
             run) echo 'HARNESS_SMOKE_MATRIX_PASS' ;;
             skill) echo 'HARNESS_NATIVE_SKILL_MATRIX_PASS' ;;
+            behavior) test "$FIXTURE" = worker-review-convergence-v1; echo 'HARNESS_BEHAVIOR_MATRIX_PASS' ;;
             *) exit 2 ;;
           esac

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import native_skill
+import behavior_skill
 import socket
 import subprocess as sp
 import sys
@@ -201,9 +202,44 @@ def qualify_skill_phases(execute):
     return qualified
 
 
-def run_harness(ident, protocol, *, skill=False):
+def behavior_receipt(result, ident, fixture_id):
+    if not isinstance(result.stdout, str) or len(result.stdout.encode()) > 8192:
+        raise ContractError("invalid behavior adapter receipt output")
+    lines = result.stdout.splitlines()
+    # Adapter preflight banner is deterministic and already separately pinned.
+    if lines and lines[0] == "claude-code version=2.1.351 pin=verified":
+        lines = lines[1:]
+    if len(lines) != 1 or len(lines[0]) > 4096:
+        raise ContractError("invalid behavior receipt framing")
+    value = json.loads(lines[0])
+    required = {"adapter", "fixture", "infrastructure_pass", "completed_turns", "output_tokens",
+                "tool_items", "semantic", "strict_exact", "observed_exact_payload", "output_sha256"}
+    if (not isinstance(value, dict) or set(value) != required or value["adapter"] != ident
+            or value["fixture"] != fixture_id or value["infrastructure_pass"] is not True
+            or type(value["completed_turns"]) is not int or value["completed_turns"] != 1
+            or type(value["output_tokens"]) is not int or value["output_tokens"] <= 0
+            or type(value["tool_items"]) is not int or value["tool_items"] != 0
+            or any(type(value[x]) is not bool for x in ("semantic", "strict_exact"))
+            or not isinstance(value["output_sha256"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", value["output_sha256"])):
+        raise ContractError("invalid behavior receipt schema")
+    expected = behavior_skill.fixture(fixture_id)["expected"]
+    strict = value["strict_exact"]
+    if (result.returncode != (0 if strict else 3)
+            or value["observed_exact_payload"] != (expected if value["semantic"] else None)
+            or strict != (value["output_sha256"] == hashlib.sha256(expected.encode()).hexdigest())
+            or (strict and not value["semantic"])):
+        raise ContractError("inconsistent behavior receipt")
+    print(json.dumps({key: value[key] for key in sorted(required)}, sort_keys=True), flush=True)
+    print(f"HARNESS_BEHAVIOR_RESULT fixture={fixture_id} native_load=PASS inference=PASS semantic={'PASS' if value['semantic'] else 'FAIL'} strict_exact={'PASS' if strict else 'FAIL'}", flush=True)
+    return strict
+
+
+def run_harness(ident, protocol, *, skill=False, behavior=None):
     phase = "workspace"
     try:
+        if behavior is not None and (skill or protocol != "messages" or ident not in behavior_skill.hosts(behavior)):
+            raise ContractError("unregistered behavior host/fixture")
         parent = os.environ.get("RUNNER_TEMP")
         with tempfile.TemporaryDirectory(prefix="boardroom-harness-", dir=parent) as scratch:
             directory = Path(scratch)
@@ -226,17 +262,22 @@ def run_harness(ident, protocol, *, skill=False):
                 }
                 return sp.run(["bash", str(adapter), action], cwd=directory / "work",
                               env={**env, **install_proxy}, timeout=timeout,
-                              stdout=sp.PIPE if action.startswith("skill-") else None,
-                              text=action.startswith("skill-"))
+                              stdout=sp.PIPE if action.startswith("skill-") or action == "behavior" else None,
+                              text=action.startswith("skill-") or action == "behavior")
 
             for action, timeout in (("install", 190), ("preflight", 45)):
                 phase = action
                 invoke(action, timeout).check_returncode()
             print("HARNESS_PREFLIGHT_PASS", flush=True)
+            body = None
+            if behavior is not None:
+                phase = "behavior_resources"
+                env["HARNESS_FIXTURE"] = behavior
+                body = behavior_skill.prepare(directory / "behavior-work", behavior)
             phase = "pinned_assets"
             assets = directory / "assets"
-            fetch_assets(assets, native_skill.ASSETS if skill else ASSETS)
-            binary = assets / ("llama-b13599" if skill else "llama-b13415") / "llama-server"
+            fetch_assets(assets, native_skill.ASSETS if skill or behavior is not None else ASSETS)
+            binary = assets / ("llama-b13599" if skill or behavior is not None else "llama-b13415") / "llama-server"
             model_log = directory / "model.log"
             with model_log.open("wb") as out:
                 server = sp.Popen(
@@ -262,6 +303,24 @@ def run_harness(ident, protocol, *, skill=False):
                     control(port, protocol)
                     verify_count(model_log, 1)
                     print(f"LOCAL_PROVIDER_PASS protocol={protocol}", flush=True)
+                    if behavior is not None:
+                        phase = "behavior"
+                        with native_skill.relay(port, protocol, None, "behavior", behavior_body=body) as proxy:
+                            env["HARNESS_PORT"] = str(proxy.server_port)
+                            try:
+                                result = invoke("behavior", 220)
+                                verify_count(model_log, 2)
+                            except BaseException:
+                                try:
+                                    proxy.verify()
+                                except ValueError:
+                                    pass
+                                raise
+                            proxy.verify()
+                            if not behavior_receipt(result, ident, behavior):
+                                raise ContractError("strict behavior output mismatch")
+                        print(f"HARNESS_BEHAVIOR_PASS id={ident} fixture={behavior} scope=held-rubric-only", flush=True)
+                        return 0
                     if skill:
                         marker = "BOARDROOM_" + secrets.token_hex(12).upper()
                         def execute(skill_phase):
@@ -323,6 +382,15 @@ if __name__ == "__main__":
             if not skills:
                 raise ContractError("no native skill capability")
             print(json.dumps({"include": [{"id": ident} for ident in sorted(skills)]}, separators=(",", ":")))
+        elif len(sys.argv) == 3 and sys.argv[1] == "behavior-matrix":
+            ident = sys.argv[2]
+            skills = registry(skill_only=True)
+            candidates = behavior_skill.hosts(ident)
+            if not candidates or any(host not in skills for host in candidates):
+                raise ContractError("unregistered behavior host")
+            print(json.dumps({"include": [{"id": host} for host in candidates]}, separators=(",", ":")))
+        elif len(sys.argv) == 4 and sys.argv[1] == "behavior" and sys.argv[2] in registry(skill_only=True):
+            sys.exit(run_harness(sys.argv[2], enabled[sys.argv[2]], behavior=sys.argv[3]))
         elif len(sys.argv) == 3 and sys.argv[1] == "skill" and sys.argv[2] in registry(skill_only=True):
             sys.exit(run_harness(sys.argv[2], enabled[sys.argv[2]], skill=True))
         elif len(sys.argv) == 3 and sys.argv[1] == "run" and sys.argv[2] in enabled:
