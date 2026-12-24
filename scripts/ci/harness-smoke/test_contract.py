@@ -531,6 +531,31 @@ class HarnessContracts(unittest.TestCase):
         self.assertEqual(redacted["roles"]["other"], 1)
         self.assertNotIn("PRIVATE_TEST", json.dumps(redacted))
 
+    def test_behavior_native_trailing_system_cache_control(self):
+        body = "exact native body"
+        user = {"role": "user", "content": [{"type": "text", "text": "prompt"},
+                                            {"type": "text", "text": body}]}
+        block = {"type": "text", "text": "native trailing metadata", "cache_control": {"type": "ephemeral"}}
+        tail = {"role": "system", "content": [block]}
+        actual = {"stream": True, "tools": [], "system": [{"type": "text", "text": "sys"}],
+                  "messages": [user, tail]}
+        self.assertTrue(behavior_skill.validate_request(actual, "messages", body))
+        for cache in (None, False, "", [], {}, {"type": "persistent"}, {"type": False},
+                      {"type": "ephemeral", "ttl": "5m"}, {"type": "ephemeral", "scope": "global"},
+                      {"type": "ephemeral", "metadata": body}, {"metadata": body}):
+            with self.subTest(cache=cache), self.assertRaisesRegex(ValueError, "invalid behavior request"):
+                behavior_skill.validate_request({**actual, "messages": [user, {**tail,
+                    "content": [{**block, "cache_control": cache}]}]}, "messages", body)
+        with self.assertRaisesRegex(ValueError, "invalid behavior request"):
+            behavior_skill.validate_request({**actual, "messages": [user, {**tail,
+                "content": [{**block, "metadata": body}]}]}, "messages", body)
+        with self.assertRaisesRegex(ValueError, "native behavior body missing"):
+            behavior_skill.validate_request({**actual, "messages": [{"role": "user", "content": "prompt"},
+                {**tail, "content": [{**block, "text": body}]}]}, "messages", body)
+        with self.assertRaisesRegex(ValueError, "native behavior body missing"):
+            behavior_skill.validate_request({**actual, "system": body,
+                "messages": [{"role": "user", "content": "prompt"}, tail]}, "messages", body)
+
     def test_behavior_semantic_and_receipt(self):
         ident = behavior_skill.FIXTURE_ID
         expected = behavior_skill.fixture(ident)["expected"]
@@ -574,6 +599,22 @@ class HarnessContracts(unittest.TestCase):
                 {"role": "user", "content": [{"type": "text", "text": body}]},
                 {"role": "system", "content": [{"type": "text", "text": "native metadata"}]},
             ]}, True),
+            ({"stream": True, "tools": [], "system": [{"type": "text", "text": "sys"}],
+              "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "prompt"}, {"type": "text", "text": body}]},
+                {"role": "system", "content": [{"type": "text", "text": "native metadata",
+                                                "cache_control": {"type": "ephemeral"}}]},
+            ]}, True),
+            ({"stream": True, "tools": [], "messages": [
+                {"role": "user", "content": "missing"},
+                {"role": "system", "content": [{"type": "text", "text": body,
+                                                "cache_control": {"type": "ephemeral"}}]},
+            ]}, False),
+            ({"stream": True, "tools": [], "messages": [
+                {"role": "user", "content": body},
+                {"role": "system", "content": [{"type": "text", "text": "native metadata",
+                                                "cache_control": {"type": "ephemeral", "ttl": "5m"}}]},
+            ]}, False),
             ({"stream": True, "messages": [{"role": "user", "content": "missing"}]}, False),
             ({"stream": True, "messages": [{"role": "user", "content": "missing", "metadata": body}]}, False),
             ({"stream": True, "messages": [{"role": "user", "content": [{"type": "image", "source": {"text": body}}]}]}, False),
@@ -625,7 +666,10 @@ class HarnessContracts(unittest.TestCase):
                             self.assertEqual(calls, [])
                             self.assertEqual(receipt["rejected_requests"], 2)
                             self.assertEqual(receipt["behavior_retry_rejections"], 1)
-                            self.assertIn(receipt["behavior_rejection"], ("native behavior body missing", "behavior tool declaration"))
+                            if payload["messages"][-1]["role"] == "system" and payload["messages"][-1]["content"][0].get("cache_control", {}).get("ttl"):
+                                self.assertEqual(receipt["behavior_rejection"], "invalid behavior request")
+                            else:
+                                self.assertIn(receipt["behavior_rejection"], ("native behavior body missing", "behavior tool declaration"))
                             self.assertIsNotNone(receipt["behavior_request_shape"])
                 finally:
                     upstream.shutdown()
