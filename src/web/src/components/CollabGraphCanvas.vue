@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useTheme } from "../composables/useTheme.ts";
 import {
-  hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan,
+  hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, graphDisplaySize, graphPointFromClient,
   type GraphCanvasData, type GraphLayout, type GraphMemberVM, type GraphTone, type Rect,
 } from "./collabGraphLayout.ts";
 import {
@@ -18,16 +18,20 @@ const props = defineProps<{
   messageLayer?: boolean;
   paused?: boolean;
   scopeKey?: string | null;
+  zoom?: number;
+  fitRevision?: number;
 }>();
 const emit = defineEmits<{ select: [id: string]; selectGroup: [groupId: string] }>();
 const theme = useTheme();
 const shell = ref<HTMLDivElement | null>(null);
+const viewport = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const focusedId = ref<string | null>(null);
 const focusedMessageId = ref<string | null>(null);
 const focusedAggregateKey = ref<string | null>(null);
 const width = ref(760);
 const layout = computed(() => layoutGraph(props.data, width.value));
+const displaySize = computed(() => graphDisplaySize(layout.value, width.value, props.zoom ?? 100));
 const direction = computed(() => props.messageDirection ?? buildMessageDirectionLayer([]));
 const relationLayer = computed(() => props.relationLayer ?? true);
 const messageLayer = computed(() => props.messageLayer ?? true);
@@ -447,14 +451,13 @@ function draw(): void {
   const shellElement = shell.value;
   const element = canvas.value;
   if (!shellElement || !element || disposed) return;
-  const cssWidth = Math.max(280, Math.round(shellElement.clientWidth));
-  if (width.value !== cssWidth) width.value = cssWidth;
+  const viewportWidth = Math.max(1, Math.round(shellElement.clientWidth));
+  if (width.value !== viewportWidth) width.value = viewportWidth;
   const graph = layout.value;
-  const cssHeight = graph.height;
+  const size = displaySize.value;
   const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const pixelWidth = Math.round(cssWidth * dpr);
-  const pixelHeight = Math.round(cssHeight * dpr);
-  element.style.height = `${cssHeight}px`;
+  const pixelWidth = Math.round(size.width * dpr);
+  const pixelHeight = Math.round(size.height * dpr);
   if (element.width !== pixelWidth || element.height !== pixelHeight) {
     element.width = pixelWidth;
     element.height = pixelHeight;
@@ -463,7 +466,7 @@ function draw(): void {
   if (!ctx) return;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, pixelWidth, pixelHeight);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(pixelWidth / graph.width, 0, 0, pixelHeight / graph.height, 0, 0);
   const palette = readPalette();
   drawEdges(ctx, palette, graph);
   drawNodes(ctx, palette, graph);
@@ -475,36 +478,30 @@ function scheduleDraw(): void {
   if (frame || disposed) return;
   frame = requestAnimationFrame(() => draw());
 }
-function pointerId(event: MouseEvent): string | null {
+function pointerPoint(event: MouseEvent) {
   const element = canvas.value;
   if (!element) return null;
-  const rect = element.getBoundingClientRect();
-  return hitTestMember(layout.value, event.clientX - rect.left, event.clientY - rect.top);
+  return graphPointFromClient(layout.value, element.getBoundingClientRect(), event.clientX, event.clientY);
 }
 function onClick(event: MouseEvent): void {
-  const element = canvas.value;
-  if (!element) return;
-  const rect = element.getBoundingClientRect();
-  const x = event.clientX - rect.left;
-  const y = event.clientY - rect.top;
-  const memberId = hitTestMember(layout.value, x, y);
+  const point = pointerPoint(event);
+  if (!point) return;
+  const memberId = hitTestMember(layout.value, point.x, point.y);
   if (memberId) { emit("select", memberId); return; }
-  const groupId = hitTestGroup(layout.value, x, y);
+  const groupId = hitTestGroup(layout.value, point.x, point.y);
   if (groupId) emit("selectGroup", groupId);
 }
 function onMove(event: MouseEvent): void {
   const element = canvas.value;
-  if (!element) return;
-  const rect = element.getBoundingClientRect();
-  const x = event.clientX - rect.left;
-  const y = event.clientY - rect.top;
-  const hit = hitTestMember(layout.value, x, y) ?? hitTestGroup(layout.value, x, y);
+  const point = pointerPoint(event);
+  if (!element || !point) return;
+  const hit = hitTestMember(layout.value, point.x, point.y) ?? hitTestGroup(layout.value, point.x, point.y);
   element.style.cursor = hit ? "pointer" : "default";
 }
 function measure(): void {
   const element = shell.value;
   if (!element) return;
-  const next = Math.max(280, Math.round(element.clientWidth));
+  const next = Math.max(1, Math.round(element.clientWidth));
   if (width.value !== next) width.value = next;
   scheduleDraw();
 }
@@ -537,20 +534,25 @@ watch(() => [
   syncMessageSeen();
   scheduleDraw();
 }, { deep: true });
+// 缩放只重画当前布局，不触发消息登记/重播。仅显式适应画布或切项目重置横向视图。
+watch(() => props.zoom, scheduleDraw);
+watch(() => props.fitRevision, () => { if (viewport.value) viewport.value.scrollLeft = 0; }, { flush: "post" });
 </script>
 
 <template>
   <div ref="shell" class="graph-canvas-shell">
-    <canvas
+    <div ref="viewport" class="graph-canvas-viewport" role="region" aria-label="画布滚动区域，可使用方向键横向滚动" tabindex="0" data-testid="p01-graph-viewport">
+      <canvas
       ref="canvas"
       class="graph-canvas-element"
-      :style="{ height: `${layout.height}px` }"
+      :style="{ width: `${displaySize.width}px`, height: `${displaySize.height}px` }"
       data-testid="p01-graph-canvas-element"
       role="img"
       :aria-label="ariaLabel"
       @click="onClick"
       @mousemove="onMove"
-    />
+      />
+    </div>
     <div class="visually-hidden graph-accessible-controls">
       <div role="group" aria-label="群入口">
         <button
@@ -602,6 +604,7 @@ watch(() => [
 </template>
 
 <style scoped>
-.graph-canvas-shell { position: relative; width: 100%; height: auto; min-height: 0; }
-.graph-canvas-element { display: block; width: 100%; }
+.graph-canvas-shell { position: relative; width: 100%; height: auto; min-width: 0; min-height: 0; }
+.graph-canvas-viewport { overflow-x: auto; max-width: 100%; min-width: 0; }
+.graph-canvas-element { display: block; max-width: none; }
 </style>

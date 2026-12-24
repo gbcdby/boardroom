@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
+import { hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, nextGraphZoom, graphDisplaySize, graphPointFromClient, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
 
 const data: GraphCanvasData = {
   root: { name: "总管", role: "协调中枢", avatar: 0, initials: "总" },
@@ -149,4 +149,24 @@ test("筛选单群与不满行保持父节点到真实群中心的连续水平�
   const noParent = layoutGraph({ ...data, lead: null, root: null, groups: [data.groups[0]!] }, 760);
   assert.deepEqual(rowTrunkSpan(noParent, 0), { left: groupCenter, right: groupCenter });
   assert.equal(rowTrunkSpan(one, 1), null);
+});
+
+test("显式缩放有界，适应宽度维持布局，指针坐标按实际显示比例反算", () => {
+  assert.equal(nextGraphZoom(100, -1), 75);
+  assert.equal(nextGraphZoom(50, -1), 50);
+  assert.equal(nextGraphZoom(150, 1), 150);
+  const graph = layoutGraph(data, 600);
+  assert.deepEqual(graphDisplaySize(graph, 600, 100), { width: 600, height: graph.height });
+  assert.deepEqual(graphDisplaySize(graph, 600, 150), { width: 900, height: Math.round(graph.height * 1.5) });
+  const compact = layoutGraph(data, 250);
+  assert.equal(graphDisplaySize(compact, 250, 100).width, 250);
+  const member = graph.groups[0]!.members[0]!;
+  const size = graphDisplaySize(graph, 600, 150);
+  // Rect origin already includes native viewport scrolling, including negative left.
+  const rect = { left: -137, top: 42, ...size };
+  const x = member.x + member.w / 2, y = member.y + member.h / 2;
+  const point = graphPointFromClient(graph, rect, rect.left + x * size.width / graph.width, rect.top + y * size.height / graph.height);
+  assert.ok(point);
+  assert.equal(hitTestMember(graph, point.x, point.y), member.member.id);
+  assert.equal(graphPointFromClient(graph, { ...rect, width: 0 }, 0, 0), null);
 });
