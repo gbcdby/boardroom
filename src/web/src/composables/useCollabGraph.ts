@@ -6,7 +6,8 @@
  * 不引入示例节点。空数据就是空图——任何边都来自真实来源。
  * 纯投影逻辑见 collabGraphProjection.ts，便于脱离 Vue 做定向测试。
  */
-import { ref, type Ref } from "vue";
+import { computed, ref } from "vue";
+import { createGraphRefreshCoordinator, graphMessageHint, type GraphRefreshClock } from "./collabGraphRefresh.ts";
 import { api } from "../api/client.ts";
 import { tasksApi } from "../api/tasks.ts";
 import { runtimeApi } from "../api/runtimes.ts";
@@ -22,60 +23,74 @@ export type {
   GroupConversation, TaskFlowItem, RoleCapability, RuntimeCapability, RecentActivity,
 };
 
-export function useCollabGraph(projectId: Ref<string | null>) {
+/** The only source of graph facts remains the existing authorized HTTP snapshot. */
+export function useCollabGraph(options: { clock?: GraphRefreshClock; visible?: boolean } = {}) {
   const graph = ref<CollabGraph>(emptyCollabGraph());
-  const loading = ref(false);
+  const pending = ref(false), accepted = ref(false);
+  const loading = computed(() => pending.value && !accepted.value);
+  const refreshing = computed(() => pending.value && accepted.value);
   const error = ref<string | null>(null);
-  let generation = 0;
+  const lastSuccessAt = ref<number | null>(null);
+  let groupIds = new Set<string>();
 
-  async function load(): Promise<void> {
-    const id = projectId.value;
-    const version = ++generation;
-    if (!id) {
-      graph.value = emptyCollabGraph();
-      loading.value = false;
-      error.value = null;
-      return;
-    }
-    // 立即清空上一项目数据，避免加载失败/切换期间展示陈旧内容并冒充当前项目真实数据。
+  function reset(): void {
+    accepted.value = false; groupIds = new Set(); error.value = null; lastSuccessAt.value = null;
     graph.value = emptyCollabGraph();
-    loading.value = true;
-    error.value = null;
-    try {
-      const [projectResult, orgResult, groupsResult, membersResult, statusesResult, tasksResult, runtimeResult] = await Promise.all([
-        api.listProjects({ includeArchived: true }),
-        api.getOrg(id),
-        api.listGroups(id, { includeArchived: false }),
-        api.listMembers(id),
-        api.listMemberStatuses(id),
-        tasksApi.list(id),
-        runtimeApi.list(),
-      ]);
-      if (version !== generation) return;
-      // 并行拉取所有群的成员与消息；取回后校验版本再聚合，不跨群全文读取。
-      const groupData = await Promise.all(groupsResult.groups.map(async (group) => ({
-        group,
-        participants: (await api.listParticipants(group.id)).participants,
-        messages: (await api.listMessages(group.id)).messages,
-      })));
-      if (version !== generation) return;
-      graph.value = buildCollabGraphSnapshot({
-        project: projectResult.projects.find((item) => item.id === id) ?? null,
-        org: orgResult,
-        groups: groupsResult.groups,
-        members: membersResult.members,
-        participantsByGroup: new Map(groupData.map(({ group, participants }) => [group.id, participants])),
-        memberStatuses: statusesResult.memberStatuses,
-        messagesByGroup: new Map(groupData.map(({ group, messages }) => [group.id, messages])),
-        tasks: tasksResult.tasks,
-        runtimeViews: runtimeResult.runtimes,
-      });
-    } catch (err) {
-      if (version === generation) error.value = err instanceof Error ? err.message : "关系图读取失败";
-    } finally {
-      if (version === generation) loading.value = false;
-    }
   }
-
-  return { graph, loading, error, load };
+  function failed(): void {
+    reset(); error.value = "当前项目关系图暂不可读，请重试。";
+  }
+  const refresh = createGraphRefreshCoordinator({
+    ...options, reset, failed, pending: value => { pending.value = value; },
+    async read({ projectId: id }, current, signal) {
+      const [projectResult, orgResult, groupsResult, membersResult, statusesResult, tasksResult, runtimeResult] = await Promise.all([
+        api.listProjects({ includeArchived: true }, signal),
+        api.getOrg(id, signal),
+        api.listGroups(id, { includeArchived: false }, signal),
+        api.listMembers(id, signal),
+        api.listMemberStatuses(id, signal),
+        tasksApi.list(id, signal),
+        runtimeApi.list(signal),
+      ]);
+      if (!current()) return;
+      const project = projectResult.projects.find(item => item.id === id);
+      const groups = groupsResult.groups;
+      if (!project || groups.some(group => group.projectId !== id || group.archivedAt !== null)
+        || new Set(groups.map(group => group.id)).size !== groups.length
+        || (project.manager && project.manager.projectId !== id)
+        || orgResult.nodes.some(node => node.projectId !== id)
+        || membersResult.members.some(member => member.projectId !== id)
+        || statusesResult.memberStatuses.some(status => status.projectId !== id)
+        || tasksResult.tasks.some(task => task.projectId !== id)) throw new Error("当前项目快照范围不一致。");
+      // No request uses a WebSocket-supplied ID. Only authorized, current project groups returned by GET.
+      const groupData = await Promise.all(groups.map(async group => {
+        const { participants } = await api.listParticipants(group.id, signal);
+        if (!current()) return null;
+        const { messages } = await api.listMessages(group.id, signal);
+        if (participants.some(member => member.projectId !== id) || messages.some(message => message.groupId !== group.id)) {
+          throw new Error("当前群快照范围不一致。");
+        }
+        return { group, participants, messages };
+      }));
+      if (!current()) return;
+      const complete = groupData.filter(item => item !== null);
+      if (complete.length !== groups.length) return;
+      const next = buildCollabGraphSnapshot({
+        project, org: orgResult, groups, members: membersResult.members,
+        participantsByGroup: new Map(complete.map(({ group, participants }) => [group.id, participants])),
+        memberStatuses: statusesResult.memberStatuses,
+        messagesByGroup: new Map(complete.map(({ group, messages }) => [group.id, messages])),
+        tasks: tasksResult.tasks, runtimeViews: runtimeResult.runtimes,
+      });
+      groupIds = new Set(groups.map(group => group.id));
+      graph.value = next; accepted.value = true; error.value = null; lastSuccessAt.value = Date.now();
+    },
+  });
+  function hint(raw: unknown): void {
+    if (accepted.value && graphMessageHint(raw, groupIds)) refresh.request();
+  }
+  return { graph, loading, refreshing, error, accepted, lastSuccessAt, load: refresh.request,
+    setScope: refresh.setScope, setVisible: refresh.setVisible, reconnect: refresh.reconnect,
+    disconnect: () => { refresh.disconnect(); if (!accepted.value && !error.value) refresh.request(); },
+    dispose: refresh.dispose, hint };
 }
