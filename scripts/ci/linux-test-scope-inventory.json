@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 478,
-  "digest": "50d179de18037901ef00e688b3fcf8bfcc7c1d38f69882e1ad9ea2ffc8cf6fc0",
+  "count": 479,
+  "digest": "e59beb181e7f6b6e65533a07ab3b0417beaa9304b85794fcf2610da19d71f356",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -2080,6 +2080,12 @@
       "scope": "neutral",
       "blob": "ee3031d72f2acce42eb24d74b29b28cd36a89a72",
       "evidence": "静态引擎范围（NOT_RUN，非执行资格）：仅 Node 标准库、纯值 PG 目录意图/事实比较/矩阵与固定 JSON；无 DB 驱动、连接、构造、执行或引擎包。固定源依赖 blobs：src/server/identity/pg-takeover-key-plan.ts=ca06b7c1a5db6eab36b7dc4f52d0f07f0ae1cd90；src/server/identity/internal/m2-durable-catalog.json=d9dba51daf7503a8dc4bb724f4430b734fb5ecfe。当前 PG policy 未解析，实际 DB NOT_RUN。"
+    },
+    {
+      "path": "tests/pg-takeover-reconcile.test.ts",
+      "scope": "neutral",
+      "blob": "4f37cdf275ee0f8a2c52265a2ec4559b5ea1ce10",
+      "evidence": "静态引擎范围（NOT_RUN，非执行资格）：Node 标准库/Zod/C 纯值规范编解码，合成型失响应/原前驱重试/当前锚点读回分类；正向缺失观测严格绑定当前观测窗口及原请求/操作/上下文/引用/摘要，不能跨请求复用；无数据库、驱动、锁、真实 artifact 或权限。所有建议 executable:false/authority:not-issued，真实 PG/O2/Q/A/K/持久化 NOT_RUN。固定源码依赖 blobs：src/server/storage/maintenance/pg-takeover-reconcile.ts=7772985e0e6c56e57a00e882a9ed0a765e1a11ee；src/server/identity/pg-takeover-contract.ts=15348b5dd3acebe777c1292f0ae858831c7cec06；src/server/identity/pg-takeover-artifacts.ts=ed7e38a3db771d6aebe9c25733f158f8b5ad8673；src/server/storage/maintenance/canonical.ts=0e5b0e1daa34e4535f924cc04477ba757cf075c6；src/server/storage/maintenance/error.ts=d777c95d3eaae1248f76415c45f8ba0bb21ef065；src/server/identity/internal/m2-p0-artifacts-frame.ts=e1b04ed97df029c249d070208af5cfb4cf8b60ed。"
     },
     {
       "path": "tests/phase5-concurrency-matrix.test.ts",
