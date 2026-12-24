@@ -1,19 +1,19 @@
 /**
  * 持久化驱动抽象与连接工厂（F1 #46）。
  *
- * 目标：SQLite 与 PostgreSQL 双驱动可经配置切换（`dbDriver`，默认 SQLite），
+ * 目标：SQLite 与 PostgreSQL 双驱动可经配置切换（`dbDriver`，默认 PostgreSQL），
  * 阶段 1 既有行为不回归。业务仓储经本文件的 DbDriver 抽象访问持久化
  * （#61），不再直接持有 SQLite 句柄；全量切 PG 与数据迁移由 M1（#54）完成；
- * 本层是 #61 的落点与回滚开关（改配置切回 sqlite 即回滚）。
+ * 本层是 #61 的历史兼容落点；普通运行入口不再允许旧驱动或回退。
  *
  * Seam：本文件的 DbDriver 接口 + createDbDriver 工厂（ticket #46 确认的测试 seam）。
  */
-import type { DbDriverKind } from "../config.ts";
+import { createRequire } from "node:module";
+import { DEFAULT_DB_DRIVER, type DbDriverKind } from "../config.ts";
 import { ConfigError } from "../config-error.ts";
 import type { SqliteDatabaseDescriptor } from "../environment.ts";
 import type { AppliedMigration, Migration, MigrationRunResult } from "./migrate.ts";
 import type { SqlDialect } from "./dialect.ts";
-import { createSqliteDriver } from "./drivers/sqlite.ts";
 import { createPostgresDriver } from "./drivers/postgres.ts";
 
 /** 一次查询的行结果。 */
@@ -74,7 +74,7 @@ export interface DbDriver {
 export interface DbDriverOptions {
   /** M1 专用连接策略；none 只禁连接初始化，显式 migrate/transaction 仍是写能力。 */
   readonly initializationOnConnect?: "normal" | "none";
-  /** 缺省即 sqlite（DEFAULT_DB_DRIVER），兼容既有配置对象。 */
+  /** 缺省即 postgres（DEFAULT_DB_DRIVER），兼容既有配置对象。 */
   readonly dbDriver?: DbDriverKind;
   /** SQLite 数据目录；dbDriver=sqlite 时必须。 */
   readonly dataDir?: string;
@@ -99,17 +99,19 @@ export class DriverConnectionError extends Error {
 /**
  * 连接工厂：按配置产出对应驱动实例（不触发网络/文件 IO）。
  *
- * - `sqlite`（默认）：阶段 1 行为，打开 dataDir 下的 agent-studio.db。
+ * - `sqlite`（历史显式管理路径）：打开 dataDir 下的 agent-studio.db；普通运行入口禁止。
  * - `postgres`：需要 pgConnectionString；缺省时报 ConfigError 并给出配置指引。
  */
 export function createDbDriver(options: DbDriverOptions): DbDriver {
-  const kind = options.dbDriver ?? "sqlite";
+  const kind = options.dbDriver ?? DEFAULT_DB_DRIVER;
   if (kind === "sqlite") {
     if (options.dataDir === undefined || options.dataDir.trim() === "") {
       throw new ConfigError(
         "dbDriver=sqlite 需要 dataDir。请设置 AGENT_STUDIO_DATA_DIR 或配置文件中的 dataDir 字段。",
       );
     }
+    // 仅旧的显式管理/兼容调用可进入；普通 PG 路径不加载该模块或其原生 addon。
+    const { createSqliteDriver } = createRequire(import.meta.url)("./drivers/sqlite.ts") as typeof import("./drivers/sqlite.ts");
     return createSqliteDriver({ dataDir: options.dataDir,
       ...(options.initializationOnConnect === undefined ? {} : { initializationOnConnect: options.initializationOnConnect }),
       ...(options.sqlitePath === undefined ? {} : { sqlitePath: options.sqlitePath }),

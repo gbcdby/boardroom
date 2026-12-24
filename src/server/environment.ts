@@ -3,7 +3,7 @@ import { open, readFile, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { DEFAULT_DATA_DIR, parseConfigValues, type AppConfig, type LoadConfigOptions } from "./config.ts";
+import { DEFAULT_DATA_DIR, DEFAULT_DB_DRIVER, parseConfigValues, requirePostgresRuntimeConnection, type AppConfig, type LoadConfigOptions } from "./config.ts";
 import { ConfigError, type ConfigErrorCode } from "./config-error.ts";
 import type { DbDriverOptions } from "./db/driver.ts";
 
@@ -204,15 +204,81 @@ export function resolveBoardroomEnvironment(options: ResolveEnvironmentOptions =
   return resolveEnvironment(options, "compatibility");
 }
 
+/** Copy only the service configuration contract, not unrelated caller-owned objects. */
+function snapshotServiceConfig(config: AppConfig): AppConfig {
+  return Object.freeze({
+    port: config.port, dataDir: config.dataDir, configFile: config.configFile,
+    heartbeat: Object.freeze({ ...config.heartbeat }),
+    ...(config.antiLoop === undefined ? {} : { antiLoop: Object.freeze({ ...config.antiLoop }) }),
+    ...(config.memory === undefined ? {} : { memory: Object.freeze({ ...config.memory }) }),
+    ...(config.dbDriver === undefined ? {} : { dbDriver: config.dbDriver }),
+    ...(config.pgConnectionString === undefined ? {} : { pgConnectionString: config.pgConnectionString }),
+  });
+}
+
+function snapshotStartupEnvironment(environment: ResolvedBoardroomEnvironment): ResolvedBoardroomEnvironment {
+  const database = environment.databaseDescriptor;
+  const descriptor: DatabaseDescriptor = database.kind === "postgres"
+    ? Object.freeze({ ...database })
+    : Object.freeze({ ...database, identity: database.identity === null ? null : Object.freeze({ ...database.identity }) });
+  const paths = Object.freeze(Object.fromEntries(Object.entries(environment.paths)
+    .map(([name, value]) => [name, Object.freeze({ ...value })]))) as ResolvedBoardroomEnvironment["paths"];
+  const diagnostics = Object.freeze(environment.diagnostics.map(item => Object.freeze({ ...item })));
+  // Inventory is a detached plain DTO; its authoritative admission fields/roots above
+  // are immutable. Never freeze or retain references to external caller objects.
+  const inventory = Object.freeze(structuredClone(environment.inventory));
+  return Object.freeze({
+    layoutVersion: environment.layoutVersion, homeRoot: environment.homeRoot,
+    configFile: environment.configFile, stateRoot: environment.stateRoot, skillsRoot: environment.skillsRoot,
+    memoryRoot: environment.memoryRoot, runtimeRoot: environment.runtimeRoot, workspacesRoot: environment.workspacesRoot,
+    artifactsRoot: environment.artifactsRoot, storageId: environment.storageId, databaseDescriptor: descriptor,
+    startupState: environment.startupState, writable: environment.writable, paths,
+    protectedPaths: Object.freeze([...environment.protectedPaths]), diagnostics, inventory,
+    config: snapshotServiceConfig(environment.config),
+  });
+}
+
 /** The ordinary HTTP / stdio service launch contract never falls back to a local database. */
-export function resolveStartupEnvironment(options: LoadConfigOptions = {}): Promise<ResolvedBoardroomEnvironment> {
-  return resolveEnvironment(options, "startup");
+export async function resolveStartupEnvironment(options: ResolveEnvironmentOptions = {}): Promise<ResolvedBoardroomEnvironment> {
+  // Snapshot before entering any async resolution; await must not expose a mutable
+  // cached descriptor, caller config, environment variables or root list.
+  const config = options.config === undefined ? undefined : {
+    ...snapshotServiceConfig(options.config),
+    ...(options.config.environment === undefined ? {} : { environment: snapshotStartupEnvironment(options.config.environment) }),
+  };
+  const snapshot: ResolveEnvironmentOptions = {
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
+    ...(options.knownLegacyCwds === undefined ? {} : { knownLegacyCwds: [...options.knownLegacyCwds] }),
+    ...(config === undefined ? { env: { ...options.env ?? process.env } } : { config }),
+  };
+  return snapshotStartupEnvironment(await resolveEnvironment(snapshot, "startup"));
 }
 
 async function resolveEnvironment(
   options: ResolveEnvironmentOptions, intent: "startup" | "compatibility",
 ): Promise<ResolvedBoardroomEnvironment> {
-  if (options.config?.environment) return options.config.environment;
+  if (options.config?.environment) {
+    const environment = options.config.environment;
+    if (intent === "startup") {
+      const requested = requirePostgresRuntimeConnection(options.config.dbDriver ?? DEFAULT_DB_DRIVER, options.config.pgConnectionString);
+      const resolved = requirePostgresRuntimeConnection(environment.databaseDescriptor.kind,
+        environment.databaseDescriptor.kind === "postgres" ? environment.databaseDescriptor.connectionString : undefined);
+      const resolvedConfig = requirePostgresRuntimeConnection(environment.config.dbDriver ?? DEFAULT_DB_DRIVER, environment.config.pgConnectionString);
+      const callerDataDir = pathValue(options.cwd ?? process.cwd(), options.config.dataDir, "dataDir");
+      const callerConfigFile = options.config.configFile === null ? null : canonicalizePath(options.config.configFile);
+      if (requested !== resolved || requested !== resolvedConfig || callerDataDir !== environment.config.dataDir
+          || callerConfigFile !== environment.configFile || environment.config.configFile !== environment.configFile) throw new ConfigError(
+        "PostgreSQL 配置与已解析数据源或路径不一致；拒绝使用缓存数据源。", "config_invalid",
+        "请重新核对当前 PostgreSQL 配置并重新解析；不会自动切换数据源。",
+      );
+      // Preserve legitimate non-storage settings from the current caller snapshot,
+      // e.g. the HTTP port override; never substitute mutable or mismatched roots.
+      return { ...environment, config: snapshotServiceConfig({ ...options.config, dbDriver: "postgres",
+        pgConnectionString: requested, dataDir: environment.config.dataDir, configFile: environment.configFile }) };
+    }
+    return environment;
+  }
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const env = options.config ? {} : options.env ?? process.env;
   const rawHome = env["BOARDROOM_HOME"] ?? path.join(options.homeDir ?? homedir(), ".boardroom");
@@ -238,7 +304,9 @@ async function resolveEnvironment(
     defaultDataDir: layout === 2 ? stateRoot : DEFAULT_DATA_DIR,
     ...(intent === "compatibility" ? { legacySqliteDefault: true } : {}) });
   const sourcePath = path.resolve(cwd, config.dataDir, "agent-studio.db");
-  const dbDriver = config.dbDriver ?? "sqlite"; // 仅保留既有内部手工配置对象的契约。
+  const dbDriver = config.dbDriver ?? (intent === "startup" ? DEFAULT_DB_DRIVER : "sqlite");
+  // 在普通启动的路径/文件库存解析前，拒绝显式旧驱动及无目标的手工配置。
+  if (intent === "startup") requirePostgresRuntimeConnection(dbDriver, config.pgConnectionString);
   config = { ...config, dbDriver, dataDir: pathValue(cwd, config.dataDir, "dataDir"), configFile };
   // Selecting a configuration file or data directory does not select a driver.
   const implicitPostgres = intent === "startup" && !options.config && dbDriver === "postgres"

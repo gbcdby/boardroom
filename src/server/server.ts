@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AppConfig } from "./config.ts";
-import { resolveBoardroomEnvironment, assertEnvironmentWritable, databaseForConnectedReader } from "./environment.ts";
+import { resolveStartupEnvironment, assertEnvironmentWritable, databaseForConnectedReader } from "./environment.ts";
 import { createDbDriver, type DbDriver } from "./db/driver.ts";
 import type { MigrationState } from "./db/migrate.ts";
 import { migrations } from "./db/migrations/index.ts";
@@ -41,6 +41,8 @@ import { buildEffectiveSettings } from "./settings.ts";
 export const WS_PATH = "/ws";
 
 /** 服务启动失败（端口占用、数据库不可用等）；message 面向用户。 */
+export const POSTGRES_MIGRATION_RECOVERY_MESSAGE = "PostgreSQL 迁移失败。请核对 AGENT_STUDIO_PG_CONNECTION_STRING 指向的实例、目标 schema 和迁移版本；停止相关服务后检查实际迁移记录，必要时只恢复同一目标的已验证一致 PostgreSQL 备份。不要删除旧本地数据，也不会自动切换或迁移数据源。";
+
 export class ServerStartupError extends Error {
   override readonly name = "ServerStartupError";
 }
@@ -117,14 +119,15 @@ export function defaultWebRoot(): string {
  * 任一步失败都会清理已获取的资源并抛出带恢复路径的错误。
  */
 export async function startServer(options: StartServerOptions): Promise<RunningServer> {
-  const { config, logger } = options;
+  const { logger } = options;
   const log = logger.child({ component: "server" });
   const webRoot = options.webRoot ?? defaultWebRoot();
   const startedAt = Date.now();
-  const environment = await resolveBoardroomEnvironment({ config });
+  const environment = await resolveStartupEnvironment({ config: options.config });
+  const config = environment.config;
   await assertEnvironmentWritable(environment);
 
-  // F1（#46）：经连接工厂打开持久化驱动；默认 SQLite，阶段 1 行为不变。
+  // 普通服务入口经过 PostgreSQL-only 的解析/拒绝门后才创建连接。
   let driver: DbDriver;
   const storageClientId = randomUUID();
   try {
@@ -154,11 +157,8 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   } catch (error) {
     await driver.close();
     if (error instanceof StorageMaintenanceError) throw error;
-    log.error("迁移失败", { error });
-    throw new ServerStartupError(
-      `${(error as Error).message}\n数据目录：${config.dataDir}\n` +
-        `如需重置本地数据，可停止服务后删除该目录中的 agent-studio.db* 再启动。`,
-    );
+    log.error("PostgreSQL 迁移失败", { reason: "postgres_migration_failed" });
+    throw new ServerStartupError(POSTGRES_MIGRATION_RECOVERY_MESSAGE);
   }
 
   let storageClient: StorageSourceClient;
@@ -501,7 +501,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
       await storageClient.refresh();
       if (storageClient.diagnostic.status !== "restart_required") throw new StorageMaintenanceError("active");
       await running.close();
-      return startServer({ ...options, config: { ...config, port } });
+      return startServer({ ...options, config: { ...config, port, environment } });
     },
     broadcast: (event) => hub.broadcast(event),
     broadcastStatus: async (projectId) => {

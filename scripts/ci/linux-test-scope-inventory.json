@@ -110,7 +110,7 @@
       "path": "tests/audit.test.ts",
       "scope": "legacy",
       "blob": "2bf5a7db9291046bbe2e5b0b4247b745808fd602",
-      "evidence": "静态引擎范围（NOT_RUN）：L51 SqliteDriver实际 fixture，审计库为SQLite；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L51 SqliteDriver实际 fixture，审计库为SQLite；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/authorize-actors.test.ts",
@@ -122,7 +122,7 @@
       "path": "tests/authorize-callsites.test.ts",
       "scope": "legacy",
       "blob": "41903df0bb1dea7d9603645b8e3b57c541520cde",
-      "evidence": "静态引擎范围（NOT_RUN）：L35 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L35 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/authorize-guard.test.ts",
@@ -152,7 +152,7 @@
       "path": "tests/chat-http-ws.test.ts",
       "scope": "legacy",
       "blob": "e5f6b5e68de4b1fd89eb0df8c9e9d643700e2036",
-      "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/chat-routing-mcp.test.ts",
@@ -235,8 +235,8 @@
     {
       "path": "tests/config.test.ts",
       "scope": "neutral",
-      "blob": "fdb84cbeeadc90bb6ac9695555f763282355e72a",
-      "evidence": "静态引擎范围（NOT_RUN）：L20–247 loadConfig 仅配置文件、env/值解析；连接串为测试值，不打开数据库；仅范围审计，不具备执行资格。"
+      "blob": "97fb87ee0475f83ca4d52a813c9ed08cf59085ab",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–248 loadConfig 仅配置文件、env/值解析；L262–438 PG-only config/driver/HTTP/stdio/worker descriptor 拒绝控制，不连接数据库、不启动旧引擎；连接串为测试值，仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/confirm-dialog-focus.test.ts",
@@ -260,7 +260,7 @@
       "path": "tests/coordinated-data.test.ts",
       "scope": "mixed",
       "blob": "73676386cb3e982252b0517479eda652b57c8254",
-      "evidence": "静态引擎范围（NOT_RUN）：L13–25 双 driver 实际连接；L54 双引擎注册；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L13–25 双 driver 实际连接；L54 双引擎注册；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史双引擎分支中 createDbDriver({dataDir}) 现默认PG且缺专用连接立即拒绝（不实例化旧驱动）；保留原 SQLite+PG 分类及覆盖，NOT_RUN。"
     },
     {
       "path": "tests/current-project-ui.test.ts",
@@ -303,7 +303,7 @@
       "path": "tests/db-driver.test.ts",
       "scope": "mixed",
       "blob": "31e9838cc04326aac325a9b5f69e7b4b738cfd04",
-      "evidence": "静态引擎范围（NOT_RUN）：L35 真实 SQLite，L158–163 独立PG入口；另 mock方言测试须保留；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L35 真实 SQLite，L158–163 独立PG入口；另 mock方言测试须保留；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L34 隐式旧驱动与L141 无PG连接的 startServer 现拒绝；L40/65/81 显式旧兼容驱动仍历史路径，L166 PG入口不因此推广；本轮未执行本文件。"
     },
     {
       "path": "tests/db-host-migration.test.ts",
@@ -489,19 +489,19 @@
       "path": "tests/environment-entrypoints-postgres.test.ts",
       "scope": "postgres",
       "blob": "cd63fc7df8acfb0a1d7378f6ab4732bcd77d1f4f",
-      "evidence": "静态引擎范围（NOT_RUN）：L30/56–58 SQLite方法替身仅用于禁止误连/启动次序，L210 实际PG seed，L265–296 PG真实入口读写（无SQLite实际连接）；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L30/56–58 SQLite方法替身仅用于禁止误连/启动次序，L210 实际PG seed，L265–296 PG真实入口读写（无SQLite实际连接）；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L30/56/111 等旧 trace 会尝试导入旧驱动，严格 PG-only import-deny 下不得执行；仅 L190 命名PG真实HTTP/stdio用例可单独审查/执行，不能将全文件作为新PG-only执行资格；原分类和证据保留。"
     },
     {
       "path": "tests/environment-entrypoints.test.ts",
       "scope": "legacy",
       "blob": "51cfd1b5f0d5f8025dd0794d8a88de587b072e5e",
-      "evidence": "静态引擎范围（NOT_RUN）：L32–136 实际 createDbDriver(dataDir) 默认 SQLite、L75 sqlite 配置，真实 HTTP/stdio；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L32–136 实际 createDbDriver(dataDir) 默认 SQLite、L75 sqlite 配置，真实 HTTP/stdio；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L32/57/130 裸 createDbDriver(dataDir) 现缺PG连接而拒绝；L75/87/132/136 旧 HTTP/stdio 配置现被普通启动门拒绝；旧用例原样保留，NOT_RUN。"
     },
     {
       "path": "tests/environment-management.test.ts",
       "scope": "legacy",
       "blob": "719082861d0b96442bdc338cb1eca329520faa26",
-      "evidence": "静态引擎范围（NOT_RUN）：L15–97 真实 SQLite driver/reader；PG 配置在历史管理脚本 L32 即拒绝，inspect-storage 仅 configuration_only；纯控制仍须保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L15–97 真实 SQLite driver/reader；PG 配置在历史管理脚本 L32 即拒绝，inspect-storage 仅 configuration_only；纯控制仍须保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L38/69 裸 createDbDriver(dataDir) 现缺PG连接而拒绝；其他明确的历史管理入口未改，不将其当作PG资格，本轮 NOT_RUN。"
     },
     {
       "path": "tests/environment-postgres-source-selection.test.ts",
@@ -513,7 +513,7 @@
       "path": "tests/environment.test.ts",
       "scope": "legacy",
       "blob": "1a733515afa6622e192b220612a644f475f1eb83",
-      "evidence": "静态引擎范围（NOT_RUN）：L53–236 实际 SQLite 文件、WAL 与 hardlink/descriptor driver，L330–347 PG inventory 只 configuration_only/值，未连接 PG；纯值控制须保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L53–236 实际 SQLite 文件、WAL 与 hardlink/descriptor driver，L330–347 PG inventory 只 configuration_only/值，未连接 PG；纯值控制须保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L382 显式旧启动 loadConfig 现拒绝；兼容 resolver/只读库存/历史显式 driver 原逻辑不改，所有原用例仍 NOT_RUN。"
     },
     {
       "path": "tests/host-adapter-converge.test.ts",
@@ -537,7 +537,7 @@
       "path": "tests/http.test.ts",
       "scope": "legacy",
       "blob": "13fa61fcf8a6c21ab026eb4a312ee75de26a74f2",
-      "evidence": "静态引擎范围（NOT_RUN）：L78 SqliteDriver真实 HTTP fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L78 SqliteDriver真实 HTTP fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/identity-api.test.ts",
@@ -621,7 +621,7 @@
       "path": "tests/layout-memory-collector.test.ts",
       "scope": "mixed",
       "blob": "2cc235519abc6b2036600ae2fc4a52e70feb2b3c",
-      "evidence": "静态引擎范围（NOT_RUN）：L143 SQLite 与 L150 PG 原生 reader，L162–244 双引擎注册，L246–602 多个默认 SQLite，L604–637 双引擎，L649+ 独立 PG；高权重不可凭文件名割离；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L143 SQLite 与 L150 PG 原生 reader，L162–244 双引擎注册，L246–602 多个默认 SQLite，L604–637 双引擎，L649+ 独立 PG；高权重不可凭文件名割离；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L162/188 等 identityFixture 默认旧引擎实为 helper 显式 SQLite（历史），L191 writer 显式两种驱动；并非新 PG 默认行为，旧分支严格 NOT_RUN，PG 支线不由本次启动门获得资格。"
     },
     {
       "path": "tests/layout-memory-inventory.test.ts",
@@ -687,7 +687,7 @@
       "path": "tests/m1-no-initialization.test.ts",
       "scope": "legacy",
       "blob": "457f51b079f99bad85bdfa070a255103699d2b97",
-      "evidence": "静态引擎范围（NOT_RUN）：L46/77 SQLite真实库，未初始化控制；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L46/77 SQLite真实库，未初始化控制；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L28/41/50 裸旧驱动调用现缺PG连接而拒绝；历史初始化控制原样保留，NOT_RUN。"
     },
     {
       "path": "tests/m1-postgres-coordination.test.ts",
@@ -1635,7 +1635,7 @@
       "path": "tests/mcp-connections-api.test.ts",
       "scope": "legacy",
       "blob": "e9b699be0c8b37c3714394638b5d8f767243822f",
-      "evidence": "静态引擎范围（NOT_RUN）：L20 identityFixture() 默认SQLite，真实 API；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L20 identityFixture() 默认SQLite，真实 API；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/mcp-connections-migration.test.ts",
@@ -1665,13 +1665,13 @@
       "path": "tests/mcp-http.test.ts",
       "scope": "legacy",
       "blob": "aa0f3f18f3add0b89388df816e2222b3d5ede7f5",
-      "evidence": "静态引擎范围（NOT_RUN）：L17–235 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L17–235 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/mcp-join-settlement.test.ts",
       "scope": "mixed",
       "blob": "94bfcc7491b46b0e327582b55a0da265ba952040",
-      "evidence": "静态引擎范围（NOT_RUN）：L15–24 identityEngines 及实际 fixture 与 memory reader；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L15–24 identityEngines 及实际 fixture 与 memory reader；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史 SQLite memory runtime descriptor 现由 createMemoryInjectionReader 在子进程创建前拒绝；原双引擎注册仍保留、PG支线不因拒绝提升资格，NOT_RUN。"
     },
     {
       "path": "tests/mcp-lifecycle-scope.test.ts",
@@ -1701,13 +1701,13 @@
       "path": "tests/mcp-wait-cancellation.test.ts",
       "scope": "mixed",
       "blob": "1aa4c31de145f724236df713a666d8c1bf278932",
-      "evidence": "静态引擎范围（NOT_RUN）：L31 默认SQLite；L51–186 双引擎 memoryFixture(engine)；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L31 默认SQLite；L51–186 双引擎 memoryFixture(engine)；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史 SQLite memory runtime descriptor 现由 createMemoryInjectionReader 在子进程创建前拒绝；原双引擎注册仍保留、PG支线不因拒绝提升资格，NOT_RUN。"
     },
     {
       "path": "tests/mcp-wait-settlement.test.ts",
       "scope": "mixed",
       "blob": "e7f5ecdcb4ce0b75c6bbe2c6bd2850604dfd6b3b",
-      "evidence": "静态引擎范围（NOT_RUN）：L21–75/78–117/120–206 双引擎 memoryFixture(engine)；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L21–75/78–117/120–206 双引擎 memoryFixture(engine)；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史 SQLite memory runtime descriptor 现由 createMemoryInjectionReader 在子进程创建前拒绝；原双引擎注册仍保留、PG支线不因拒绝提升资格，NOT_RUN。"
     },
     {
       "path": "tests/member-capture-nul.test.ts",
@@ -1719,7 +1719,7 @@
       "path": "tests/member-compensation.test.ts",
       "scope": "mixed",
       "blob": "d6d9b489d756109d127021f755243c0f84afa6ef",
-      "evidence": "静态引擎范围（NOT_RUN）：L87–109 PG URL 与双引擎实际 driver fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L87–109 PG URL 与双引擎实际 driver fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史双引擎分支中 createDbDriver({dataDir}) 现默认PG且缺专用连接立即拒绝（不实例化旧驱动）；保留原 SQLite+PG 分类及覆盖，NOT_RUN。"
     },
     {
       "path": "tests/member-facts.test.ts",
@@ -1731,7 +1731,7 @@
       "path": "tests/member-lifecycle.test.ts",
       "scope": "legacy",
       "blob": "31be21a8bb5c26200d18cafb7269dfec1014b863",
-      "evidence": "静态引擎范围（NOT_RUN）：L51/216/232 SqliteDriver实际连接和重连；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L51/216/232 SqliteDriver实际连接和重连；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/memory-authority-envelope.test.ts",
@@ -1809,7 +1809,7 @@
       "path": "tests/memory-mcp.test.ts",
       "scope": "mixed",
       "blob": "e590ad65d7d804d56895494df7a3023300fe1c8d",
-      "evidence": "静态引擎范围（NOT_RUN）：L17–19 identityEngines 默认 SQLite+PG；L63–68 另注册实际默认 SQLite driver/reader；不可凭 PG 伴随文件将整文件划 PG；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L17–19 identityEngines 默认 SQLite+PG；L63–68 另注册实际默认 SQLite driver/reader；不可凭 PG 伴随文件将整文件划 PG；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L63 裸驱动现缺 PG 连接而拒绝，L68 旧 reader descriptor 现拒绝子进程装配；旧双引擎 fixture/真用例均保留，NOT_RUN。"
     },
     {
       "path": "tests/memory-object-native.test.ts",
@@ -1851,7 +1851,7 @@
       "path": "tests/memory-reader.test.ts",
       "scope": "legacy",
       "blob": "73833fd32fea9d7ec89080a92b3a210cb5c35c86",
-      "evidence": "静态引擎范围（NOT_RUN）：L18–19 实际 SQLite fixture，L130–402 全部数据库 reader/原生阻塞均 SQLite；另 L263 纯断言须保留覆盖，不意味着整文件可删；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L18–19 实际 SQLite fixture，L130–402 全部数据库 reader/原生阻塞均 SQLite；另 L263 纯断言须保留覆盖，不意味着整文件可删；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L108/240/287/300/328/348/360/401 旧 reader 装配及 L371 旧 readonly helper 现明确拒绝；历史库与纯值控制不改，本轮 NOT_RUN。"
     },
     {
       "path": "tests/memory-replay-postgres-core.test.ts",
@@ -1905,7 +1905,7 @@
       "path": "tests/memory-runtime.test.ts",
       "scope": "legacy",
       "blob": "8b50999612285d804b45deefb5e58cf30993a9e1",
-      "evidence": "静态引擎范围（NOT_RUN）：L13/25 两个数据库中立 mock runtime 用例，L47–53 唯一真实 driver 默认 SQLite（driver L106）；纯 runtime 用例需保留，不能整文件删除；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L13/25 两个数据库中立 mock runtime 用例，L47–53 唯一真实 driver 默认 SQLite（driver L106）；纯 runtime 用例需保留，不能整文件删除；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L49 裸驱动现缺 PG 连接而拒绝，L53 旧 reader descriptor 现拒绝；L13/25 纯控制原样保留，NOT_RUN。"
     },
     {
       "path": "tests/memory-service.test.ts",
@@ -1929,7 +1929,7 @@
       "path": "tests/memory-stdio.test.ts",
       "scope": "legacy",
       "blob": "fbd4077b35ee64fe90a476b932580a25a92d5d53",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerMemoryStdioCase(\"sqlite\")，helper L17–31,54–67 明确 driver 与 spawn 环境，PG 使用单独 schema 且不继承环境 DSN（PG 分支不执行）；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 仅 registerMemoryStdioCase(\"sqlite\")，helper L17–31,54–67 明确 driver 与 spawn 环境，PG 使用单独 schema 且不继承环境 DSN（PG 分支不执行）；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：registerMemoryStdioCase 的旧 SQLite 分支仍为历史源；普通 stdio loadConfig 与 worker 现拒绝旧驱动，NOT_RUN。"
     },
     {
       "path": "tests/memory-summary.test.ts",
@@ -2019,7 +2019,7 @@
       "path": "tests/org-authz.test.ts",
       "scope": "legacy",
       "blob": "8dcd6271f46feb1a173d3b1e937c38c4787b8bd1",
-      "evidence": "静态引擎范围（NOT_RUN）：L40 SqliteDriver实际授权 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L40 SqliteDriver实际授权 fixture；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/org-graph-budget.test.ts",
@@ -2037,7 +2037,7 @@
       "path": "tests/org-mutations.test.ts",
       "scope": "mixed",
       "blob": "c5204635dc4ee66b9d4323e4dcd9d79bee5045bf",
-      "evidence": "静态引擎范围（NOT_RUN）：L16–29 双引擎真实 driver fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L16–29 双引擎真实 driver fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史双引擎分支中 createDbDriver({dataDir}) 现默认PG且缺专用连接立即拒绝（不实例化旧驱动）；保留原 SQLite+PG 分类及覆盖，NOT_RUN。"
     },
     {
       "path": "tests/org-tree.test.ts",
@@ -2049,7 +2049,7 @@
       "path": "tests/overview-t4.test.ts",
       "scope": "legacy",
       "blob": "3df1eefc8c2a1ee264862b6548e5b09733646fbf",
-      "evidence": "静态引擎范围（NOT_RUN）：L32–252 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L32–252 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/persistence.test.ts",
@@ -2085,7 +2085,7 @@
       "path": "tests/policy-config-startup.test.ts",
       "scope": "mixed",
       "blob": "9bd2b58806970ef0817a8f54ee194b5bca7eb087",
-      "evidence": "静态引擎范围（NOT_RUN）：L16–32 双引擎 identityFixture 与对应启动配置；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L16–32 双引擎 identityFixture 与对应启动配置；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L24–43 同一 engine 的配置与stdio/HTTP启动；旧驱动路径现被普通入口拒绝，PG路径不变但本轮 NOT_RUN，仍 mixed 不因拒绝旧路径而提升。"
     },
     {
       "path": "tests/policy-config-storage.test.ts",
@@ -2181,13 +2181,13 @@
       "path": "tests/project-lifecycle.test.ts",
       "scope": "legacy",
       "blob": "2e6ac7b8588b71b81ed544a05a80aeffe61f0478",
-      "evidence": "静态引擎范围（NOT_RUN）：L34–273 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L34–273 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/projects-api.test.ts",
       "scope": "legacy",
       "blob": "ec066bb43fec3363dd404931c7c8ba0527e8a62e",
-      "evidence": "静态引擎范围（NOT_RUN）：L29 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L29 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/protocol-activate.test.ts",
@@ -2211,13 +2211,13 @@
       "path": "tests/resource-commit.test.ts",
       "scope": "mixed",
       "blob": "c5d49bb1eca44f9ca40866903d5caed84c819bf0",
-      "evidence": "静态引擎范围（NOT_RUN）：L12–15 双 driver，L27–57 双引擎 withDb；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L12–15 双 driver，L27–57 双引擎 withDb；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：历史双引擎分支中 createDbDriver({dataDir}) 现默认PG且缺专用连接立即拒绝（不实例化旧驱动）；保留原 SQLite+PG 分类及覆盖，NOT_RUN。"
     },
     {
       "path": "tests/resource-http-ws.test.ts",
       "scope": "legacy",
       "blob": "26677939608755576e521aca0198879e0a4f40dc",
-      "evidence": "静态引擎范围（NOT_RUN）：L15 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L15 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/resource-reconciliation.test.ts",
@@ -2229,7 +2229,7 @@
       "path": "tests/resource-stdio.test.ts",
       "scope": "legacy",
       "blob": "e18cfa5f51a4951cea815b2c02284d5e05bb45e6",
-      "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L25 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/resource-web-fixture.test.ts",
@@ -2253,7 +2253,7 @@
       "path": "tests/runtime-api.test.ts",
       "scope": "legacy",
       "blob": "9326f4778555b311987a0f9bc43039f641ca4dcd",
-      "evidence": "静态引擎范围（NOT_RUN）：L20 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L20 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/runtime-filesystem-boundary.test.ts",
@@ -2355,7 +2355,7 @@
       "path": "tests/settings-server.test.ts",
       "scope": "legacy",
       "blob": "9519a49ea56aaf9171e84dbe6614c04c41d30538",
-      "evidence": "静态引擎范围（NOT_RUN）：L58–114 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L58–114 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/settings-ui.test.ts",
@@ -2367,7 +2367,7 @@
       "path": "tests/settings.test.ts",
       "scope": "neutral",
       "blob": "28b7e3de3cdf22b837790c532ffd8c999b14b7d1",
-      "evidence": "静态引擎范围（NOT_RUN）：L9–46 loadConfig 和 buildEffectiveSettings 解析/脱敏，不启动连接；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L9–46 loadConfig 和 buildEffectiveSettings 解析/脱敏，不启动连接；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L9–46 旧显式 driver 配置的 loadConfig 现拒绝；纯白名单历史数据断言原样保留，NOT_RUN，既非PG运行资格也不删除。"
     },
     {
       "path": "tests/sidebar-directory-ui.test.ts",
@@ -2415,7 +2415,7 @@
       "path": "tests/sqlite-exec-counts.test.ts",
       "scope": "legacy",
       "blob": "0246b4498c9f61ab7edef9d53a176c6dee06cde1",
-      "evidence": "静态引擎范围（NOT_RUN）：L10 createDbDriver({dataDir}) 缺省 SQLite，实际事务/DDL；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L10 createDbDriver({dataDir}) 缺省 SQLite，实际事务/DDL；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L10 裸 createDbDriver(dataDir) 不再隐式实例化旧驱动；原 SQLite 事务/DDL 计数证据保留，NOT_RUN。"
     },
     {
       "path": "tests/sqlite-path-observation.test.ts",
@@ -2463,7 +2463,7 @@
       "path": "tests/static-stream-lifecycle.test.ts",
       "scope": "legacy",
       "blob": "db5e1efa5bfbe66e710a726b5357cf282951c9bb",
-      "evidence": "静态引擎范围（NOT_RUN）：L83 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L83 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/status-domain.test.ts",
@@ -2481,7 +2481,7 @@
       "path": "tests/status-loop.test.ts",
       "scope": "legacy",
       "blob": "aeb6a2ba56d3c1f9b8cd4fdc3466c8dc0a4ff33a",
-      "evidence": "静态引擎范围（NOT_RUN）：L31 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L31 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/status-ui.test.ts",
@@ -2493,13 +2493,13 @@
       "path": "tests/status-ws.test.ts",
       "scope": "legacy",
       "blob": "6d67c0164d4a7aa8812a05b44e0616c896158dc0",
-      "evidence": "静态引擎范围（NOT_RUN）：L27 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L27 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/storage-entrypoint-drain.test.ts",
       "scope": "legacy",
       "blob": "954d71cc457652548a8900fc9fc1a41eda569cf2",
-      "evidence": "静态引擎范围（NOT_RUN）：L73/167 SQLite实际control DB；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L73/167 SQLite实际control DB；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/storage-maintenance-admission.test.ts",
@@ -2535,7 +2535,7 @@
       "path": "tests/t5-restart-http.test.ts",
       "scope": "legacy",
       "blob": "0cc6cddf3f2a3b52c055d02ff3752835de334138",
-      "evidence": "静态引擎范围（NOT_RUN）：L109–185 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L109–185 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/t5-restart-recovery.test.ts",
@@ -2547,7 +2547,7 @@
       "path": "tests/t8-human-wake.test.ts",
       "scope": "legacy",
       "blob": "b9c37d793caffca273def0255e6067fd128bfe70",
-      "evidence": "静态引擎范围（NOT_RUN）：L71–126 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L71–126 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/takeover-evidence-verifier.test.ts",
@@ -2649,7 +2649,7 @@
       "path": "tests/tasks-service.test.ts",
       "scope": "mixed",
       "blob": "47a2fc9e070fe21b5a3ae0744dde2b8707446b33",
-      "evidence": "静态引擎范围（NOT_RUN）：L30–33 双 driver；L58/119 默认 SQLite，L120 PG真实竞争；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L30–33 双 driver；L58/119 默认 SQLite，L120 PG真实竞争；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：L30–33 fixture 默认旧引擎直接 SqliteDriver，L58/119 使用该历史 fixture，不是新连接工厂默认；旧分支 NOT_RUN，PG支线不因本次启动门取得运行资格。"
     },
     {
       "path": "tests/theme-preference.test.ts",
@@ -2799,13 +2799,13 @@
       "path": "tests/websocket.test.ts",
       "scope": "legacy",
       "blob": "0dffbfd070d75d6a87a15d75823f1d6405d2da28",
-      "evidence": "静态引擎范围（NOT_RUN）：L14 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L14 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/webui-e2e.test.ts",
       "scope": "legacy",
       "blob": "aa2b86006377aeb1a15083615e3e994f65ac5a1c",
-      "evidence": "静态引擎范围（NOT_RUN）：L65–315 自行构建临时 dist + startServer L65–70 手工 config 缺省 SQLite；环境 L241，真实 HTTP/重启；纯构建检查需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L65–315 自行构建临时 dist + startServer L65–70 手工 config 缺省 SQLite；环境 L241，真实 HTTP/重启；纯构建检查需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
     },
     {
       "path": "tests/work-event-lifecycle-postgres.test.ts",
