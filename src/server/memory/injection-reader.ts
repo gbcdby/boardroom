@@ -2,7 +2,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { MemoryConfig, MemoryInjection } from "../../shared/memory.ts";
-import { resolveMemoryConfig } from "../config.ts";
+import { requirePostgresRuntimeConnection, resolveMemoryConfig } from "../config.ts";
 import { unavailableMemory } from "./injection.ts";
 import { MemoryError } from "./errors.ts";
 import type { SqliteDatabaseDescriptor } from "../environment.ts";
@@ -24,6 +24,11 @@ interface Job { input: MemoryReadBinding; key: string; nonce: string; done: bool
 
 /** 每个 DbDriver 由装配层共享一个实例；这里不借主库连接，也不按 session 创建实例。 */
 export function createMemoryInjectionReader(options: MemoryInjectionReaderOptions): MemoryInjectionReader {
+  const connectionString = requirePostgresRuntimeConnection(options.database.kind,
+    options.database.kind === "postgres" ? options.database.connectionString : undefined);
+  // Keep the bound descriptor immutable across lazy child creation.
+  const database = Object.freeze({ kind: "postgres" as const, connectionString,
+    ...(options.database.kind === "postgres" && options.database.schema !== undefined ? { schema: options.database.schema } : {}) });
   const config = resolveMemoryConfig(options.config);
   const jobs = new Map<string, Job>(); const queue: Job[] = [];
   let child: ChildProcess | null = null; let ready = false; let retiring = false; let active: Job | null = null;
@@ -83,7 +88,7 @@ export function createMemoryInjectionReader(options: MemoryInjectionReaderOption
         if (!closed) { circuitUntil = Date.now() + 30000; failAll("memory_reader_exited"); }
         clearWatchdog(); child = null; ready = false; retiring = false; active = null;
       });
-      instance.send({ type: "init", database: options.database, config }, error => { if (error && child === instance) openCircuit("memory_reader_ipc_failed", true); });
+      instance.send({ type: "init", database, config }, error => { if (error && child === instance) openCircuit("memory_reader_ipc_failed", true); });
     } catch { openCircuit("memory_reader_process_failed", true); }
   }
   function pump(): void {

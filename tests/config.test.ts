@@ -1,4 +1,5 @@
 import test from "node:test";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile, realpath, readdir, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -255,5 +256,183 @@ test("JSON 语法错误不回显解析器附带的配置原文", async () => {
       assert.match(error.message, /config\.example\.json/);
       return true;
     });
+  });
+});
+
+test("PG-only admission rejects explicit legacy driver before selecting files or starting a worker", async () => {
+  await withTempDir(async (dir) => {
+    const homeDir = path.join(dir, "home");
+    await assert.rejects(loadConfig({ cwd: dir, homeDir,
+      env: { AGENT_STUDIO_DB_DRIVER: "sqlite", AGENT_STUDIO_PG_CONNECTION_STRING: pgUrl } }),
+      { name: "ConfigError", message: /仅支持 PostgreSQL/ });
+    await writeFile(path.join(dir, "config.json"), JSON.stringify({ dbDriver: "sqlite" }));
+    await assert.rejects(loadConfig({ cwd: dir, homeDir, env: {} }),
+      { name: "ConfigError", message: /仅支持 PostgreSQL/ });
+    assert.deepEqual(await readdir(dir), ["config.json"]);
+    assert.equal(await readFile(path.join(dir, "config.json"), "utf8"), JSON.stringify({ dbDriver: "sqlite" }));
+  });
+});
+
+test("PG-only admission rejects missing DSN and cached legacy or inconsistent descriptors", async () => {
+  const { resolveStartupEnvironment } = await import("../src/server/environment.ts");
+  await withTempDir(async dir => {
+    const homeDir = path.join(dir, "home");
+    const base = { port: 4317, dataDir: path.join(dir, "data"), heartbeat: { intervalMs: 1000, timeoutMs: 3000 }, configFile: null };
+    await assert.rejects(resolveStartupEnvironment({ cwd: dir, homeDir, config: base }),
+      { name: "ConfigError", message: /AGENT_STUDIO_PG_CONNECTION_STRING/ });
+    const raw = { ...base, pgConnectionString: pgUrl };
+    const pg = await resolveStartupEnvironment({ cwd: dir, homeDir, config: raw });
+    assert.equal(pg.databaseDescriptor.kind, "postgres");
+    assert.equal(pg.config.dbDriver, "postgres");
+    const stale = { ...pg, databaseDescriptor: { kind: "sqlite" as const, dataDir: base.dataDir,
+      sqlitePath: path.join(dir, "not-opened"), sourcePath: path.join(dir, "not-opened"), identity: null } };
+    await assert.rejects(resolveStartupEnvironment({ cwd: dir, homeDir, config: { ...raw, environment: stale } }),
+      { name: "ConfigError", message: /仅支持 PostgreSQL/ });
+    await assert.rejects(resolveStartupEnvironment({ cwd: dir, homeDir, config: {
+      ...raw, environment: { ...pg, databaseDescriptor: { kind: "postgres", connectionString: "postgres://not-the-selected-target" } },
+    } }), { name: "ConfigError", message: /不一致/ });
+    assert.deepEqual(await readdir(dir), []);
+  });
+});
+
+test("PG-only admission memory reader rejects a legacy descriptor without spawning a subprocess", async () => {
+  const { createMemoryInjectionReader } = await import("../src/server/memory/injection-reader.ts");
+  const { DEFAULT_MEMORY_CONFIG } = await import("../src/server/config.ts");
+  let spawned = false;
+  assert.throws(() => createMemoryInjectionReader({ database: { kind: "sqlite", sqlitePath: "never-opened" },
+    config: DEFAULT_MEMORY_CONFIG, spawnChild: () => { spawned = true; throw new Error("not allowed"); } }),
+    { name: "ConfigError", message: /仅支持 PostgreSQL/ });
+  assert.equal(spawned, false);
+  assert.throws(() => createMemoryInjectionReader({ database: { kind: "postgres", connectionString: " " },
+    config: DEFAULT_MEMORY_CONFIG }), { name: "ConfigError", message: /AGENT_STUDIO_PG_CONNECTION_STRING/ });
+});
+
+test("PG-only admission actual HTTP/stdio processes reject without opening files or importing old driver", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  await withTempDir(async dir => {
+    const entries = ["../src/server/index.ts", "../src/server/mcp/stdio.ts"];
+    for (const entry of entries) {
+      for (const legacy of [false, true]) {
+        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+          !name.startsWith("AGENT_STUDIO_") && !name.startsWith("PG") && name !== "BOARDROOM_HOME"));
+        env.BOARDROOM_HOME = path.join(dir, "home");
+        if (legacy) env.AGENT_STUDIO_DB_DRIVER = "sqlite";
+        const result = spawnSync(process.execPath, [fileURLToPath(new URL(entry, import.meta.url))],
+          { cwd: dir, env, input: "", encoding: "utf8", timeout: 12_000 });
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 1);
+        assert.equal(result.stdout, "");
+        assert.match(result.stderr, legacy ? /仅支持 PostgreSQL/ : /AGENT_STUDIO_PG_CONNECTION_STRING/);
+        assert.deepEqual(await readdir(dir), []);
+      }
+    }
+  });
+});
+
+test("PG-only admission direct HTTP service and raw child IPC cannot bypass the gate", async () => {
+  const { startServer } = await import("../src/server/server.ts");
+  const { createDbDriver } = await import("../src/server/db/driver.ts");
+  const { createLogger } = await import("../src/server/logger.ts");
+  const { fork } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const { DEFAULT_MEMORY_CONFIG } = await import("../src/server/config.ts");
+  await withTempDir(async dir => {
+    const config = { port: 0, dataDir: dir, heartbeat: { intervalMs: 1000, timeoutMs: 3000 }, configFile: null };
+    const logger = createLogger({ write() {} });
+    assert.throws(() => createDbDriver({ dataDir: dir }), { name: "ConfigError", message: /AGENT_STUDIO_PG_CONNECTION_STRING/ });
+    await assert.rejects(startServer({ config, logger }), { name: "ConfigError", message: /AGENT_STUDIO_PG_CONNECTION_STRING/ });
+    await assert.rejects(startServer({ config: { ...config, dbDriver: "sqlite" }, logger }),
+      { name: "ConfigError", message: /仅支持 PostgreSQL/ });
+    assert.deepEqual(await readdir(dir), []);
+    const child = fork(fileURLToPath(new URL("../src/server/memory/injection-reader-child.ts", import.meta.url)), [], {
+      cwd: dir, execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    const closed = once(child, "exit");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    try {
+      const response = once(child, "message");
+      child.send({ type: "init", database: { kind: "sqlite", sqlitePath: path.join(dir, "never-opened") }, config: DEFAULT_MEMORY_CONFIG });
+      const [message] = await Promise.race([response, closed.then(() => { throw new Error("child closed before rejection"); })]);
+      assert.deepEqual(message, { type: "error", code: "memory_reader_query_failed" });
+      child.disconnect();
+      assert.deepEqual(await closed, [0, null]);
+      assert.deepEqual(await readdir(dir), []);
+    } finally {
+      clearTimeout(timer);
+      if (child.exitCode === null && child.signalCode === null) { child.kill("SIGKILL"); await closed; }
+    }
+  });
+});
+
+test("PG-only admission snapshots cached descriptor and roots before caller mutation, and rechecks final driver seam", async () => {
+  const { resolveStartupEnvironment } = await import("../src/server/environment.ts");
+  const { storageClientDriverOptions } = await import("../src/server/storage/source-client.ts");
+  await withTempDir(async dir => {
+    const base = { port: 4317, dataDir: path.join(dir, "data"), heartbeat: { intervalMs: 1000, timeoutMs: 3000 },
+      configFile: null, dbDriver: "postgres" as const, pgConnectionString: pgUrl };
+    const cached = structuredClone(await resolveStartupEnvironment({ cwd: dir, homeDir: path.join(dir, "home"), config: base }));
+    const oldRoot = cached.paths.state.path;
+    const legacy = { kind: "sqlite" as const, dataDir: dir, sqlitePath: path.join(dir, "never-opened"),
+      sourcePath: path.join(dir, "never-opened"), identity: null };
+    const config = { ...base, port: 0, environment: cached };
+    const pending = resolveStartupEnvironment({ cwd: dir, config });
+    // Simulate a stale embedding caller replacing descriptor and roots between resolution and use.
+    Object.assign(cached, { databaseDescriptor: legacy, stateRoot: path.join(dir, "changed") });
+    Object.assign(cached.paths.state, { path: path.join(dir, "changed") });
+    Object.assign(config, { pgConnectionString: "postgres://wrong@127.0.0.1:1/wrong", port: 1234 });
+    const selected = await pending;
+    assert.equal(selected.databaseDescriptor.kind, "postgres");
+    assert.equal(selected.paths.state.path, oldRoot);
+    assert.equal(selected.stateRoot, oldRoot);
+    assert.equal(selected.config.port, 0, "legitimate caller port override was captured");
+    assert.equal(selected.config.pgConnectionString, pgUrl);
+    for (const value of [selected, selected.databaseDescriptor, selected.config, selected.config.heartbeat, selected.paths, selected.paths.state, selected.protectedPaths]) {
+      assert.ok(Object.isFrozen(value), "critical startup snapshot must be immutable");
+    }
+    assert.throws(() => storageClientDriverOptions({ ...selected, databaseDescriptor: legacy }, "test"), /仅支持 PostgreSQL/);
+    assert.throws(() => storageClientDriverOptions({ ...selected, config: {
+      ...selected.config, pgConnectionString: "postgres://wrong@127.0.0.1:1/wrong",
+    } }, "test"), /不一致/);
+    assert.equal(storageClientDriverOptions(selected, "test").dbDriver, "postgres");
+    assert.deepEqual(await readdir(dir), []);
+  });
+});
+
+test("PG-only admission migration failure recovery never asks to delete old data", async () => {
+  const { POSTGRES_MIGRATION_RECOVERY_MESSAGE } = await import("../src/server/server.ts");
+  assert.match(POSTGRES_MIGRATION_RECOVERY_MESSAGE, /PostgreSQL/);
+  assert.match(POSTGRES_MIGRATION_RECOVERY_MESSAGE, /schema/);
+  assert.match(POSTGRES_MIGRATION_RECOVERY_MESSAGE, /备份/);
+  assert.match(POSTGRES_MIGRATION_RECOVERY_MESSAGE, /不要删除.*旧.*数据/);
+  const source = await readFile(new URL("../src/server/server.ts", import.meta.url), "utf8");
+  assert.match(source, /throw new ServerStartupError\(POSTGRES_MIGRATION_RECOVERY_MESSAGE\)/);
+  assert.doesNotMatch(source, /删除该目录中的 agent-studio\.db/);
+});
+
+test("PG-only admission maintenance reopen retains resolved custom roots and bound PostgreSQL target", async () => {
+  const { resolveStartupEnvironment } = await import("../src/server/environment.ts");
+  await withTempDir(async dir => {
+    const home = path.join(dir, "custom-boardroom-home");
+    const dataDir = path.join(dir, "custom-runtime-root");
+    const first = await resolveStartupEnvironment({ cwd: dir, env: {
+      BOARDROOM_HOME: home, AGENT_STUDIO_DATA_DIR: dataDir,
+      AGENT_STUDIO_DB_DRIVER: "postgres", AGENT_STUDIO_PG_CONNECTION_STRING: pgUrl,
+    } });
+    const port = 49123;
+    const reopened = await resolveStartupEnvironment({ config: { ...first.config, port, environment: first } });
+    assert.equal(reopened.config.port, port);
+    assert.equal(reopened.config.dataDir, first.config.dataDir);
+    for (const key of ["homeRoot", "stateRoot", "skillsRoot", "memoryRoot", "runtimeRoot", "workspacesRoot", "artifactsRoot"] as const) {
+      assert.equal(reopened[key], first[key], key);
+    }
+    assert.deepEqual(reopened.paths, first.paths);
+    assert.deepEqual(reopened.protectedPaths, first.protectedPaths);
+    assert.deepEqual(reopened.databaseDescriptor, first.databaseDescriptor);
+    assert.ok(Object.isFrozen(reopened.databaseDescriptor));
+    assert.deepEqual(await readdir(dir), []);
+    const source = await readFile(new URL("../src/server/server.ts", import.meta.url), "utf8");
+    assert.match(source, /return startServer\(\{ \.\.\.options, config: \{ \.\.\.config, port, environment \} \}\)/,
+      "actual maintenance reopen must pass the frozen resolved environment");
   });
 });

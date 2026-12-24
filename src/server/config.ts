@@ -23,8 +23,23 @@ export const DEFAULT_CONFIG_FILE = "config.json";
 /** 持久化驱动种类（F1 #46）；与连接工厂的 DbDriver.kind 对应。 */
 export type DbDriverKind = "sqlite" | "postgres";
 
-/** F1 #46：默认持久化驱动；兼容 SQLite 必须在启动时显式选择。 */
+/** 普通服务仅启动 PostgreSQL；历史管理配置解析另保留。 */
 export const DEFAULT_DB_DRIVER: DbDriverKind = "postgres";
+
+/** 生产入口/后台读取共用的失败关闭门；不尝试连接、迁移或替换旧数据源。 */
+export function requirePostgresRuntimeConnection(kind: unknown, connectionString: unknown): string {
+  if (kind !== "postgres") throw new ConfigError(
+    "当前 Boardroom 运行仅支持 PostgreSQL；不会打开、迁移或删除旧本地数据库。",
+    "config_invalid",
+    "请明确设置 AGENT_STUDIO_DB_DRIVER=postgres 和 AGENT_STUDIO_PG_CONNECTION_STRING，或配置 dbDriver 与 pgConnectionString；保留旧数据并另行核对迁移方案。",
+  );
+  if (typeof connectionString !== "string" || !connectionString.trim()) throw new ConfigError(
+    "PostgreSQL 缺少 AGENT_STUDIO_PG_CONNECTION_STRING。",
+    "config_invalid", "请设置 AGENT_STUDIO_PG_CONNECTION_STRING 或配置 pgConnectionString；不会回退到本地数据库。",
+  );
+  return connectionString.trim();
+}
+
 
 /** 阶段 4 有效缺省；旧的手工 AppConfig 由 resolveMemoryConfig 补齐。 */
 export const DEFAULT_MEMORY_CONFIG: Readonly<MemoryConfig> = Object.freeze({

@@ -1,5 +1,6 @@
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { Client } from "pg";
+import { DEFAULT_DB_DRIVER, requirePostgresRuntimeConnection, ConfigError } from "../config.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readlink } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -94,8 +95,13 @@ export function runStorageWork<T>(db: DbDriver, operation: () => Promise<T>): Pr
 /** Tag every PG pool connection before it exists. A tag is an inventory key, never exit proof. */
 export function storageClientDriverOptions(environment: ResolvedBoardroomEnvironment, clientId: string): DbDriverOptions {
   const options = databaseDriverOptions(environment);
-  if (options.dbDriver !== "postgres") return options;
-  const url = new URL(options.pgConnectionString!);
+  const selected = requirePostgresRuntimeConnection(options.dbDriver, options.pgConnectionString);
+  const configured = requirePostgresRuntimeConnection(environment.config.dbDriver ?? DEFAULT_DB_DRIVER, environment.config.pgConnectionString);
+  if (selected !== configured) throw new ConfigError(
+    "PostgreSQL 配置与已解析数据源不一致；拒绝创建服务连接。", "config_invalid",
+    "请重新核对当前 PostgreSQL 配置并重新解析；不会自动切换数据源。",
+  );
+  const url = new URL(selected);
   url.searchParams.set("application_name", `boardroom-source:${clientId}`);
   return { ...options, pgConnectionString: url.toString() };
 }
@@ -198,7 +204,8 @@ interface ControlConnection {
 async function openControl(database: DatabaseDescriptor, clientId: string, requireBusiness = true): Promise<ControlConnection> {
   if (database.kind === "sqlite") {
     assertSqliteSourceUnchanged(database);
-    let db: Database.Database | null = new Database(database.sqlitePath, { fileMustExist: true, timeout: 0 });
+    const { default: SqliteDatabase } = await import("better-sqlite3");
+    let db: Database.Database | null = new SqliteDatabase(database.sqlitePath, { fileMustExist: true, timeout: 0 });
     try {
       assertSqliteSourceUnchanged(database);
       db.pragma("synchronous=FULL");
@@ -208,7 +215,7 @@ async function openControl(database: DatabaseDescriptor, clientId: string, requi
         async query(sql, params = []) {
           if (db) return db.prepare(sql).all(...params) as DbRow[];
           assertSqliteSourceUnchanged(database);
-          const diagnostic = new Database(database.sqlitePath, { readonly: true, fileMustExist: true, timeout: 0 });
+          const diagnostic = new SqliteDatabase(database.sqlitePath, { readonly: true, fileMustExist: true, timeout: 0 });
           try {
             diagnostic.pragma("query_only=ON");
             const rows = diagnostic.prepare(sql).all(...params) as DbRow[];
