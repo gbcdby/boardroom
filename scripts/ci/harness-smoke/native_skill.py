@@ -79,6 +79,32 @@ def validate_request(payload, protocol, marker, phase):
 MAX_SSE_LINE = 1024 * 1024
 MAX_SSE_BYTES = 16 * 1024 * 1024
 
+# Values are closed constants; no raw exception, event name or provider text is logged.
+RECEIPT_EVENT_TYPES = frozenset((
+    "message_start", "content_block_start", "content_block_delta", "content_block_stop",
+    "message_delta", "message_stop", "error", "response.created", "response.in_progress",
+    "response.output_item.added", "response.output_item.done", "response.content_part.added",
+    "response.content_part.done", "response.output_text.delta", "response.output_text.done",
+    "response.reasoning_text.delta", "response.completed", "response.failed", "response.incomplete",
+))
+RECEIPT_FAILURE_REASONS = frozenset((
+    "invalid SSE line", "invalid SSE frame", "event type mismatch", "postterminal or duplicate data",
+    "invalid text part", "invalid output item content", "provider error", "invalid message start",
+    "invalid block start", "invalid block kind", "invalid initial block content", "invalid block index",
+    "invalid delta", "delta/block mismatch", "invalid delta content", "invalid stop reason",
+    "invalid response identity or status", "invalid response progression", "invalid output item",
+    "invalid output index", "invalid completed item", "unfinished content part", "invalid content identity/index",
+    "invalid reasoning delta", "invalid content part kind", "invalid output delta", "invalid final output text",
+    "invalid part ordering", "invalid completed identity or status", "invalid completed output item",
+    "invalid native event ordering or kind",
+))
+
+def receipt_failure_reason(error):
+    if (type(error) is ValueError and len(error.args) == 1 and isinstance(error.args[0], str)
+            and error.args[0] in RECEIPT_FAILURE_REASONS):
+        return error.args[0]
+    return "malformed SSE payload"
+
 class StreamEvents:
     def __init__(self, receipt, protocol):
         self.r = receipt
@@ -103,6 +129,7 @@ class StreamEvents:
             if len(self.frame) != 2 or not self.frame[0].startswith(b"event: ") or not self.frame[1].startswith(b"data: "):
                 raise ValueError("invalid SSE frame")
             event_name = self.frame[0][7:-1].decode("ascii")
+            self.r["last_event"] = event_name if event_name in RECEIPT_EVENT_TYPES else "unknown"
             event = json.loads(self.frame[1][6:-1])
             self.frame.clear()
             if not isinstance(event, dict) or event.get("type") != event_name:
@@ -175,7 +202,13 @@ class StreamEvents:
                 return
             if kind == "message_delta" and self.stage == "body" and not self.blocks:
                 delta = e.get("delta")
-                if not isinstance(delta, dict) or delta.get("stop_reason") not in ("end_turn", "stop_sequence"):
+                reason = delta.get("stop_reason") if isinstance(delta, dict) else None
+                self.r["message_stop_reason"] = (reason if reason in
+                    ("end_turn", "stop_sequence", "max_tokens", "tool_use") else "other")
+                usage = e.get("usage")
+                count = usage.get("output_tokens") if isinstance(usage, dict) else None
+                self.r["provider_output_tokens"] = count if type(count) is int and 0 <= count <= 1000000 else None
+                if reason not in ("end_turn", "stop_sequence"):
                     raise ValueError("invalid stop reason")
                 self.stage = "delta"
                 return
@@ -320,7 +353,9 @@ def relay(upstream, protocol, marker, phase):
                                "complete": False, "eof": False, "terminal_events": 0, "text_events": 0,
                                "error_events": 0, "invalid_events": 0, "first_line_ms": None,
                                "eof_ms": None, "transport_error": False, "request_bytes": size,
-                               "max_tokens": cap if type(cap) is int else None, "stream_bytes": 0}
+                               "max_tokens": cap if type(cap) is int else None, "stream_bytes": 0,
+                               "last_event": None, "failure_reason": None,
+                               "message_stop_reason": None, "provider_output_tokens": None}
                     receipts.append(receipt)
                 req = Request("http://127.0.0.1:" + str(upstream) + self.path, body,
                               headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"})
@@ -342,8 +377,9 @@ def relay(upstream, protocol, marker, phase):
                             receipt["first_line_ms"] = round((time.monotonic() - started) * 1000)
                         try:
                             stream.feed(line)
-                        except (ValueError, TypeError, UnicodeError):
+                        except (ValueError, TypeError, UnicodeError) as error:
                             receipt["invalid_events"] += 1
+                            receipt["failure_reason"] = receipt_failure_reason(error)
                             raise
                         self.wfile.write(line)
                         self.wfile.flush()
