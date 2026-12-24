@@ -12,6 +12,39 @@ isolated() {
   env -i PATH=/usr/bin:/bin HOME="${phase_home:-$d/home}" CODEX_HOME="${phase_config:-$d/config}" "$@"
 }
 
+write_config() {
+  local mode=$1
+  case "$mode" in run|skill-negative|skill-positive) ;; *) return 2 ;; esac
+  local skill_features="" skill_tools=""
+  if [[ $mode == skill-* ]]; then
+    # Codex 0.179.0 advertises model-facing built-ins even with shell_tool
+    # disabled. Suppress their declarations at the source for the native
+    # zero-tool probe; do not rewrite provider requests in the relay.
+    skill_features=$'view_image = false\nmulti_agent = false\nmulti_agent_v2 = false\ngoals = false\nsend_message_to_user_async = false\n'
+    skill_tools=$'\n[tools.experimental_request_user_input]\nenabled = false\n'
+  fi
+  cat >"$phase_config/config.toml" <<EOF
+model = "$model"
+model_provider = "loopback"
+approval_policy = "never"
+sandbox_mode = "read-only"
+web_search = "disabled"
+check_for_update_on_startup = false
+[analytics]
+enabled = false
+[features]
+shell_tool = false
+${skill_features}[model_providers.loopback]
+name = "Local Qwen"
+base_url = "http://127.0.0.1:$HARNESS_PORT/v1"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
+EOF
+  if [[ -n $skill_tools ]]; then printf '%s' "$skill_tools" >>"$phase_config/config.toml"; fi
+}
+
 case $1 in
 install)
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || exit 2
@@ -44,25 +77,7 @@ run|skill-negative|skill-positive)
     git -C "$phase_work" init -q
     prompt=$(python3 "$(dirname -- "$0")/../native_skill.py" "$phase_work" "${1#skill-}" codex)
   fi
-  cat >"$phase_config/config.toml" <<EOF
-model = "$model"
-model_provider = "loopback"
-approval_policy = "never"
-sandbox_mode = "read-only"
-web_search = "disabled"
-check_for_update_on_startup = false
-[analytics]
-enabled = false
-[features]
-shell_tool = false
-[model_providers.loopback]
-name = "Local Qwen"
-base_url = "http://127.0.0.1:$HARNESS_PORT/v1"
-wire_api = "responses"
-requires_openai_auth = false
-request_max_retries = 0
-stream_max_retries = 0
-EOF
+  write_config "$1"
   cd "$phase_work"
   output="$d/codex"; [[ $1 != skill-* ]] || output="$d/$1"
   rc=0

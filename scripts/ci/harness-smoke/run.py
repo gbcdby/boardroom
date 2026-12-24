@@ -203,8 +203,17 @@ def run_harness(ident, protocol, *, skill=False):
                             env["HARNESS_MARKER"] = marker
                             with native_skill.relay(port, protocol, marker, skill_phase) as proxy:
                                 env["HARNESS_PORT"] = str(proxy.server_port)
-                                result = invoke("skill-" + skill_phase, 220)
-                                verify_count(model_log, i)
+                                try:
+                                    result = invoke("skill-" + skill_phase, 220)
+                                    verify_count(model_log, i)
+                                except BaseException:
+                                    # Emit sanitized receipt even when the adapter or generation count fails.
+                                    # Keep the original failure rather than replacing it with diagnostics.
+                                    try:
+                                        proxy.verify()
+                                    except ValueError:
+                                        pass
+                                    raise
                                 proxy.verify()
                                 result.check_returncode()
                         print(f"HARNESS_NATIVE_SKILL_PASS id={ident} scope=synthetic-text-only", flush=True)

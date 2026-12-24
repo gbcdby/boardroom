@@ -100,6 +100,49 @@ class HarnessContracts(unittest.TestCase):
             log.write_text("x | prompt eval time = 20ms\nx |        eval time = 30ms\n")
             self.assertEqual(run.generation_count(log), 1)
 
+    def test_codex_skill_only_config_disables_builtin_tool_declarations(self):
+        # Execute the actual TOML-writing function without launching an agent,
+        # provider, or installer. The relay still independently requires zero
+        # declared tools and checks native marker provenance on real requests.
+        source = (run.ROOT / "adapters/codex.sh").read_text()
+        start = source.index("write_config() {")
+        end = source.index("\ncase $1 in", start)
+        function = source[start:end]
+        expected_features = (
+            "view_image = false", "multi_agent = false", "multi_agent_v2 = false",
+            "goals = false", "send_message_to_user_async = false",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "config.toml"
+            for mode in ("run", "skill-negative", "skill-positive", "unknown"):
+                if config.exists():
+                    config.unlink()
+                script = (
+                    "set -euo pipefail\n" + function
+                    + '\nphase_config="$1"; model=qwen-local; HARNESS_PORT=12345\n'
+                    + 'write_config "$2"\n'
+                )
+                checked = subprocess.run(
+                    ["bash", "-c", script, "config-probe", directory, mode],
+                    text=True, capture_output=True, check=False,
+                )
+                with self.subTest(mode=mode):
+                    if mode == "unknown":
+                        self.assertNotEqual(checked.returncode, 0)
+                        self.assertFalse(config.exists())
+                        continue
+                    self.assertEqual(checked.returncode, 0, checked.stderr)
+                    body = config.read_text()
+                    self.assertIn("shell_tool = false\n", body)
+                    self.assertIn('web_search = "disabled"\n', body)
+                    self.assertIn('base_url = "http://127.0.0.1:12345/v1"\n', body)
+                    for feature in expected_features:
+                        self.assertEqual(feature in body, mode != "run")
+                    self.assertEqual(
+                        "[tools.experimental_request_user_input]\nenabled = false" in body,
+                        mode != "run",
+                    )
+
     def test_codex_receipt_rejects_tool_failure_and_unknown_warning(self):
         source = (run.ROOT / "adapters/codex.sh").read_text()
         validator = source.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
@@ -154,6 +197,78 @@ class HarnessContracts(unittest.TestCase):
                     checked = subprocess.run(["python3", "-c", validator, str(path), "EXPECTED"],
                                              text=True, capture_output=True, check=False)
                     self.assertEqual(checked.returncode == 0, expected, checked.stderr)
+
+
+    def test_native_skill_relay_completion(self):
+        import contextlib, http.server, http.client, io, socket, threading, urllib.request
+        marker="BOARDROOM_"+"0"*24
+        def E(k,**kw): return (f"event: {k}\ndata: "+json.dumps({"type":k,**kw})+"\n\n").encode()
+        mstart=E("message_start",message={"id":"m1","type":"message","role":"assistant","content":[]})
+        mtext=E("content_block_start",index=0,content_block={"type":"text","text":""})+E("content_block_delta",index=0,delta={"type":"text_delta","text":"NONE"})+E("content_block_stop",index=0)
+        mend=E("message_delta",delta={"stop_reason":"end_turn"})+E("message_stop")
+        m=mstart+b":\n\n"+mtext+mend
+        rid={"id":"r1","status":"in_progress"}
+        r0=E("response.created",response=rid)+E("response.in_progress",response=rid)
+        part={"type":"output_text","text":"NONE"}
+        item={"type":"message","id":"o1","status":"completed","content":[part]}
+        def R(k,**kw): return E(k,output_index=0,content_index=0,item_id="o1",**kw)
+        r1=E("response.output_item.added",output_index=0,item={"type":"message","id":"o1","status":"in_progress"})+R("response.content_part.added",part={"type":"output_text","text":""})+R("response.output_text.delta",delta="NONE")+R("response.output_text.done",text="NONE")+R("response.content_part.done",part=part)+E("response.output_item.done",output_index=0,item=item)
+        r2=E("response.completed",response={"id":"r1","status":"completed","output":[item]})
+        thinking=E("content_block_start",index=0,content_block={"type":"thinking","thinking":""})+E("content_block_delta",index=0,delta={"type":"thinking_delta","thinking":"internal"})+E("content_block_delta",index=0,delta={"type":"signature_delta","signature":""})+E("content_block_stop",index=0)
+        mt1=mtext.replace(b'"index": 0',b'"index": 1')
+        reasoning_item={"id":"think","type":"reasoning","status":"completed"}
+        reasoning=E("response.output_item.added",output_index=0,item={**reasoning_item,"status":"in_progress"})+E("response.reasoning_text.delta",output_index=0,content_index=0,item_id="think",delta="internal")+E("response.output_item.done",output_index=0,item=reasoning_item)
+        rtext1=r1.replace(b'"output_index": 0',b'"output_index": 1')
+        rdone2=E("response.completed",response={"id":"r1","status":"completed","output":[reasoning_item,item]})
+        cases=[("messages",mstart+thinking+mt1+mend,True,0),("responses",r0+reasoning+rtext1+rdone2,True,0),("messages",E("message_start")+mtext+mend,False,0),("messages",mstart+mtext+mtext+mend,False,0),("messages",mstart+thinking.replace(b'"signature": ""',b'"signature": 1')+mt1+mend,False,0),("responses",E("response.created",response=rid)+E("response.in_progress",response={"id":"wrong","status":"in_progress"})+r1+r2,False,0),("responses",r0+r1+r1+r2,False,0),("responses",r0+r1.replace(b'"item_id": "o1"',b'"item_id": "bad"')+r2,False,0),("responses",r0+r1.replace(b'"delta": "NONE"',b'"delta": 123')+r2,False,0),("responses",r0+r1+r2.replace(b'"id": "r1"',b'"id": "bad"'),False,0),("responses",r0+r1+r2.replace(b'"text": "NONE"',b'"text": "wrong"'),False,0),("responses",r0+reasoning+E("response.completed",response={"id":"r1","status":"completed","output":[reasoning_item]}),False,0),("messages",m,True,0),("responses",r0+r1+r2,True,0),("messages",mstart+mtext,False,0),("messages",mstart+mend,False,0),("messages",m+E("error"),False,0),("messages",m+E("message_stop"),False,0),("messages",m+E("response.completed",response={"status":"completed"}),False,0),("messages",m+b'data:{"type":"error"}\n\n',False,0),("messages",m+b'data:',False,0),("messages",m[:-1],False,0),("messages",mstart+b'event: content_block_start\ndata: {"type":"content_block_start"}\ndata: {"type":"content_block_start"}\n\n'+mtext+mend,False,0),("messages",mstart+E("unknown")+mtext+mend,False,0),("messages",mstart+b'event: content_block_start\ndata: '+b'x'*(1024*1024)+b'\n\n',False,0),("responses",r0+r1+E("response.completed",response={"status":"incomplete"}),False,0),("responses",r0+r1+r2+b'data: [DONE]\n\n',False,0),("messages",m,False,100),("messages",mstart+E("content_block_start",index=0,content_block={"type":"text","text":""})+E("content_block_delta",index=0,delta={"type":"text_delta","text":" "})+E("content_block_stop",index=0)+mend,False,0)]
+        for protocol,body,expected,extra in cases:
+         class U(http.server.BaseHTTPRequestHandler):
+          def do_POST(self):
+           self.rfile.read(int(self.headers["Content-Length"]))
+           self.send_response(200);self.send_header("Content-Type","text/event-stream")
+           self.send_header("Content-Length",str(len(body)+extra));self.end_headers();self.wfile.write(body)
+          def log_message(self,*a):pass
+         with http.server.ThreadingHTTPServer(("127.0.0.1",0),U) as u:
+          t=threading.Thread(target=u.serve_forever,daemon=True);t.start()
+          try:
+           with native_skill.relay(u.server_port,protocol,marker,"negative") as p:
+            q=urllib.request.Request(f"http://127.0.0.1:{p.server_port}/v1/{protocol}",b'{"stream":true}')
+            with urllib.request.urlopen(q,timeout=3) as response:
+             got=response.read()
+            if expected: assert got==body
+            try:p.verify();actual=True
+            except ValueError:actual=False
+            assert actual==expected,(protocol,body,actual)
+          finally:u.shutdown();t.join()
+        for bad in ({},None,False,"",0):
+         try:native_skill.validate_request({"stream":True,"tools":bad},"messages",marker,"negative")
+         except ValueError:pass
+         else:raise AssertionError(bad)
+
+        # Real second POST contains headers but no body. It must be rejected
+        # immediately, not remain invisible while waiting for its body.
+        class Blocked(http.server.BaseHTTPRequestHandler):
+         def do_POST(self):
+          self.rfile.read(int(self.headers["Content-Length"]))
+          self.send_response(200);self.send_header("Content-Type","text/event-stream");self.end_headers();self.wfile.write(m)
+         def log_message(self,*a):pass
+        with http.server.ThreadingHTTPServer(("127.0.0.1",0),Blocked) as u:
+         t=threading.Thread(target=u.serve_forever,daemon=True);t.start()
+         try:
+          with native_skill.relay(u.server_port,"messages",marker,"negative") as p:
+           q=urllib.request.Request(f"http://127.0.0.1:{p.server_port}/v1/messages",b'{"stream":true}')
+           with urllib.request.urlopen(q,timeout=3) as response: assert response.read()==m
+           with socket.create_connection(("127.0.0.1",p.server_port),timeout=3) as second:
+            second.sendall(b"POST /v1/messages HTTP/1.0\r\nContent-Length: 10000\r\n\r\n")
+            assert second.recv(1)==b""
+           out=io.StringIO()
+           with contextlib.redirect_stdout(out):
+            with self.assertRaises(ValueError): p.verify()
+           receipt=json.loads(out.getvalue())
+           self.assertEqual(receipt["attempts"],2)
+           self.assertEqual(receipt["active"],0)
+           self.assertEqual(receipt["rejected_requests"],1)
+         finally: u.shutdown();t.join()
 
 
 if __name__ == "__main__":
