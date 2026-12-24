@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 474,
-  "digest": "9687d54ae57a219c075c0fbdb215372fd94343f2c376fe0605f5bd8e7a8dc952",
+  "count": 475,
+  "digest": "ea7fc48dc749e800082b894117693282988c6a6faccc7f6a65946555a0ed1db4",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -2056,6 +2056,12 @@
       "scope": "legacy",
       "blob": "90e80c330b35b141a9ece975c0ca92757a8453c3",
       "evidence": "静态引擎范围（NOT_RUN）：L23/55/81/93 SqliteDriver 实际创建/重开/reader；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/pg-takeover-key-plan.test.ts",
+      "scope": "neutral",
+      "blob": "ee3031d72f2acce42eb24d74b29b28cd36a89a72",
+      "evidence": "静态引擎范围（NOT_RUN，非执行资格）：仅 Node 标准库、纯值 PG 目录意图/事实比较/矩阵与固定 JSON；无 DB 驱动、连接、构造、执行或引擎包。固定源依赖 blobs：src/server/identity/pg-takeover-key-plan.ts=ca06b7c1a5db6eab36b7dc4f52d0f07f0ae1cd90；src/server/identity/internal/m2-durable-catalog.json=d9dba51daf7503a8dc4bb724f4430b734fb5ecfe。当前 PG policy 未解析，实际 DB NOT_RUN。"
     },
     {
       "path": "tests/phase5-concurrency-matrix.test.ts",
