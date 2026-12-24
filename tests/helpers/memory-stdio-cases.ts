@@ -1,5 +1,5 @@
 import test from "node:test";
-import { Client } from "pg";
+import { Client } from "../../src/server/db/pg-client.ts";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";

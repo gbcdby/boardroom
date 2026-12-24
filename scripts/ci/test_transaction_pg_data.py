@@ -24,7 +24,7 @@ class TransactionContracts(unittest.TestCase):
                 'transaction_service_id': '1234', 'transaction_postmaster_started': 'fixed time'}
 
     def test_fixed_roster_bootstrap_and_scrubbed_scope(self):
-        self.assertEqual(ci.DATA_JOBS, {'memory-data':'postgres-memory-data','transaction-data':'postgres-transaction-data','decision-data':'postgres-decision-data'})
+        self.assertEqual(ci.DATA_JOBS, {'memory-reader-data':'postgres-memory-reader-data','memory-data':'postgres-memory-data','transaction-data':'postgres-transaction-data','decision-data':'postgres-decision-data'})
         self.assertEqual(LANE['groups'],ROOTS)
         self.assertEqual(sum(ci.TRANSACTION_TESTS.values()),11)
         self.assertEqual(list(ci.MEMORY_TESTS.values()),[16,6,14,2])

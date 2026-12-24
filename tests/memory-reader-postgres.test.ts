@@ -4,7 +4,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
+import { Client } from "../src/server/db/pg-client.ts";
 import { DEFAULT_MEMORY_CONFIG } from "../src/server/config.ts";
 import { createMemoryInjectionReader } from "../src/server/memory/injection-reader.ts";
 import { withCleanup } from "./helpers/memory-reader-observer.ts";
@@ -53,7 +53,8 @@ test(`postgres R-P4-S-003/C-S-001 URI override=${overrideUri}：真实 lock_time
   const children: ChildProcess[] = [];
   const reader = createMemoryInjectionReader({ database: readerDatabase(connectionString, schema), config: DEFAULT_MEMORY_CONFIG,
     spawnChild: () => { const child = fork(fileURLToPath(new URL("../src/server/memory/injection-reader-child.ts", import.meta.url)), [],
-      { execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"] }); children.push(child); return child; } });
+      { execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
+        env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) } }); children.push(child); return child; } });
   const input = { memberId: "member", projectId: "project", membershipRevision: 1, bindingGeneration: "1" };
   try {
     assert.equal((await reader.readOwn(input)).state, "available");

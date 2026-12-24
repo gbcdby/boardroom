@@ -76,9 +76,35 @@ DECISION_PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_iso
                       'tests/helpers/decisions-purge-cases.ts', 'tests/helpers/decisions-repository-cases.ts',
                       'tests/helpers/decisions-database-fixture.ts', 'tests/helpers/decision-domain-fixture.ts',
                       'src/server/db/driver.ts', 'src/server/tasks/service.ts', 'src/server/tasks/candidate.ts')
+READER_ENTRY = 'memory-reader-data'
+READER_GROUPS = {
+    'reader': ('tests/memory-reader-postgres.test.ts', 4),
+    'runtime': ('tests/memory-runtime-postgres.test.ts', 1),
+    'stdio': ('tests/memory-stdio-postgres.test.ts', 1),
+}
+READER_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_memory_reader_pg'
+READER_GUARD = 'scripts/ci/memory-reader-pg-no-engine.cjs'
+READER_PREP = 'scripts/ci/verify-memory-reader-private-service.mjs'
+READER_PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
+                    'scripts/ci/pg_dependency_guard.py', 'scripts/ci/verify-pg-fixture.mjs',
+                    READER_PREP, READER_GUARD, 'scripts/ci/memory-reader-spawn-contract.cjs',
+                    'scripts/ci/test_memory_reader_pg_data.py', 'scripts/ci/test-memory-reader-spawn-contract.cjs',
+                    *(path for path, _ in READER_GROUPS.values()),
+                    'tests/helpers/memory-reader-observer.ts', 'tests/helpers/memory-stdio-cases.ts',
+                    'tests/helpers/memory-runtime-reader-case.ts',
+                    'src/server/memory/injection-reader.ts', 'src/server/memory/injection-reader-child.ts',
+                    'src/server/db/pg-client.ts', 'src/server/mcp/stdio.ts',
+                    'src/server/memory/runtime.ts', 'src/server/config.ts', 'src/server/environment.ts',
+                    'src/server/db/driver.ts', 'src/server/db/drivers/postgres.ts',
+                    'src/server/storage/source-client.ts')
+# The only owner-control Issue for this lane; workflow_dispatch is always denied.
+READER_OWNER_ISSUE = (538, 7255678466)
 # Fixed source-owned roster, not a runtime selector or command input. All
 # lanes share the same isolation/bounds; keep Memory's existing receipt keys.
 DATA_LANES = {
+    READER_ENTRY: {'groups': READER_GROUPS, 'url': READER_URL, 'database': 'boardroom_memory_reader_pg',
+                   'protected': READER_PROTECTED, 'key': 'memory_reader', 'guard_env': 'BOARDROOM_MEMORY_READER_GUARD_LOG',
+                   'guard': READER_GUARD, 'prep': READER_PREP},
     MEMORY_ENTRY: {'groups': MEMORY_GROUPS, 'url': MEMORY_URL, 'database': 'boardroom_memory_pg',
                    'protected': MEMORY_PROTECTED, 'key': 'memory', 'guard_env': 'BOARDROOM_MEMORY_GUARD_LOG'},
     TRANSACTION_ENTRY: {'groups': TRANSACTION_GROUPS, 'url': TRANSACTION_URL, 'database': 'boardroom_transaction_pg',
@@ -257,7 +283,8 @@ def command_for(entry, partition=None):
         guard_env = lane['guard_env']
         output = f'.agent-output/linux-ci-isolation/{entry}'
         guard = output + '/guard'
-        options = f'--no-experimental-sqlite --require=$PWD/{MEMORY_GUARD}'
+        guard_source, prep = lane.get('guard', MEMORY_GUARD), lane.get('prep', MEMORY_PREP)
+        options = f'--no-experimental-sqlite --require=$PWD/{guard_source}'
         commands = [f'mkdir -p {output}/tap {output}/service {guard}']
         for label, expression in (
             ('cjs', "require('better-sqlite3')"),
@@ -270,16 +297,24 @@ def command_for(entry, partition=None):
                          f'{guard_env}="$PWD/{log}" NODE_OPTIONS="{options}" node -e "{expression}"',
                          'canary_rc=$?', 'set -e', 'test "$canary_rc" -eq 97']
         for label, (path, _) in lane['groups'].items():
+            def service_command(boundary):
+                cmd = f'node {prep} {label}-{boundary} {output}/service/{label}-{boundary}.json'
+                if entry != READER_ENTRY:
+                    return [cmd]
+                log = f'{guard}/{label}-{boundary}.log'
+                return [f'install -m 0600 /dev/null {log}',
+                        f'{guard_env}="$PWD/{log}" NODE_OPTIONS="{options}" {cmd}']
             base = Path(path).name
             log = f'{guard}/{base}.log'
             commands += [
-                f'node {MEMORY_PREP} {label}-before {output}/service/{label}-before.json',
+                *service_command('before'),
                 f'install -m 0600 /dev/null {log}', 'set +e',
-                f'{guard_env}="$PWD/{log}" NODE_OPTIONS="{options}" '
-                f'node --test --test-concurrency=1 --test-reporter=tap {path} '
+                f'{guard_env}="$PWD/{log}" NODE_OPTIONS="{options}" ' +
+                (f'node --test-reporter=tap {path} ' if entry == READER_ENTRY else
+                 f'node --test --test-concurrency=1 --test-reporter=tap {path} ') +
                 f'2>&1 | tee {output}/tap/{base}.tap',
                 'test_rc=$?', 'set -e',
-                f'node {MEMORY_PREP} {label}-after {output}/service/{label}-after.json',
+                *service_command('after'),
                 'test "$test_rc" -eq 0',
             ]
         return '\n'.join(commands)
@@ -1554,15 +1589,80 @@ def candidate_tap_receipts(workspace, entry, uid):
     return rows
 
 
+def reader_guard_receipt(payload, name, canary):
+    # Actual observed startup/launch/reap graph. No credential or IPC body.
+    def reject():
+        raise IsolationError('Invalid fixed Memory reader process graph')
+    if not payload.endswith(b'\n'):
+        reject()
+    def valid_pid(value):
+        return re.fullmatch(r'[1-9][0-9]{0,6}', value) and int(value) <= 4194304
+    startup, launch, reaped, clean, attempts = {}, {}, {}, {}, []
+    for line in payload.decode('ascii').splitlines():
+        parts = line.split(':')
+        if len(parts) < 3 or not valid_pid(parts[1]) or parts[2] not in ('runner','test','stdio','reader'):
+            reject()
+        kind, pid, role = parts[:3]
+        if kind == 'startup' and len(parts) == 5 and pid not in startup and valid_pid(parts[3]) and re.fullmatch(r'[1-9][0-9]{0,19}', parts[4]):
+            if role in ('reader','stdio') and parts[3] not in startup:
+                reject()
+            startup[pid] = (role, parts[3], parts[4])
+        elif kind == 'attempt' and len(parts) == 3 and pid in startup and startup[pid][0] == role:
+            attempts.append((pid, role))
+        elif kind == 'clean' and len(parts) == 3 and pid in startup and startup[pid][0] == role:
+            clean[pid] = clean.get(pid, 0) + 1
+        elif kind in ('launch','reaped') and len(parts) == (5 if kind == 'launch' else 6):
+            child_role, child = parts[3:5]
+            target = launch if kind == 'launch' else reaped
+            if (pid not in startup or startup[pid][0] != role or
+                (kind == 'launch' and clean.get(pid, 0) <= sum(row[0] == pid for row in launch.values())) or
+                (kind == 'reaped' and (child not in launch or child not in startup))):
+                reject()
+            if not valid_pid(child) or child in target or child_role not in ('stdio','reader') or (kind == 'reaped' and (parts[5] not in ('zero','SIGTERM','SIGKILL') or (child_role == 'stdio' and parts[5] != 'zero'))):
+                reject()
+            target[child] = (pid, role, child_role)
+        else:
+            reject()
+    if any(pid == row[1] for pid,row in startup.items()):
+        reject()
+    if canary:
+        if len(startup) != 1 or len(attempts) != 1 or attempts[0] != (next(iter(startup)), 'runner') or launch or reaped or clean:
+            reject()
+        return {'startups': 1, 'children': 0, 'attempts': 1}
+    if re.fullmatch(r'(reader|runtime|stdio)-(before|after)\.log', name):
+        if len(startup) != 1 or next(iter(startup.values()))[0] != 'runner' or attempts or launch or reaped or clean:
+            reject()
+        return {'startups': 1, 'children': 0, 'attempts': 0}
+    expected_readers = {'memory-reader-postgres.test.ts.log': 6, 'memory-runtime-postgres.test.ts.log': 1, 'memory-stdio-postgres.test.ts.log': 1}.get(name)
+    if expected_readers is None or attempts or launch != reaped:
+        reject()
+    by_role = {r: {pid for pid, row in startup.items() if row[0] == r} for r in ('runner','test','reader','stdio')}
+    if by_role['runner'] or len(by_role['test']) != 1 or len(by_role['reader']) != expected_readers or len(by_role['stdio']) != (1 if name == 'memory-stdio-postgres.test.ts.log' else 0):
+        reject()
+    test = next(iter(by_role['test']))
+    if startup[test][1] in startup or set(launch) != by_role['reader'] | by_role['stdio']:
+        reject()
+    expected_clean = {}
+    for child, (parent, role, child_role) in launch.items():
+        expected_parent = next(iter(by_role['stdio'])) if child_role == 'reader' and by_role['stdio'] else test
+        if parent != expected_parent or startup[child][:2] != (child_role, parent) or startup[parent][0] != role or int(startup[child][2]) < int(startup[parent][2]):
+            reject()
+        expected_clean[parent] = expected_clean.get(parent, 0) + 1
+    if clean != expected_clean:
+        reject()
+    return {'startups': len(startup), 'children': len(startup)-1, 'readers': expected_readers, 'attempts': 0}
+
+
 def data_receipts(entry, workspace, request, uid):
     lane = DATA_LANES[entry]
     key = lane['key']
     if request.get('entry') != entry:
         raise IsolationError('Fixed data receipt entry mismatch')
     output = workspace / '.agent-output/linux-ci-isolation' / entry
-    guard_path = workspace / MEMORY_GUARD
+    guard_source = lane.get('guard', MEMORY_GUARD)
+    guard_path = workspace / guard_source
     if (guard_path.resolve(strict=True) != guard_path or not guard_path.is_file() or
-        guard_path.lstat().st_nlink != 1 or digest(guard_path) != request['protected_sha256'][MEMORY_GUARD]):
+        guard_path.lstat().st_nlink != 1 or digest(guard_path) != request['protected_sha256'][guard_source]):
         raise IsolationError('Fixed data guard source identity changed')
     guards, taps, services = output / 'guard', output / 'tap', output / 'service'
     for directory in (workspace / '.agent-output', output.parent, output, guards, taps, services):
@@ -1588,6 +1688,8 @@ def data_receipts(entry, workspace, request, uid):
     def guard(name, canary):
         payload, receipt = bounded(guards, name, 65536)
         rows = payload.decode('ascii').splitlines()
+        if entry == READER_ENTRY:
+            return receipt | reader_guard_receipt(payload, name, canary)
         if not payload.endswith(b'\n') or not all(re.fullmatch(r'(startup|child|attempt):[1-9][0-9]{0,9}', row) for row in rows):
             raise IsolationError('Malformed Fixed data guard receipt')
         if canary:
@@ -1629,13 +1731,16 @@ def data_receipts(entry, workspace, request, uid):
                         'schemas': ['public'], 'roles': ['boardroom'], 'publicObjects': 0}
             if value != expected or any(type(value[k]) is not int for k in ('otherClients', 'prepared', 'publicObjects')):
                 raise IsolationError('Fixed data exact service identity or cleanup failed')
+            if entry == READER_ENTRY:
+                fingerprint['guard'] = guard(phase + '.log', False)
             readback[phase] = fingerprint
     if ({p.name for p in guards.iterdir()} != {'canary-' + label + '.log' for label in canaries} |
-            {Path(path).name + '.log' for path in tests} or
+            {Path(path).name + '.log' for path in tests} |
+            ({phase + '.log' for phase in readback} if entry == READER_ENTRY else set()) or
         {p.name for p in taps.iterdir()} != {Path(path).name + '.tap' for path in tests} or
         {p.name for p in services.iterdir()} != {phase + '.json' for phase in readback}):
         raise IsolationError('Unexpected or missing Fixed data receipt file')
-    return {'scope': entry, 'guard_sha256': request['protected_sha256'][MEMORY_GUARD],
+    return {'scope': entry, 'guard_sha256': request['protected_sha256'][guard_source],
             'canaries': canaries, 'tests': tests, 'service_readback': readback}
 
 
@@ -1675,7 +1780,7 @@ def verify_data_result(entry):
         fixture.get('role') != 'read-only-owned-' + key + '-service-preflight' or fixture.get('ports') != ['127.0.0.1:55432'] or
         cleanup != {'run_id': run_id, 'attempt': attempt, 'checked_entries': [entry], 'errors': [], 'status': 'PASS'}):
         raise IsolationError('Fixed data lifecycle or final cleanup did not pass')
-    if entry in (TRANSACTION_ENTRY, DECISION_ENTRY):
+    if entry in (TRANSACTION_ENTRY, DECISION_ENTRY, READER_ENTRY):
         # Independently require the actual child identity and fixture evidence
         # in the imported raw bundle, not just the supervisor's exit code.
         actual = read_json(output / entry / 'child-identity.json')
@@ -1841,7 +1946,7 @@ def candidate_receipt(entry, source, temporary, run_id, attempt):
 
 def require_owned_pg_issue(job):
     """Revalidate the true bounded event, never spoof workflow_dispatch."""
-    expected = {'postgres-regressions': (519, 7248061001),
+    expected = {'postgres-memory-reader-data': READER_OWNER_ISSUE, 'postgres-regressions': (519, 7248061001),
                 'postgres-memory-data': (520, 7248061300),
                  'postgres-transaction-data': (529, 7250578916),
                  'postgres-decision-data': (532, 7251325114)}.get(job)
@@ -1896,6 +2001,8 @@ def hosted_context(entry):
         }.items()):
             raise IsolationError('Fixed main PG runner requires the exact owner main job')
         event = os.environ.get('GITHUB_EVENT_NAME')
+        if job == 'postgres-memory-reader-data' and event != 'issues':
+            raise IsolationError('Memory reader lane requires exact owner Issue control')
         if event == 'issues':
             require_owned_pg_issue(job)
         elif event != 'workflow_dispatch':
@@ -2076,6 +2183,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('entry', nargs='?', choices=(*ENTRIES, 'cleanup'))
     parser.add_argument('--verify-candidate', action='store_true')
+    parser.add_argument('--verify-memory-reader-result', action='store_true')
     parser.add_argument('--verify-memory-result', action='store_true')
     parser.add_argument('--verify-transaction-result', action='store_true')
     parser.add_argument('--verify-decision-result', action='store_true')
@@ -2085,7 +2193,7 @@ def main():
     modes.add_argument('--child', type=Path)
     args = parser.parse_args()
     try:
-        result_entries = [entry for entry, selected in ((MEMORY_ENTRY, args.verify_memory_result),
+        result_entries = [entry for entry, selected in ((READER_ENTRY, args.verify_memory_reader_result), (MEMORY_ENTRY, args.verify_memory_result),
                            (TRANSACTION_ENTRY, args.verify_transaction_result),
                            (DECISION_ENTRY, args.verify_decision_result)) if selected]
         if result_entries:
