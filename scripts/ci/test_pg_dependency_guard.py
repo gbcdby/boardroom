@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import stat
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -99,6 +100,67 @@ class Tests(unittest.TestCase):
         unknown.rmdir()
         (modules/'pg/alias').symlink_to(self.root/'not-present')
         with self.assertRaises((g.DependencyError,OSError)):g.installed(self.root)
+    def test_inert_upstream_dev_metadata_is_not_an_acquisition_spec(self):
+        # Root/lock dev edges are installable input and must fail before npm.
+        for scope in ('root','lock'):
+            with self.subTest(scope=scope):
+                row=self.package if scope=='root' else self.rows['node_modules/pg']
+                old=row.get('devDependencies')
+                row['devDependencies']={'harmless':'npm:better-sqlite3@1.0.0'}
+                self.save()
+                with patch.object(g.subprocess,'run') as npm:
+                    with self.assertRaises(g.DependencyError):g.prepare(self.root,self.temp)
+                    npm.assert_not_called()
+                if old is None:del row['devDependencies']
+                else:row['devDependencies']=old
+                self.save()
+        self.materialize()
+        p=self.root/'node_modules/pg/package.json'
+        data={'name':'pg','version':'1.0.0','devDependencies':{
+            'typescript':'next','test-alias':'npm:fdir@1.2.0','wrangler':'^3.x'}}
+        p.write_text(json.dumps(data))
+        self.assertEqual(g.installed(self.root)['installed_packages'],2)
+        for field in ('dependencies','optionalDependencies','peerDependencies'):
+            p.write_text(json.dumps(data|{field:{'test-alias':'npm:fdir@1.2.0'}}))
+            with self.assertRaises(g.DependencyError):g.installed(self.root)
+        p.write_text(json.dumps(data))
+        # Inert dev metadata cannot authorize an actual extra or engine path.
+        extra=self.root/'node_modules/test-alias'
+        extra.mkdir()
+        with self.assertRaises(g.DependencyError):g.installed(self.root)
+        extra.rmdir()
+        engine=self.root/'node_modules/pg/node_modules/better-sqlite3'
+        engine.mkdir(parents=True)
+        with self.assertRaises(g.DependencyError):g.installed(self.root)
+
+    def test_exact_locked_node_builtin_type_declaration_only(self):
+        name='@types/node'
+        self.package['devDependencies'][name]='1.0.0'
+        self.rows['']['devDependencies']=self.package['devDependencies']
+        self.rows['node_modules/'+name]={'version':'1.0.0','dev':True,
+            'resolved':'https://registry.npmmirror.com/@types/node/-/node-1.0.0.tgz',
+            'integrity':'sha512-'+'a'*86+'=='}
+        self.save()
+        self.materialize()
+        module=self.root/'node_modules'/name;module.mkdir()
+        (module/'package.json').write_text(json.dumps({'name':name,'version':'1.0.0'}))
+        decl=module/'sqlite.d.ts'
+        decl.write_text('declare module "node:sqlite" {};')
+        self.assertEqual(g.installed(self.root)['installed_packages'],3)
+        decl.chmod(0o755)
+        with self.assertRaisesRegex(g.DependencyError,'node-declaration-not-inert'):g.installed(self.root)
+        decl.chmod(0o644)
+        decl.unlink();decl.mkdir()
+        with self.assertRaisesRegex(g.DependencyError,'node-declaration-not-inert'):g.installed(self.root)
+        decl.rmdir();decl.symlink_to(module/'package.json')
+        with self.assertRaisesRegex(g.DependencyError,'node-declaration-not-inert'):g.installed(self.root)
+        decl.unlink();decl.write_text('synthetic declaration only')
+        for path in (module/'sqlite.js', module/'sqlite.node', module/'nested/sqlite.d.ts'):
+            path.parent.mkdir(exist_ok=True)
+            path.write_text('inert synthetic negative path')
+            with self.assertRaisesRegex(g.DependencyError,'engine-file-present'):g.installed(self.root)
+            path.unlink()
+
     def test_declaration_manifest_and_native_output_fail(self):
         self.materialize()
         p=self.root/'node_modules'/g.DECLARATION/'package.json'
@@ -112,22 +174,55 @@ class Tests(unittest.TestCase):
         bin=self.root.parent/'bin';bin.mkdir()
         for name in ('node','npm'):(bin/name).write_text('synthetic executable path')
         def install(argv,**kw):
+            user=Path(kw['env']['NPM_CONFIG_USERCONFIG'])
+            system=Path(kw['env']['NPM_CONFIG_GLOBALCONFIG'])
+            self.assertNotEqual(user,system)
+            self.assertTrue(user.is_relative_to(self.temp) and system.is_relative_to(self.temp))
+            self.assertNotEqual(user.stat().st_ino,system.stat().st_ino)
+            for config in (user,system):
+                self.assertEqual(config.read_bytes(),b'')
+                self.assertEqual(stat.S_IMODE(config.stat().st_mode),0o600)
+                self.assertFalse(config.is_symlink())
             if argv == [str(bin/'node'),'--version']:
                 return subprocess.CompletedProcess(argv,0,'v24.22.3\n','')
+            if argv == [str(bin/'npm'),'--version']:
+                return subprocess.CompletedProcess(argv,0,'11.19.1\n','')
             self.assertEqual(argv[0],str(bin/'npm'))
             self.assertEqual(argv[1:5],['ci','--ignore-scripts','--no-audit','--no-fund'])
             self.assertEqual(kw['cwd'],self.root)
-            self.assertEqual(kw['env']['NPM_CONFIG_USERCONFIG'],'/dev/null')
             self.assertEqual(kw['env']['NODE_OPTIONS'],'--no-experimental-sqlite')
             self.assertNotIn('GITHUB_TOKEN',kw['env'])
             self.assertTrue(Path(argv[-1]).is_relative_to(self.temp))
             self.materialize()
             return subprocess.CompletedProcess(argv,0)
         with patch.object(g.shutil,'which',return_value=str(bin/'node')),patch.object(g.subprocess,'run',side_effect=install) as npm:
-            self.assertEqual(g.prepare(self.root,self.temp)['status'],'ENGINE_FREE_DEPENDENCIES')
+            receipt=g.prepare(self.root,self.temp)
+            self.assertEqual(receipt['status'],'ENGINE_FREE_DEPENDENCIES')
+            self.assertEqual(receipt['npm_version'],'11.19.1')
             self.assertEqual(list(self.temp.iterdir()),[])
             with self.assertRaises(g.DependencyError):g.prepare(self.root,self.temp)
-            self.assertEqual(npm.call_count,2)
+            self.assertEqual(npm.call_count,3)
+    def test_subprocess_failure_categories_are_closed_and_stage_specific(self):
+        bin=self.root.parent/'bin';bin.mkdir()
+        for name in ('node','npm'):(bin/name).write_text('synthetic executable path')
+        success_node = subprocess.CompletedProcess([],0,'v24.22.3\n','')
+        success_npm = subprocess.CompletedProcess([],0,'11.19.1\n','')
+        denied = subprocess.CompletedProcess([],7,'secret-canary','secret-canary')
+        for label, results in [
+            ('node-version-exit-7',[denied]),
+            ('npm-config-exit-7',[success_node,denied]),
+            ('npm-ci-exit-7',[success_node,success_npm,denied]),
+            ('npm-ci-timeout',[success_node,success_npm,subprocess.TimeoutExpired('secret-canary',1)]),
+            ('npm-config-spawn-failed',[success_node,OSError('secret-canary')]),
+        ]:
+            with self.subTest(label=label),patch.object(g.shutil,'which',return_value=str(bin/'node')),patch.object(g.subprocess,'run',side_effect=results) as run:
+                with self.assertRaisesRegex(g.DependencyError,'^'+label+'$') as error:
+                    g.prepare(self.root,self.temp)
+                self.assertNotIn('secret-canary',str(error.exception))
+                self.assertEqual(run.call_count,len(results))
+                self.assertFalse((self.root/'node_modules').exists())
+                self.assertEqual(list(self.temp.iterdir()),[])
+
     def test_retired_and_pending_entries_denied_before_hosted_context(self):
         for entry in (*ci.LEGACY_ENTRIES,*ci.CANDIDATE_ENTRIES):
             with patch.object(ci,'hosted_context') as hosted:
