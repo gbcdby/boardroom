@@ -1256,8 +1256,8 @@
     {
       "path": "tests/maintenance-objects.test.ts",
       "scope": "neutral",
-      "blob": "1da4d6523006153182f7f72297032d18d21e9b0f",
-      "evidence": "静态引擎范围（NOT_RUN）：L11 canonical bodies 和临时 filesystem ArtifactStore，非 DB；仅范围审计，不具备执行资格。"
+      "blob": "76cb2d79d683e11fbcd68dce66da2f10735fa3cb",
+      "evidence": "静态引擎范围（NOT_RUN）：L11 canonical bodies 和临时 filesystem ArtifactStore，非 DB；仅范围审计，不具备执行资格。 修订：新增纯本地文件 ArtifactStore r2 发布、确认耐久、精确类型/摘要/根/来源路由实际回读、坏对象负例；helper src/server/identity/v25-takeover-key-only-r2.ts blob 8214a775d7bc872d8503cb61df7d729b9ba42a3b 与 src/server/identity/v25-takeover-key-only-store.ts blob e8055ef3b81b9443a4ade57c95956d6fc88da64b。作者 Mac/Linux 禁数据库模块18/18，无真实迁移/DB，仍不具备执行资格。"
     },
     {
       "path": "tests/maintenance-plan-selection.test.ts",
@@ -2763,7 +2763,7 @@
       "path": "tests/v25-takeover-migration.test.ts",
       "scope": "neutral",
       "blob": "5d5820d10909d1f47e0987e70cb4768c27891713",
-      "evidence": "静态引擎范围（NOT_RUN）：L17–26 contract/artifact/operations 纯值构造，不执行 SQL；仅范围审计，不具备执行资格。 修订：新增纯 r2 canonical key-only payload builder/decoder、顺序与类型/排序规则、摘要/格式/证据/字节边界负向用例；新 helper src/server/identity/v25-takeover-key-only-r2.ts blob 4a2c8fc6b0aadd5655c8417fe467508fd1aa07cd；旧 r1 用例保持，Mac/Linux DB 导入拦截 11/11（作者候选证据）。无真实迁移运行，不构成 PostgreSQL 执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L17–26 contract/artifact/operations 纯值构造，不执行 SQL；仅范围审计，不具备执行资格。 修订：新增纯 r2 canonical key-only payload builder/decoder、顺序与类型/排序规则、摘要/格式/证据/字节边界负向用例；新 helper src/server/identity/v25-takeover-key-only-r2.ts blob 8214a775d7bc872d8503cb61df7d729b9ba42a3b；旧 r1 用例保持，Mac/Linux DB 导入拦截 11/11（作者候选证据）。无真实迁移运行，不构成 PostgreSQL 执行资格。"
     },
     {
       "path": "tests/v25-takeover-steps.test.ts",
