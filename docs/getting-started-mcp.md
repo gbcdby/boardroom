@@ -8,7 +8,7 @@
 
 ## 1. 先决条件与宿主支持范围
 
-- Node.js **>= 24** 和 npm，版本要求见 [package.json](../package.json)。干净检出使用锁文件安装。
+- Node.js **>= 24** 和 npm，版本要求见 [package.json](../package.json)。干净检出使用锁文件安装，并准备明确预期且可连接的 PostgreSQL 数据库。普通 HTTP/stdio 不支持 SQLite 启动。
 - macOS 为产品首要开发/验收环境（NFR-07）。Linux 上的通过结果只覆盖实际记录的 Linux 组合。
 - 安装你实际使用的外部 CLI 并完成其正常登录。连接 MCP、登录有效与模型可执行是不同检查。
 
@@ -24,16 +24,18 @@
 
 ## 2. 启动服务
 
-从仓库检出到独立目录后，在仓库根运行：
+新实例从仓库检出到独立目录后，在仓库根运行；示例中的连接串需要替换为已经核对的 PostgreSQL 目标。已有旧数据的实例先阅读下方恢复说明：
 
 ```bash
 git clone https://github.com/gbcdby/boardroom.git
 cd boardroom
 npm ci
+AGENT_STUDIO_DB_DRIVER=postgres \
+AGENT_STUDIO_PG_CONNECTION_STRING='postgresql://USER:PASSWORD@127.0.0.1:5432/boardroom' \
 npm start
 ```
 
-`npm start` 先构建 WebUI，再启动服务，默认绑定 `127.0.0.1:4317`。开发时在两个终端分别运行 `npm run dev:server` 与 `npm run dev:web`；Vite 使用 5173，并默认代理 `/api`、`/ws` 到后端 4317。后端换端口时应同步修改开发代理。
+`npm start` 先构建 WebUI，再启动服务，默认绑定 `127.0.0.1:4317`。开发时在两个终端分别运行 `npm run dev:server`（带同一已核对的 PostgreSQL 配置）与 `npm run dev:web`；Vite 使用 5173，并默认代理 `/api`、`/ws` 到后端 4317。后端换端口时应同步修改开发代理。
 
 启动后：
 
@@ -48,15 +50,15 @@ npm start
 | --- | --- | --- |
 | 端口 | `AGENT_STUDIO_PORT` | 4317（仅绑 127.0.0.1） |
 | 数据目录 | `AGENT_STUDIO_DATA_DIR` | `data` |
-| 数据库驱动 | `AGENT_STUDIO_DB_DRIVER` | `sqlite`；可选 `postgres` |
-| PG 连接串 | `AGENT_STUDIO_PG_CONNECTION_STRING` | postgres 时必填；不在设置页输出 |
+| 数据库驱动 | `AGENT_STUDIO_DB_DRIVER` | `postgres`；当前普通启动仅 PostgreSQL，显式其他驱动拒绝 |
+| PG 连接串 | `AGENT_STUDIO_PG_CONNECTION_STRING` | 无默认值，必须明确提供非空连接串；不在设置页输出 |
 | 心跳 interval / timeout | `AGENT_STUDIO_HEARTBEAT_INTERVAL_MS` / `..._TIMEOUT_MS` | 10000 / 30000（D4） |
 | 防环阈值 | `AGENT_STUDIO_MAX_CONSECUTIVE_AUTO_REPLIES` / `..._MAX_WAKES_PER_MINUTE_PER_MEMBER` | 6 / 20（D5） |
 | 记忆预算与阈值 | `AGENT_STUDIO_MEMORY_*` | [完整默认值与范围](memory.md#配置与验证) |
 
 `AGENT_STUDIO_CONFIG` 显式指定配置文件；未指定时先尝试 `<homeRoot>/config.json`，再尝试旧 `<cwd>/config.json`，两者均不存在才使用默认值。`homeRoot` 取绝对路径的 `BOARDROOM_HOME`，未设置时为系统用户目录下的 `.boardroom`，不会改写 `HOME`。显式配置缺失或无效会直接失败，不回退其他配置或另开 SQLite。
 
-v1 配置或环境变量中的相对 `dataDir` 仍按原启动工作目录解析；stdio 与 HTTP 应使用明确的绝对数据路径。合法 fresh v1 的 SQLite 首次启动创建 `agent-studio.db` 并迁移，重启继续使用相同数据目录；新目录规划、v2 相对路径和恢复阻断见[环境解析与旧数据来源预检](environment-resolution.md)。`/settings` 显示已解析配置与来源；文件修改不会热加载，正常停止并重启后才生效。
+v1 配置或环境变量中的相对 `dataDir` 仍按原启动工作目录解析；stdio 与 HTTP 应使用明确的绝对数据路径。合法 fresh v1 的普通启动使用预先准备的 PostgreSQL 目标，本地数据目录仅用于所选管理与运行时路径。重启应核对相同的数据库连接与绝对数据目录，不会新建 SQLite 代替旧源；新目录规划、v2 相对路径和恢复阻断见[环境解析与旧数据来源预检](environment-resolution.md)。`/settings` 显示已解析配置与来源；文件修改不会热加载，正常停止并重启后才生效。
 
 PostgreSQL 需先准备可连接的专用数据库；以下为替换成自己配置的示例，不含真实凭据：
 
@@ -68,19 +70,15 @@ npm start
 
 ### 数据迁移与恢复
 
-换 `dbDriver` 不会自动搬迁数据。复制前正常停止使用该数据的服务/stdio，备份源库，确保源库已由相同版本完成迁移，再使用**新的独立目标库/schema**。迁移默认清空目标业务表；不要把用户正在使用的库当目标。示例中的 `AGENT_STUDIO_PG_CONNECTION_STRING` 应由自己的启动环境提供，以下命令不会回显它：
+当前运行仅支持 PostgreSQL。显式旧驱动或空连接串在数据库打开前拒绝；隐式默认 PostgreSQL 遇到已知旧数据源也会要求停止并核对来源。**配置改变不是数据迁移，不能把空目标库当成迁移完成。**
+
+如已有旧数据，停止相关原写入并保留原配置、主库及存在的 WAL/SHM，保留独立一致备份。可先用以下只读来源清单识别原数据位置；它不打开数据库，也不校验业务记录：
 
 ```bash
-npm run db:migrate -- --command migrate \
-  --src-driver sqlite --src-data-dir /absolute/path/to/source-data \
-  --dst-driver postgres --dst-pg-schema boardroom_copy --snapshot
-
-npm run db:migrate -- --command validate \
-  --src-driver sqlite --src-data-dir /absolute/path/to/source-data \
-  --dst-driver postgres --dst-pg-schema boardroom_copy
+node scripts/inspect-storage.ts --legacy-cwd /absolute/old/start-directory
 ```
 
-`validate` 校对源/目标，不代替产品启动与读写验证。`rollback` 的语义是丢弃指定目标业务数据，源库保持不变；决定回退时先停目标服务，确认源备份，再按 [CLI 参数](../scripts/migrate-data.ts)操作并恢复原存储配置。`--snapshot` 会为 SQLite 源主库及存在的 WAL/SHM 做文件副本；仍应先停止写入，并保留独立可恢复备份。最终 v12→v13 升级和两驱动复制证据在 [V1 索引](v1-acceptance.md)单列。
+历史 `npm run db:migrate`（`scripts/migrate-data.ts`）的 migrate、validate、rollback 以及其他参数均已退役；`scripts/migrate-other-to-dsh.ts` 连同 dry-run 也已退役，调用返回 `MIGRATION_RETIRED`，不打开旧库。PostgreSQL 专用迁移、验证和回滚尚未验收，不提供自动迁移或切换步骤。请保留原数据、目标及备份，待明确迁移方案和验收后再选定目标；不要尝试历史清空目标、快照或回滚命令。过去 v12→v13 升级和两驱动复制证据仍在 [V1 索引](v1-acceptance.md)单列，不是当前可执行说明。
 
 ## 3. 人在 WebUI 里先建项目与群组
 
@@ -97,12 +95,13 @@ MCP 入群需要**预先存在**项目与群组：
 
 提供 **stdio** 与 **Streamable HTTP**；与 WebUI 实时协作时使用同一个 HTTP 服务上的 `/mcp`。不提供旧式 HTTP + SSE 传输；Streamable HTTP 自身的响应流机制另当别论。
 
-> stdio 独立打开数据库并执行迁移。SQLite 必须使用相同的绝对 `AGENT_STUDIO_DATA_DIR`；PG 必须使用相同驱动、连接串和 schema。共享数据库不共享进程内通知：跨进程新增消息会在下一次 wait 读积压，不能据此承诺即时结束另一进程已挂起的等待。
+> stdio 独立打开配置选定的 PostgreSQL 并执行当前版本的 schema 更新。与 HTTP 协作时须使用同一明确数据库连接配置及绝对数据目录（若可信装配使用 schema，也必须一致）。以下 stdio 配置示例假设指定的私有配置文件包含 `dbDriver: "postgres"` 与已核对的非空 `pgConnectionString`；不要把真实凭据提交到仓库。共享数据库不共享进程内通知：跨进程新增消息会在下一次 wait 读积压，不能据此承诺即时结束另一进程已挂起的等待。
 
 ### 4.1 Claude Code（stdio，历史连接检查）
 
 ```bash
 claude mcp add agent-studio -s local \
+  -e AGENT_STUDIO_CONFIG=/绝对路径/到/postgres-config.json \
   -e AGENT_STUDIO_DATA_DIR=/绝对路径/到/数据目录 \
   -e AGENT_STUDIO_HEARTBEAT_INTERVAL_MS=10000 \
   -e AGENT_STUDIO_HEARTBEAT_TIMEOUT_MS=30000 \
@@ -119,7 +118,10 @@ claude mcp list          # 期望：agent-studio ... ✔ Connected
     "agent-studio": {
       "command": "node",
       "args": ["/绝对路径/src/server/mcp/stdio.ts"],
-      "env": { "AGENT_STUDIO_DATA_DIR": "/绝对路径/数据目录" }
+      "env": {
+        "AGENT_STUDIO_CONFIG": "/绝对路径/postgres-config.json",
+        "AGENT_STUDIO_DATA_DIR": "/绝对路径/数据目录"
+      }
     }
   }
 }
@@ -138,6 +140,7 @@ claude mcp list          # 期望：agent-studio ... ✔ Connected
 ```bash
 # stdio
 codex mcp add agent-studio \
+  --env AGENT_STUDIO_CONFIG=/绝对路径/到/postgres-config.json \
   --env AGENT_STUDIO_DATA_DIR=/绝对路径/到/数据目录 \
   -- node /绝对路径/src/server/mcp/stdio.ts
 
@@ -265,7 +268,7 @@ MCP **没有服务端→客户端主动推送**。agent 能收到消息的唯一
 
 - **仅绑定 `127.0.0.1`、无认证、不暴露公网**（CONFIG-02）：本服务假设单机单人使用，
   **不要**把端口转发/绑定到 `0.0.0.0` 或公网。任何能访问该端口或数据目录的本地进程都能读写消息。
-- **文件权限**：SQLite 与配置位于本地数据目录，依赖操作系统文件权限保护；请勿把数据目录放在共享位置。
+- **数据权限**：本地配置、管理目录及需保留的旧数据依赖操作系统文件权限；PostgreSQL 业务数据由数据库连接与权限保护。请勿共享配置凭据或数据目录。
 - **日志不泄露密钥**：结构化日志对 `body/text/content` 等正文字段整体脱敏；但**消息正文本身会被持久化**，
   这是协作必需的。
 - **提示注入风险（重要）**：agent 会读取**其他成员（含人和其他 agent）的消息正文**作为模型输入。
@@ -299,6 +302,6 @@ python3 -m venv .agent-output/web-check-venv
 
 脚本保存实际报告与截图。它们检查页面交互和布局，不能替代真实模型；若浏览器在启动前受系统限制，记录 BLOCKED，不能把 SFC/DOM 测试或 HTTP HTML 结果改称浏览器通过。
 
-干净安装 smoke 需用独立数据目录，例如 `AGENT_STUDIO_DATA_DIR=/absolute/path/to/smoke-data AGENT_STUDIO_PORT=4318 npm start`。记录实际版本/端口，检查 health 与规范页面深链，经 MCP tools/list 后执行一次实际领域读写，正常停止，再以完全相同存储配置启动并读回。对 PG 独立执行；复制/回滚使用单独目标库，不触碰已有用户数据。
+干净安装 smoke 需用本次独占的 PostgreSQL 数据库和独立数据目录，明确指定仅用于 smoke 的配置，例如 `AGENT_STUDIO_CONFIG=/absolute/private/smoke-pg-config.json AGENT_STUDIO_DATA_DIR=/absolute/path/to/smoke-data AGENT_STUDIO_PORT=4318 npm start`（配置内含明确 PostgreSQL 驱动和该专用数据库的非空连接串）。记录实际版本/端口，检查 health 与规范页面深链，经 MCP tools/list 后执行一次实际领域读写，正常停止，再以完全相同存储配置启动并读回。不触碰已有用户库；历史迁移和回滚入口不属于当前 smoke。
 
 所有 46 个 AC、时序/负载、v13 迁移和真实模型的证据归属见 [V1 验收索引](v1-acceptance.md)。本文给出可运行步骤，不把尚未运行的最终候选写成通过。

@@ -30,11 +30,12 @@
 
 ```bash
 npm ci
+export AGENT_STUDIO_DB_DRIVER=postgres
 export AGENT_STUDIO_PG_CONNECTION_STRING='postgres://user:password@127.0.0.1:5432/agent_studio'
 npm start
 ```
 
-依赖已安装时直接 `npm start`。它先通过 `prestart` 构建 WebUI 到 `dist/web`，再由 Node 运行 `src/server/index.ts`，无需另行预构建后端。脚本定义见 [package.json](package.json)。
+依赖已安装且已核对预期 PostgreSQL 配置时直接 `npm start`。已有旧数据的实例请先阅读下面的存储与恢复说明，不要把此新库示例当成迁移步骤。`npm start` 先通过 `prestart` 构建 WebUI 到 `dist/web`，再由 Node 运行 `src/server/index.ts`，无需另行预构建后端。脚本定义见 [package.json](package.json)。
 
 | 入口 | 默认地址 |
 | --- | --- |
@@ -113,8 +114,8 @@ npm start
 | `port` | `AGENT_STUDIO_PORT` | `4317`，只绑定 `127.0.0.1` |
 | `dataDir` | `AGENT_STUDIO_DATA_DIR` | `data`，本地管理/运行时目录，相对 cwd 解析 |
 | — | `BOARDROOM_HOME` | 用户目录下的 `.boardroom`；须为绝对路径，不改写 `HOME` 或自动移动旧数据 |
-| `dbDriver` | `AGENT_STUDIO_DB_DRIVER` | `postgres`；显式 `sqlite` 仅保留既有兼容路径 |
-| `pgConnectionString` | `AGENT_STUDIO_PG_CONNECTION_STRING` | 无；选择 `postgres` 时必填 |
+| `dbDriver` | `AGENT_STUDIO_DB_DRIVER` | `postgres`；普通 HTTP/stdio 及业务存储只支持 PostgreSQL，显式 `sqlite` 拒绝启动 |
+| `pgConnectionString` | `AGENT_STUDIO_PG_CONNECTION_STRING` | 无；必须明确提供非空的预期 PostgreSQL 连接串 |
 | `heartbeat.intervalMs` | `AGENT_STUDIO_HEARTBEAT_INTERVAL_MS` | `10000` ms |
 | `heartbeat.timeoutMs` | `AGENT_STUDIO_HEARTBEAT_TIMEOUT_MS` | `30000` ms，必须大于间隔 |
 | `antiLoop.maxConsecutiveAutoReplies` | `AGENT_STUDIO_MAX_CONSECUTIVE_AUTO_REPLIES` | `6`，每群组连续自动回复阈值 |
@@ -125,11 +126,12 @@ npm start
 临时换端口：`AGENT_STUDIO_PORT=5000 npm start`。PostgreSQL 需先备好可连接的数据库，例如：
 
 ```bash
+AGENT_STUDIO_DB_DRIVER=postgres \
 AGENT_STUDIO_PG_CONNECTION_STRING='postgres://user:password@127.0.0.1:5432/agent_studio' \
 npm start
 ```
 
-HTTP、MCP 与业务仓储共用 PostgreSQL 驱动。**切换驱动不会搬迁已有数据**。已有 SQLite 数据不要直接把连接指向空库就当成迁移完成。[历史数据迁移 CLI](scripts/migrate-data.ts) 默认清空目标业务表，不可直接对现有库运行；实际切换必须先核对专用目标库、备份、验证及回滚步骤。存储设计见[数据模型](docs/architecture/data-model.md)。
+HTTP、MCP 与业务仓储只支持 PostgreSQL。显式选择其他驱动或缺少非空连接串会在打开数据库前拒绝启动；已知位置存在旧库时，隐式默认变更也会被阻断。**配置改变并不搬迁已有数据，不能指向空库来冒充迁移完成。** 已有 SQLite 数据请停止原写入，保留原配置、主库及存在的 WAL/SHM 和独立一致备份；不要自动切换、覆盖或删除旧源。[历史数据迁移 CLI](scripts/migrate-data.ts) 已退役，`npm run db:migrate` 的 migrate、validate、rollback 等入口均返回 `MIGRATION_RETIRED`，不会执行旧引擎；PostgreSQL 专用迁移、验证与回滚尚未验收。可先用 `node scripts/inspect-storage.ts` 获取仅含来源元数据的预检清单，不能代替实际业务数据迁移或完整性验收。存储设计见[数据模型](docs/architecture/data-model.md)。
 
 `/api/health` 提供数据库探针、迁移版本、心跳配置与 `webui.built`；数据库异常时返回 HTTP 503。`status: "ok"` 不能替代 MCP、浏览器操作或模型能力验收。常见问题：
 
