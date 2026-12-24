@@ -187,8 +187,8 @@
     {
       "path": "tests/ci-trigger-gate.test.ts",
       "scope": "neutral",
-      "blob": "8e1ad18942b4891de318c39908563c45a336762b",
-      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 主模式真值表（两个固定候选 preset；C1 默认与 Memory data 独占分支），执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。 Fixed synthetic owner Issue-control #519/#520/#521 and immutable job mode output; #390 remains RETIRED/NOT_RUN. C1 requires exact IPv4-loopback-only Docker service publication; synthetic contract only, Hosted requalification NOT_RUN. #530 fixed Transaction11 owner control: exact current main 384a9a4d208d97e34135c822c37f51b452b15692 / tree 859f20486057573da0f7031213cf860188b165e3; actual author candidate pure trigger contract 9/9 PASS; independent REQ/STD source review PASS; exact reviewed source merged unchanged. New fixed #529 ID 7250578916 and mutually exclusive transaction-data preset retain old owner controls, retired #390, 14 inputs, IPv4-loopback-only service and fixed data cleanup gate. This neutral file parses workflow and uses synthetic platform events only; no database, actual engine, hosted product qualification or execution eligibility is inferred. 当前 Decision3 固定 #532/id7251325114 独占入口、原四 Issue 控制、手动决策模式/冲突、精确服务/job 和清理门控纯合同；只执行受控合成事件，不启动实际 PostgreSQL/Hosted job。 实际纯合同 Node24.24.0 --no-addons --no-experimental-sqlite：原门控测试在 Decision3 新配置下 6/9（3 项旧固定列表失败）；补齐后 11/11 PASS，零跳过，实际 PostgreSQL/Hosted NOT_RUN。"
+      "blob": "e194c629c338e430e67fcd9eda6744d257bd65ad",
+      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 主模式真值表（两个固定候选 preset；C1 默认与 Memory data 独占分支），执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。 Fixed synthetic owner Issue-control #519/#520/#521 and immutable job mode output; #390 remains RETIRED/NOT_RUN. C1 requires exact IPv4-loopback-only Docker service publication; synthetic contract only, Hosted requalification NOT_RUN. #530 fixed Transaction11 owner control: exact current main 384a9a4d208d97e34135c822c37f51b452b15692 / tree 859f20486057573da0f7031213cf860188b165e3; actual author candidate pure trigger contract 9/9 PASS; independent REQ/STD source review PASS; exact reviewed source merged unchanged. New fixed #529 ID 7250578916 and mutually exclusive transaction-data preset retain old owner controls, retired #390, 14 inputs, IPv4-loopback-only service and fixed data cleanup gate. This neutral file parses workflow and uses synthetic platform events only; no database, actual engine, hosted product qualification or execution eligibility is inferred. 当前 Decision3 固定 #532/id7251325114 独占入口、原四 Issue 控制、手动决策模式/冲突、精确服务/job 和清理门控纯合同；只执行受控合成事件，不启动实际 PostgreSQL/Hosted job。 实际纯合同 Node24.24.0 --no-addons --no-experimental-sqlite：原门控测试在 Decision3 新配置下 6/9（3 项旧固定列表失败）；补齐后 11/11 PASS，零跳过，实际 PostgreSQL/Hosted NOT_RUN。 新独立 Memory reader 专项固定 #538/id7255678466 owner-only 入口，合成正向精确模式与手动/MB1/错误身份/attempt 拒绝；真实专项 NOT_RUN。"
     },
     {
       "path": "tests/ci-ubuntu-apt-https.test.ts",
@@ -1850,8 +1850,8 @@
     {
       "path": "tests/memory-reader-postgres.test.ts",
       "scope": "postgres",
-      "blob": "385023ea3738be588666ed8246b9f5cc93509d9e",
-      "evidence": "静态引擎范围（NOT_RUN）：L12–19 dedicated URL 校验，L22–40 PG schema fixture，L43–50 仅 PG descriptor 两种 URI，L52/72 注册锁超时与只读回归；仅范围审计，不具备执行资格。"
+      "blob": "60a9b25bb80bfc02404a62450676b65a45b03dee",
+      "evidence": "静态引擎范围（NOT_RUN）：L12–19 dedicated URL 校验，L22–40 PG schema fixture，L43–50 仅 PG descriptor 两种 URI，L52/73 注册锁超时与只读回归；测试专用显式干净 fork 环境及已批准纯 PG adapter，固定 reader lane 尚未启用/实际 NOT_RUN；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/memory-reader.test.ts",
@@ -1904,8 +1904,8 @@
     {
       "path": "tests/memory-runtime-postgres.test.ts",
       "scope": "postgres",
-      "blob": "e5dbba5916c99607ee407618dea7ff19add09b79",
-      "evidence": "静态引擎范围（NOT_RUN）：L11–19 dedicated URL 校验；L21–34 唯一真实 PG schema driver/PG reader descriptor；仅范围审计，不具备执行资格。"
+      "blob": "aefe2c2b59c663a0e741ee4d125d3d21a8125fb2",
+      "evidence": "静态引擎范围（NOT_RUN）：L11–19 dedicated URL 校验；L21–34 唯一真实 PG schema driver/PG reader descriptor；测试连接使用已批准纯 PG adapter，固定 reader lane 尚未启用/实际 NOT_RUN；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/memory-runtime.test.ts",

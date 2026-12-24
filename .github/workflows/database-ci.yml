@@ -14,13 +14,14 @@ on:
         required: false
         default: false
       postgres_regression_preset:
-        description: '主线 PG 专项（默认 C1；memory-data 内存数据；transaction-data 事务数据；decision-data 决策数据）'
+        description: '主线 PG 专项（默认 C1；memory-data 内存数据；memory-reader-data 仅 #538；transaction-data 事务数据；decision-data 决策数据）'
         type: choice
         required: false
         default: c1-private
         options:
           - c1-private
           - memory-data
+          - memory-reader-data
           - transaction-data
           - decision-data
       postgres_web_only:
@@ -662,7 +663,8 @@ jobs:
               (github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') ||
               (github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404') ||
               (github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916') ||
-              (github.event.issue.number == 532 && format('{0}', github.event.issue.id) == '7251325114'))))) }}
+              (github.event.issue.number == 532 && format('{0}', github.event.issue.id) == '7251325114') ||
+              (github.event.issue.number == 538 && format('{0}', github.event.issue.id) == '7255678466'))))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -749,7 +751,8 @@ jobs:
                        (520, 7248061300): ("memory-data", "memory-data"),
                        (521, 7248062404): ("postgres-web-only", "postgres-web-only"),
                        (529, 7250578916): ("transaction-data", "transaction-data"),
-                       (532, 7251325114): ("decision-data", "decision-data")}
+                       (532, 7251325114): ("decision-data", "decision-data"),
+                       (538, 7255678466): ("memory-reader-data", "memory-reader-data")}
               if identity not in fixed or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
                   deny()
               publish(*fixed[identity])
@@ -802,6 +805,8 @@ jobs:
                 values["candidate_preset"] != defaults["candidate_preset"]):
               deny()
           preset = values["postgres_regression_preset"]
+          if preset == "memory-reader-data":
+              deny()  # owner Issue #538 only; never manual dispatch
           if (preset not in ("c1-private", "memory-data", "transaction-data", "decision-data") or
               preset != (os.environ.get("PG_REGRESSION_PRESET") or "c1-private")):
               deny()
@@ -1755,6 +1760,92 @@ jobs:
           name: postgres-memory-data-${{ github.run_attempt }}
           path: |
             .agent-output/linux-ci-isolation/memory-data/
+            .agent-output/linux-ci-isolation/final-cleanup.json
+            .agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-memory-reader-data:
+    name: PostgreSQL Memory Reader Data · 6 fixed assertions
+    needs: dispatch-scope
+    if: ${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'memory-reader-data' && github.run_attempt == '1' }}
+    permissions:
+      contents: read
+    cache-mode: none
+    env:
+      NODE_OPTIONS: --no-experimental-sqlite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        env:
+          POSTGRES_USER: boardroom
+          POSTGRES_PASSWORD: boardroom-ci-only
+          POSTGRES_DB: boardroom_memory_reader_pg
+          POSTGRES_INITDB_ARGS: --set=autovacuum=off --set=max_prepared_transactions=8
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -U boardroom -d boardroom_memory_reader_pg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出精确可信主线
+        id: memory_checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: ./.github/actions/assert-cache-mode
+      - name: 准备 Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: 固定无引擎依赖准备
+        run: python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
+      - name: 固定共享与 Memory 专项纯合同
+        run: |
+          python3 -B scripts/ci/test_pg_dependency_guard.py -v
+          python3 -B scripts/ci/test_memory_reader_pg_data.py -v
+          node --no-experimental-sqlite scripts/ci/test-memory-reader-spawn-contract.cjs
+      - name: 核对独立 Memory PostgreSQL 服务和环回端口
+        env:
+          BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node scripts/ci/verify-pg-fixture.mjs --memory-reader-data
+      - name: 固定 Memory 数据回归 · 专属非特权 UID
+        id: memory_run
+        timeout-minutes: 9
+        env:
+          AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_memory_reader_pg
+        run: python3 -I -B scripts/ci/linux_isolation.py memory-reader-data
+      - name: 无条件清理独立 UID 和 staging
+        id: memory_cleanup
+        if: ${{ always() && steps.memory_checkout.outcome == 'success' }}
+        timeout-minutes: 3
+        run: python3 -I -B scripts/ci/linux_isolation.py cleanup
+      - name: 明确 Memory 数据真实专项通过
+        if: ${{ always() && !cancelled() }}
+        env:
+          MEMORY_RUN: ${{ steps.memory_run.outcome }}
+          MEMORY_CLEANUP: ${{ steps.memory_cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          test "$MEMORY_RUN" = success
+          test "$MEMORY_CLEANUP" = success
+          python3 -I -B scripts/ci/linux_isolation.py memory-reader-data --verify-memory-reader-result
+      - name: 保存限定 Memory 专项证据
+        if: ${{ always() && steps.memory_checkout.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: postgres-memory-reader-data-${{ github.run_attempt }}
+          path: |
+            .agent-output/linux-ci-isolation/memory-reader-data/
             .agent-output/linux-ci-isolation/final-cleanup.json
             .agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
           include-hidden-files: true

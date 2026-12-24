@@ -33,7 +33,8 @@ test("historical jobs remain defined but unconditionally retired; #390 cannot al
     "(github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') || " +
     "(github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404') || " +
     "(github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916') || " +
-    "(github.event.issue.number == 532 && format('{0}', github.event.issue.id) == '7251325114'))))) }}";
+    "(github.event.issue.number == 532 && format('{0}', github.event.issue.id) == '7251325114') || " +
+    "(github.event.issue.number == 538 && format('{0}', github.event.issue.id) == '7255678466'))))) }}";
   assert.equal(gate.if.replace(/\s+/g, " ").trim(), expectedAdmission, "unrelated Issue closures must pre-skip");
   assert.doesNotMatch(workflow.concurrency.group, /boardroom-manual-ci-main|github.event_name == 'issues'/);
   assert.match(workflow.concurrency.group, /format\('boardroom-ignored-\{0\}', github\.run_id\)/);
@@ -52,7 +53,7 @@ test("every non-MB1 executable job is behind the explicit dispatch gate, with ex
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...retired, "mb1-isolation", "dispatch-scope",
     "candidate-scope", "candidate-pg", "browser-preview-scope", "browser-preview-producer",
     "browser-preview-consumer", "browser-preview-aggregate", "browser-dependencies",
-    "managed-web-browser", "postgres-regressions", "postgres-memory-data", "postgres-transaction-data", "postgres-decision-data"].sort());
+    "managed-web-browser", "postgres-regressions", "postgres-memory-data", "postgres-memory-reader-data", "postgres-transaction-data", "postgres-decision-data"].sort());
   for (const id of Object.keys(workflow.jobs)) {
     if ([...retired, "dispatch-scope", "mb1-isolation"].includes(id)) continue;
     assert.ok(ancestry(id).has("dispatch-scope"), id);
@@ -88,7 +89,7 @@ test("C1 private regression retains exact three groups and owned PostgreSQL serv
 
 test("fixed memory data mode is disjoint from default C1 and runs only trusted exact owner main", () => {
   const inputs = workflow.on.workflow_dispatch.inputs;
-  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data","transaction-data","decision-data"]);
+  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data","memory-reader-data","transaction-data","decision-data"]);
   assert.equal(inputs.postgres_regression_preset.default, "c1-private");
   const c1 = workflow.jobs["postgres-regressions"];
   assert.match(c1.if, /needs.dispatch-scope.outputs.mode == 'c1-private'/);
@@ -107,6 +108,18 @@ test("fixed memory data mode is disjoint from default C1 and runs only trusted e
   assert.equal(job.steps.find((s: any) => s.id === "memory_run").run,
     "python3 -I -B scripts/ci/linux_isolation.py memory-data");
   assert.doesNotMatch(JSON.stringify(job), /npm run build|prepare-ci-pg16-tools|candidate_head|AGENT_STUDIO_PG_CONNECTION_STRING/);
+});
+
+test("fixed Memory reader mode has separate immutable service and owner Issue-only dispatch", () => {
+  const job = workflow.jobs["postgres-memory-reader-data"];
+  assert.equal(job.needs,"dispatch-scope");
+  assert.equal(job.if, "${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'memory-reader-data' && github.run_attempt == '1' }}");
+  assert.deepEqual(job.services.postgres.ports, ["127.0.0.1:55432:5432"]);
+  assert.equal(job.services.postgres.env.POSTGRES_DB,"boardroom_memory_reader_pg");
+  assert.equal(job.steps.find((s:any)=>s.id==="memory_run").run,"python3 -I -B scripts/ci/linux_isolation.py memory-reader-data");
+  assert.match(job.steps.find((s:any)=>s.id==="memory_cleanup").if,/always\(\)/);
+  assert.ok(gate.steps[0].run.includes('if preset == "memory-reader-data":'));
+  assert.ok(gate.steps[0].run.includes('(538, 7255678466): ("memory-reader-data", "memory-reader-data")'));
 });
 
 test("fixed transaction data mode is independent, strict, and uses no native or historical lane", () => {
@@ -166,7 +179,7 @@ test("actual MB1 raw gate accepts omitted/default regression preset only, reject
   const file = join(root, "event.json");
   try {
     for (const [extra, expected] of [[{}, true], [{postgres_regression_preset: "c1-private"}, true],
-      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: "transaction-data"}, false], [{postgres_regression_preset: "decision-data"}, false], [{postgres_regression_preset: ""}, false],
+      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: "memory-reader-data"}, false], [{postgres_regression_preset: "transaction-data"}, false], [{postgres_regression_preset: "decision-data"}, false], [{postgres_regression_preset: ""}, false],
       [{postgres_regression_preset: null}, false]] as const) {
       writeFileSync(file, JSON.stringify({...payloadBase, inputs: {mb1_isolation: "true", full_matrix: "false", ...extra}}));
       const result = spawnSync("bash", ["-c", workflow.jobs["mb1-isolation"].steps[0].run],
@@ -224,6 +237,7 @@ test("actual #532 closure admits only the exact owner-bound Decision data mode",
     assert.match(positive.stdout, /control_issue=532\/7251325114/);
     for (const invalid of [
       { ...valid, issue: { ...valid.issue, number: 533 } },
+      { ...valid, issue: { ...valid.issue, number: 536 } },
       { ...valid, issue: { ...valid.issue, id: 7251325115 } },
       { ...valid, issue: { ...valid.issue, id: "7251325114" } },
       { ...valid, issue: { ...valid.issue, state: "open" } },
@@ -250,12 +264,34 @@ test("actual #532 closure admits only the exact owner-bound Decision data mode",
     assert.equal(malformed.modeOutput, "");
     // Other authorized controls remain distinct, and cannot select Decision.
     for (const [number, id, mode] of [[519, 7248061001, "c1-private"], [520, 7248061300, "memory-data"],
-      [521, 7248062404, "postgres-web-only"], [529, 7250578916, "transaction-data"]] as const) {
+      [521, 7248062404, "postgres-web-only"], [529, 7250578916, "transaction-data"], [538, 7255678466, "memory-reader-data"]] as const) {
       const other = run({ ...valid, issue: { ...valid.issue, number, id } });
       assert.equal(other.status, 0, other.stderr);
       assert.equal(other.modeOutput, "mode=" + mode + "\n");
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("actual #538 owner closure only maps to fixed Memory reader lane", () => {
+  const root = mkdtempSync(join(tmpdir(), "boardroom-ci-memory-reader-control-"));
+  const path = join(root,"event.json"), output = join(root,"output");
+  const valid = {...payloadBase,action:"closed",issue:{number:538,id:7255678466,state:"closed",state_reason:"completed",body:"untrusted"}};
+  function run(payload:unknown,changes:NodeJS.ProcessEnv={}) {
+    writeFileSync(path,JSON.stringify(payload)); writeFileSync(output,"");
+    const result=spawnSync("bash",["-c",gate.steps[0].run],{env:{...process.env,...owner,GITHUB_EVENT_NAME:"issues",GITHUB_EVENT_PATH:path,GITHUB_OUTPUT:output,...changes},encoding:"utf8",timeout:5000});
+    assert.ifError(result.error);
+    return {status:result.status,mode:readFileSync(output,"utf8")};
+  }
+  try {
+    assert.deepEqual(run(valid),{status:0,mode:"mode=memory-reader-data\n"});
+    for(const invalid of [{...valid,issue:{...valid.issue,number:537}},{...valid,issue:{...valid.issue,id:7255678467}},
+      {...valid,issue:{...valid.issue,state:"open"}},{...valid,sender:{id:1,login:"gbcdby"}},{...valid,inputs:{postgres_regressions:"true"}}]) {
+      const result=run(invalid); assert.notEqual(result.status,0);assert.equal(result.mode,"");
+    }
+    for(const changes of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_TRIGGERING_ACTOR:"other"},{GITHUB_EVENT_NAME:"workflow_dispatch"},{GITHUB_REF:"refs/heads/other"}]) {
+      const result=run(valid,changes);assert.notEqual(result.status,0);assert.equal(result.mode,"");
+    }
+  } finally {rmSync(root,{recursive:true,force:true});}
 });
 
 test("actual dispatch gate truth table rejects no mode, conflicting modes and every retired flag, accepts only fixed engine-free preparation modes", () => {
@@ -298,6 +334,12 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
     }
     const candidate = { candidate_mode: "true", candidate_pr: "42", candidate_head: "b".repeat(40),
       candidate_base: "a".repeat(40), candidate_tree: "c".repeat(40) };
+    const reader = { postgres_regressions: "true", postgres_regression_preset: "memory-reader-data" };
+    for (const fields of [reader, {...reader, mb1_isolation:"true"}, {...reader, postgres_web_only:"true"}, {...candidate,postgres_regressions:"false",postgres_regression_preset:"memory-reader-data"}]) {
+      const dormant = run(fields);
+      assert.notEqual(dormant.status,0);
+      assert.equal(dormant.modeOutput,"");
+    }
     const memory = { postgres_regressions: "true", postgres_regression_preset: "memory-data" };
     const memoryResult = run(memory);
     assert.equal(memoryResult.status, 0, memoryResult.stderr);

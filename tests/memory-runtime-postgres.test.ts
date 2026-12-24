@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
+import { Client } from "../src/server/db/pg-client.ts";
 import { createDbDriver } from "../src/server/db/driver.ts";
 import { migrations } from "../src/server/db/migrations/index.ts";
 import { closeMemoryRuntime } from "../src/server/memory/runtime.ts";
