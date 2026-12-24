@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { digestJson } from "./canonical.ts";
 import { MaintenanceFailure } from "./error.ts";
 import { ControllerFrameReader, controllerDescriptorAliases, controllerFailureOutcome, controllerLimits, controllerRequestAliases,
-  encodeControllerFrame, parseControllerRequest, parseWorkerControllerFrame, projectControllerFailure, resolveControllerOptions } from "./controller-command.ts";
+  assertPostgresMaintenanceCommand, encodeControllerFrame, parseControllerRequest, parseWorkerControllerFrame, projectControllerFailure, resolveControllerOptions } from "./controller-command.ts";
 import type { ControllerOutcome, ControllerRequest, SafeControllerFailure } from "./controller-command.ts";
 
 interface ExecutorOwner {
@@ -61,6 +61,7 @@ export function runControllerCommand(value: unknown): Promise<ControllerOutcome>
 }
 
 async function start(owner: ExecutorOwner): Promise<ControllerOutcome> {
+  assertPostgresMaintenanceCommand(owner.request.command);
   const options = await resolveControllerOptions(owner.request.selection);
   if (!claimAliases(owner, controllerDescriptorAliases(options.environment.databaseDescriptor))) return busy();
   const env = { ...process.env };

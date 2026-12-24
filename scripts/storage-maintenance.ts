@@ -3,11 +3,11 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { ConfigError } from "../src/server/config-error.ts";
 import { MaintenanceFailure } from "../src/server/storage/maintenance/error.ts";
-import { parseControllerRequest } from "../src/server/storage/maintenance/controller-command.ts";
+import { assertPostgresMaintenanceOperation, assertPostgresMaintenanceCommand, parseControllerRequest, postgresMaintenanceDescriptor } from "../src/server/storage/maintenance/controller-command.ts";
 import type { ControllerRequest } from "../src/server/storage/maintenance/controller-command.ts";
 import type { ArtifactRef, Blocker, MaintenanceAdapter, MigrationPlan, SourceRef } from "../src/server/storage/maintenance/types.ts";
 
-const usage = "用法：storage-maintenance.ts <plan|persist-plan|inspect|execute|resume|cancel|commit-profile-takeover|run-v25-takeover> --expected-source-id <sourceId> --control-root <绝对路径> --target-root <绝对路径> [--data-dir <绝对路径>] [--legacy-cwd <绝对路径>]...；persist-plan 可选 --output-version <1|2>；维护命令还需 --migration-id --plan-digest --plan-bytes --expected-source-kind --expected-database-instance-id --expected-source-identity-digest；execute/resume/cancel 另需 --request-id --expected-phase <planned|quiesced|snapshot_ready|none> --expected-journal-digest <sha256|none>；commit-profile-takeover 另需 --takeover-plan-digest <sha256>；run-v25-takeover 另需 --takeover-plan-digest <sha256> 与至少一个 --target-schema <表名>:<artifactDigest>:<createSqlSha256>（可重复）。";
+const usage = "用法：storage-maintenance.ts <plan|persist-plan|inspect|execute|resume|cancel> --expected-source-id <sourceId> --control-root <绝对路径> --target-root <绝对路径> [--data-dir <绝对路径>] [--legacy-cwd <绝对路径>]...；仅支持 PostgreSQL 来源。persist-plan 可选 --output-version <1|2>；维护命令还需 --migration-id --plan-digest --plan-bytes --expected-source-kind postgres --expected-database-instance-id --expected-source-identity-digest；execute/resume/cancel 另需 --request-id --expected-phase <planned|quiesced|snapshot_ready|none> --expected-journal-digest <sha256|none>。";
 class UsageError extends Error {}
 interface PlanArguments {
   readonly command: "plan" | "persist-plan";
@@ -128,8 +128,10 @@ function preview(plan: MigrationPlan, sourceId: string): PlanPreview {
 
 async function main(): Promise<void> {
   // Reject unsupported operations and malformed arguments before resolver I/O or adapter loading.
+  assertPostgresMaintenanceOperation(process.argv[2]);
   const args = parseArguments(process.argv.slice(2));
   if ("request" in args) {
+    assertPostgresMaintenanceCommand(args.request.command);
     const { runControllerCommand } = await import("../src/server/storage/maintenance/controller-executor.ts");
     const outcome = await runControllerCommand(args.request);
     process.stdout.write(`${JSON.stringify({ formatVersion: 1, command: args.command, ...outcome }, null, 2)}\n`);
@@ -140,24 +142,21 @@ async function main(): Promise<void> {
     }
     return;
   }
-  const { resolveBoardroomEnvironment, assertEnvironmentSelected, canonicalizePath } = await import("../src/server/environment.ts");
+  const { resolveStartupEnvironment, assertEnvironmentSelected, canonicalizePath } = await import("../src/server/environment.ts");
   const env = { ...process.env };
   if (args.dataDir !== undefined) env["AGENT_STUDIO_DATA_DIR"] = args.dataDir;
-  const environment = await resolveBoardroomEnvironment({ env, knownLegacyCwds: args.knownLegacyCwds });
+  const environment = await resolveStartupEnvironment({ env, knownLegacyCwds: args.knownLegacyCwds });
+  const descriptor = postgresMaintenanceDescriptor(environment);
   assertEnvironmentSelected(environment);
   if (environment.layoutVersion !== 1 || environment.startupState !== "legacy_found" || environment.inventory.selectedSourceId === null)
     throw new MaintenanceFailure("source_missing");
   if (environment.inventory.selectedSourceId !== args.expectedSourceId) throw new MaintenanceFailure("source_changed");
-  const descriptor = environment.databaseDescriptor;
-  if (descriptor.kind === "sqlite" && descriptor.identity === null) throw new MaintenanceFailure("source_missing");
   // Resolve existing aliases without creating missing suffixes; shared planning still checks identities and protected roots.
   const controlRoot = canonicalizePath(args.controlRoot), targetRoot = canonicalizePath(args.targetRoot);
   const { planMigration, persistMigrationPlan, loadPersistedPlan } = await import("../src/server/storage/maintenance/plan.ts");
   let adapter: MaintenanceAdapter | undefined, result: PlanPreview | PlanPersistenceResult | PlanPersistenceResultV2;
   try {
-    adapter = descriptor.kind === "sqlite"
-      ? await (await import("../src/server/storage/maintenance/sqlite.ts")).createSqliteMaintenanceAdapter(descriptor)
-      : await (await import("../src/server/storage/maintenance/postgres.ts")).createPostgresMaintenanceAdapter(descriptor, undefined);
+    adapter = await (await import("../src/server/storage/maintenance/postgres.ts")).createPostgresMaintenanceAdapter(descriptor, undefined);
     const options = { environment, originalCwd: process.cwd(), expectedSourceId: args.expectedSourceId, controlRoot, targetRoot };
     const plan = await planMigration(options, adapter);
     if (args.command === "plan") result = preview(plan, environment.inventory.selectedSourceId);
@@ -179,6 +178,8 @@ await main().catch((error: unknown) => {
   const persisting = process.argv[2] === "persist-plan";
   const persistenceFailure = "无法确认计划保存与回读成功；控制根中可能已保留计划产物，未自动回滚。请核对所选来源与控制根。";
   if (error instanceof UsageError) process.stderr.write(`[config_invalid] ${usage}\n`);
+  else if (error instanceof ConfigError && error.code === "config_invalid")
+    process.stderr.write("[config_invalid] 当前维护仅支持 PostgreSQL 来源和已实现的 PostgreSQL 操作；请核对配置与计划，保留原数据。\n");
   else if (error instanceof ConfigError || error instanceof MaintenanceFailure)
     process.stderr.write(`[${error.code}] ${persisting ? persistenceFailure : "无法完成所选来源的只读计划预览。请使用 inspect-storage 核对来源、配置、格式与权限。"}\n`);
   else process.stderr.write(persisting ? `[plan_persist_failed] ${persistenceFailure}\n`

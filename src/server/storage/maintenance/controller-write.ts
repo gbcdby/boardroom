@@ -14,7 +14,6 @@ import { maintenanceRequestDigest, parseJournal, parseMaintenanceCommand, parseM
 import { loadPersistedPlan, observeCapturePlanBindings } from "./plan.ts";
 import { postgresControllerSourceAccess } from "./postgres.ts";
 import { consumeControllerRestoreAuthorization } from "./restore-authorization.ts";
-import { sqliteControllerSourceAccess } from "./sqlite.ts";
 import { captureSourceFiles, verifyLiveSourceFiles } from "./source-files.ts";
 import { buildSourceClientsRoster, sourceClientRawRowSchema, sourceClientsEncodingSchema } from "./source-clients.ts";
 import { assertCapturedSourceClientBinding } from "./source-client-binding.ts";
@@ -47,8 +46,8 @@ export interface ControllerSourceAccess {
   invalidate(): void;
 }
 async function accessFor(adapter: MaintenanceAdapter, mutex: OperationMutex, lock: SourceLock): Promise<ControllerSourceAccess> {
-  const access = adapter.dialect === "sqlite" ? await sqliteControllerSourceAccess(adapter, mutex, lock)
-    : await postgresControllerSourceAccess(adapter, mutex, lock);
+  if (adapter.dialect !== "postgres") throw new MaintenanceFailure("source_changed", "controller-postgres-only");
+  const access = await postgresControllerSourceAccess(adapter, mutex, lock);
   await access.assertHeld(); return access;
 }
 

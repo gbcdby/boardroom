@@ -15,11 +15,11 @@ function environment(config: string, home: string): NodeJS.ProcessEnv {
   for (const key of Object.keys(env)) if (key.startsWith("AGENT_STUDIO_") || key === "BOARDROOM_HOME" || key === "NODE_OPTIONS") delete env[key];
   return { ...env, AGENT_STUDIO_CONFIG: config, BOARDROOM_HOME: home };
 }
-function run(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, forbidOrdinaryDriver = false, extraPreload?: string) {
+function run(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, forbidOrdinaryDriver: boolean | "postgres" = false, extraPreload?: string) {
   const guard = `
-    import { SqliteDriver } from ${JSON.stringify(new URL("../src/server/db/drivers/sqlite.ts", import.meta.url).href)};
+    ${forbidOrdinaryDriver === "postgres" ? "" : `import { SqliteDriver } from ${JSON.stringify(new URL("../src/server/db/drivers/sqlite.ts", import.meta.url).href)};`}
     import { PostgresDriver } from ${JSON.stringify(new URL("../src/server/db/drivers/postgres.ts", import.meta.url).href)};
-    for (const Driver of [SqliteDriver, PostgresDriver]) for (const method of ["connect", "migrate"])
+    for (const Driver of [${forbidOrdinaryDriver === "postgres" ? "PostgresDriver" : "SqliteDriver, PostgresDriver"}]) for (const method of ["connect", "migrate"])
       Driver.prototype[method] = async () => { throw new Error("ordinary-driver-is-forbidden-in-plan"); };
   `;
   const preloads = forbidOrdinaryDriver ? ["--import", `data:text/javascript,${encodeURIComponent(guard)}`] : [];
@@ -532,7 +532,7 @@ test("P152-PLAN-03/PERSIST-06: 真实 PG16 CLI 预览与显式保存回读，无
     const before = await adapter.observe();
     for (const command of ["plan", "persist-plan"]) {
       const rejected = run([command, "--expected-source-id", resolved.inventory.selectedSourceId,
-        "--control-root", control, "--target-root", target], dir, env, true);
+        "--control-root", control, "--target-root", target], dir, env, "postgres");
       assert.equal(rejected.status, 1); assert.equal(rejected.stdout, "");
       assert.match(rejected.stderr, /^\[backup_capability_unavailable\]/);
       assert.deepEqual(await adapter.observe(), before);
@@ -544,7 +544,7 @@ test("P152-PLAN-03/PERSIST-06: 真实 PG16 CLI 预览与显式保存回读，无
     env["AGENT_STUDIO_DATA_DIR"] = dataDir; env["AGENT_STUDIO_DB_DRIVER"] = "postgres";
     env["AGENT_STUDIO_PG_CONNECTION_STRING"] = sourceUrl.toString();
     assert.equal((await resolveBoardroomEnvironment({ cwd: dir, env })).configFile, null);
-    const result = run(["plan", "--expected-source-id", resolved.inventory.selectedSourceId, "--control-root", control, "--target-root", target], dir, env, true);
+    const result = run(["plan", "--expected-source-id", resolved.inventory.selectedSourceId, "--control-root", control, "--target-root", target], dir, env, "postgres");
     assert.equal(result.status, 0, result.stderr); assert.equal(result.stderr, "");
     const preview = readPreview(result.stdout);
     assert.deepEqual(preview.source, { sourceId: resolved.inventory.selectedSourceId, databaseKind: "postgres" });
@@ -555,7 +555,7 @@ test("P152-PLAN-03/PERSIST-06: 真实 PG16 CLI 预览与显式保存回读，无
     for (const file of [control, target, path.join(dir, "home"), path.join(dataDir, "agent-studio.db")])
       await assert.rejects(stat(file), { code: "ENOENT" });
     const saved = run(["persist-plan", "--expected-source-id", resolved.inventory.selectedSourceId,
-      "--control-root", control, "--target-root", target], dir, env, true);
+      "--control-root", control, "--target-root", target], dir, env, "postgres");
     assert.equal(saved.status, 0, saved.stderr); assert.equal(saved.stderr, "");
     const value = readPersistence(saved.stdout);
     assert.deepEqual(value.source, { sourceId: resolved.inventory.selectedSourceId, databaseKind: "postgres" });
@@ -575,6 +575,24 @@ test("P152-PLAN-03/PERSIST-06: 真实 PG16 CLI 预览与显式保存回读，无
     assert.deepEqual((await readdir(control)).sort(), ["control-root.json", "plans"]);
     assert.deepEqual(await readdir(path.join(control, "plans")), [`${value.planDigest}.json`]);
     for (const hidden of [secret, sourceUrl.toString(), dir, "sourceIdentity", "configDigest"]) assert.ok(!saved.stdout.includes(hidden));
+    // Actual fixed worker + service + PG owner, read-only inspect of the exact
+    // persisted P. No journal prefix is an intentional domain blocker, not a
+    // process/service/import failure or an execution permit.
+    const inspected = run(["inspect", "--expected-source-id", resolved.inventory.selectedSourceId,
+      "--control-root", control, "--target-root", target, "--migration-id", value.migrationId,
+      "--plan-digest", value.planDigest, "--plan-bytes", value.planRef.bytes, "--expected-source-kind", "postgres",
+      "--expected-database-instance-id", before.source.databaseInstanceId,
+      "--expected-source-identity-digest", before.source.identityDigest], dir, env, "postgres");
+    assert.equal(inspected.status, 1, "read-only no-prefix diagnostic is intentionally blocked");
+    const diagnostic = JSON.parse(inspected.stdout);
+    assert.equal(diagnostic.failure, null);
+    assert.equal(diagnostic.result.status, "blocked");
+    assert.equal(diagnostic.result.lastVerifiedPhase, null);
+    assert.equal(diagnostic.result.blockers[0].code, "phase_conflict");
+    assert.match(inspected.stderr, /^\[phase_conflict\]/);
+    assert.deepEqual((await readdir(control)).sort(), ["control-root.json", "plans"]);
+    assert.deepEqual(await readFile(path.join(control, value.planRef.ref)), bytes);
+    for (const hidden of [secret, sourceUrl.toString(), dir]) assert.ok(!(inspected.stderr + inspected.stdout).includes(hidden));
     assert.deepEqual(await adapter.observe(), before);
     assert.equal((await admin.query("SELECT count(*)::text AS count FROM pg_catalog.pg_stat_activity WHERE datname=$1", [databaseName])).rows[0]?.count, "0");
     for (const file of [target, path.join(dir, "home"), path.join(dataDir, "agent-studio.db")])

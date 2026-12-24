@@ -1,7 +1,7 @@
 /** Fixed Node entry. All native capabilities and actual service assembly stay in this process. */
 import { Socket } from "node:net";
 import { ControllerFrameReader, controllerDescriptorAliases, controllerLimits, encodeControllerFrame, parseParentControllerFrame,
-  projectControllerFailure, projectControllerResult, resolveControllerOptions } from "./controller-command.ts";
+  assertPostgresMaintenanceCommand, projectControllerFailure, projectControllerResult, resolveControllerOptions } from "./controller-command.ts";
 import type { ControllerRequest } from "./controller-command.ts";
 import type { MaintenanceServiceOptions } from "./types.ts";
 import { MaintenanceFailure } from "./error.ts";
@@ -63,6 +63,7 @@ async function main(): Promise<void> {
   })();
   const prepare = async () => {
     try {
+      assertPostgresMaintenanceCommand(request!.command);
       options = withPostgresVerification(await resolveControllerOptions(request!.selection));
       const { canonicalizePath } = await import("../../environment.ts");
       if (canonicalizePath(request!.command.request.plan.controlRoot) !== options.controlRoot)

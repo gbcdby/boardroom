@@ -495,3 +495,82 @@ test("PG-only admission PostgreSQL connection failure rejects arbitrary driver d
   });
   await db.close();
 });
+
+test("PG-only admission maintenance active command rejects old source and all sealed legacy takeover commands before I/O", async () => {
+  const { parseControllerCommand, encodeControllerFrame, controllerLimits } = await import("../src/server/storage/maintenance/controller-command.ts");
+  const { spawn } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const { runControllerCommand } = await import("../src/server/storage/maintenance/controller-executor.ts");
+  const { runMaintenanceServiceCommand } = await import("../src/server/storage/maintenance/service.ts");
+  const { inspectMaintenance } = await import("../src/server/storage/maintenance/inspect.ts");
+  const { createControllerOwner } = await import("../src/server/storage/maintenance/controller-owner.ts");
+  const { ConfigError } = await import("../src/server/config-error.ts");
+  const { resolveStartupEnvironment } = await import("../src/server/environment.ts");
+  await withTempDir(async dir => {
+    const originalCwd = dir, controlRoot = path.join(dir, "not-created-control"), targetRoot = path.join(dir, "not-created-target");
+    const selection = { originalCwd, expectedSourceId: "not-a-real-source", controlRoot, targetRoot, knownLegacyCwds: [] };
+    const digest = "a".repeat(64), pgSource = { kind: "postgres" as const, databaseInstanceId: "b".repeat(32), identityDigest: digest };
+    const oldSource = { ...pgSource, kind: "sqlite" as const };
+    const plan = { migrationId: "not-a-plan", planDigest: digest, immutablePlan: { ref: `plans/${digest}.json`, sha256: digest, bytes: "1" }, controlRoot };
+    const base = { plan, expectedSource: pgSource, requestId: "test-request", expectedJournalDigest: digest };
+    const schema = [{ table: "synthetic", artifactDigest: digest, createSqlSha256: digest }];
+    const requests = [
+      { operation: "inspect-migration", request: { plan, expectedSource: oldSource } },
+      { operation: "commit-profile-takeover", request: { ...base, expectedPhase: "snapshot_ready", takeoverPlanDigest: digest } },
+      { operation: "prepare-takeover-plan", request: { ...base, expectedPhase: "snapshot_ready", planId: "synthetic", activationId: "synthetic", snapshotReceiptDigest: digest, targetSchemaArtifacts: schema } },
+      { operation: "run-v25-takeover", request: { ...base, expectedPhase: "s2_profile_committed", takeoverPlanDigest: digest, targetSchemaArtifacts: schema } },
+    ].map(parseControllerCommand);
+    // Historical parser remains a valid raw artifact/protocol decoder; only active execution is denied.
+    const environment = await resolveStartupEnvironment({ cwd: dir, env: { BOARDROOM_HOME: path.join(dir, "home"),
+      AGENT_STUDIO_DB_DRIVER: "postgres", AGENT_STUDIO_PG_CONNECTION_STRING: "postgres://synthetic@127.0.0.1:1/never-connect" } });
+    const options = { environment, originalCwd, expectedSourceId: selection.expectedSourceId, controlRoot, targetRoot };
+    for (const command of requests) {
+      const result = await runControllerCommand({ selection, command });
+      assert.equal(result.failure?.code, "config_invalid");
+      assert.equal(result.result.status, "blocked");
+      await assert.rejects(runMaintenanceServiceCommand(options, command), ConfigError);
+      // A direct actual fixed worker cannot bypass the parent admission gate.
+      const entry = fileURLToPath(new URL("../src/server/storage/maintenance/controller-worker-entry.ts", import.meta.url));
+      const child = spawn(process.execPath, [entry], { cwd: dir, env: { ...process.env, BOARDROOM_HOME: path.join(dir, "home") },
+        stdio: ["ignore", "pipe", "pipe", "pipe"] });
+      const pipe = child.stdio[3] as import("node:stream").Duplex;
+      let actual = "", stdout = "", stderr = "";
+      pipe.on("data", chunk => { actual += chunk.toString(); });
+      child.stdout!.on("data", chunk => { stdout += chunk.toString(); });
+      child.stderr!.on("data", chunk => { stderr += chunk.toString(); });
+      const closed = once(child, "close");
+      pipe.write(encodeControllerFrame({ version: 1, sequence: 0, type: "command", request: { selection, command } }, controllerLimits.commandBytes));
+      const [code] = await closed;
+      assert.equal(code, 1); assert.equal(stdout, ""); assert.equal(stderr, "");
+      const frames = actual.trim().split("\n").map(line => JSON.parse(line));
+      assert.equal(frames.length, 1); assert.equal(frames[0].type, "failure"); assert.equal(frames[0].sequence, 0);
+      assert.equal(frames[0].failure.code, "config_invalid");
+    }
+    await assert.rejects(inspectMaintenance(options, requests[0] as Parameters<typeof inspectMaintenance>[1]), ConfigError);
+    await assert.rejects(createControllerOwner(options, { source: oldSource } as Parameters<typeof createControllerOwner>[1]), ConfigError);
+    // An old raw descriptor cannot reach owner construction even if a caller passes a PG plan.
+    const oldEnvironment = { ...environment, databaseDescriptor: { kind: "sqlite" as const, dataDir: dir,
+      sqlitePath: path.join(dir, "nonexistent"), sourcePath: path.join(dir, "nonexistent"), identity: null } };
+    await assert.rejects(createControllerOwner({ ...options, environment: oldEnvironment }, { source: pgSource } as Parameters<typeof createControllerOwner>[1]), ConfigError);
+    assert.deepEqual(await readdir(dir), []);
+  });
+});
+
+test("PG-only admission maintenance CLI old operations and config denied with actual child and no artifacts", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const cli = fileURLToPath(new URL("../scripts/storage-maintenance.ts", import.meta.url));
+  await withTempDir(async dir => {
+    const config = path.join(dir, "config.json"), control = path.join(dir, "control"), target = path.join(dir, "target");
+    await writeFile(config, JSON.stringify({ dbDriver: "sqlite", dataDir: path.join(dir, "not-created") }));
+    const env = { ...process.env, BOARDROOM_HOME: path.join(dir, "home"), AGENT_STUDIO_CONFIG: config, AGENT_STUDIO_DB_DRIVER: "sqlite" };
+    for (const command of ["plan", "persist-plan", "commit-profile-takeover", "prepare-takeover-plan", "run-v25-takeover"]) {
+      const result = spawnSync(process.execPath, [cli, command, "--expected-source-id", "not-real", "--control-root", control,
+        "--target-root", target], { cwd: dir, env, encoding: "utf8", timeout: 5000 });
+      assert.equal(result.status, 1); assert.equal(result.stdout, "");
+      assert.match(result.stderr, /\[config_invalid\].*PostgreSQL/);
+      assert.doesNotMatch(result.stderr, /PG_ONLY_SQLITE_IMPORT_DENIED|not-created/);
+      assert.deepEqual(await readdir(dir), ["config.json"]);
+    }
+  });
+});

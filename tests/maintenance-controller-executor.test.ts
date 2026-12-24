@@ -244,7 +244,7 @@ test("C3-I06 PG 私有配置装配：固定 worker 严格读取、默认 public�
     for (const item of cases) {
       if (item.connection === undefined) delete process.env[connectionKey]; else process.env[connectionKey] = item.connection;
       if (item.schema === undefined) delete process.env[schemaKey]; else process.env[schemaKey] = item.schema;
-      const f = await executorFixture("paused", "postgres");
+      const f = await executorFixture("paused");
       try {
         const before = digestJson(f.request), outcome = await f.run();
         assert.equal(digestJson(f.request), before); assert.ok(!JSON.stringify(outcome).includes(executorSecret));
@@ -261,11 +261,16 @@ test("C3-I06 PG 私有配置装配：固定 worker 严格读取、默认 public�
       } finally { await f.close(); }
     }
     process.env[connectionKey] = executorSecret; process.env[schemaKey] = "bad-schema";
-    const sqlite = await executorFixture("paused");
+    const legacy = await executorFixture("paused");
     try {
-      const outcome = await sqlite.run(); assert.equal(outcome.failure, null);
-      assert.equal((await sqlite.waitFor("service")).verificationConfigured, false);
+      // Historical source references are still parseable values; no old fixture
+      // database is opened, and the active executor must not spawn its service.
+      const request = { ...legacy.request, command: { ...legacy.request.command,
+        request: { ...legacy.request.command.request, expectedSource: { ...legacy.request.command.request.expectedSource, kind: "sqlite" } } } };
+      assert.equal(parseControllerRequest(request).command.request.expectedSource.kind, "sqlite");
+      const outcome = await legacy.run(request); assert.equal(outcome.failure?.code, "config_invalid");
+      assert.equal(outcome.result.status, "blocked"); assert.deepEqual(await legacy.events(), []);
       assert.ok(!JSON.stringify(outcome).includes(executorSecret));
-    } finally { await sqlite.close(); }
+    } finally { await legacy.close(); }
   } finally { delete process.env[connectionKey]; delete process.env[schemaKey]; }
 });

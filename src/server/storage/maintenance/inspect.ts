@@ -1,5 +1,5 @@
 import { canonicalJson, sha256 } from "./canonical.ts";
-import { parseControllerCommand } from "./controller-command.ts";
+import { assertPostgresMaintenanceCommand, parseControllerCommand, postgresMaintenanceDescriptor } from "./controller-command.ts";
 import type { InspectMaintenanceCommand } from "./controller-command.ts";
 import { awaitControllerAdmission, createControllerOwner, finishControllerOwner, recordControllerFailure } from "./controller-owner.ts";
 import { MaintenanceFailure } from "./error.ts";
@@ -118,6 +118,8 @@ async function inspectAnchor(store: ArtifactStore, observed: SourceObservation, 
 export async function inspectMaintenance(options: MaintenanceServiceOptions, value: InspectMaintenanceCommand): Promise<MaintenanceResult> {
   const command = parseControllerCommand(value);
   requireValue(command.operation === "inspect-migration", "request_conflict");
+  assertPostgresMaintenanceCommand(command);
+  postgresMaintenanceDescriptor(options.environment);
   const request = command.request;
   const plan = await loadPersistedPlan(request.plan, request.expectedSource);
   requireValue(options.controlRoot === request.plan.controlRoot

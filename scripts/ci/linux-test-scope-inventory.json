@@ -25,19 +25,19 @@
       "path": "tests/00-maintenance-capture-failures-sqlite.test.ts",
       "scope": "legacy",
       "blob": "3906ac78df82f864a409274de5ba7d7536c5a3af",
-      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；普通模式保持历史 SQLite。C1 helper L46–51/133–139/174–235 使用登记时 URL，专用 mode 对 SQLite 拒绝；不执行 PG。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=3099ab4fae1372370fb49c94c663ff88f6568cfe；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
+      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；普通模式保持历史 SQLite。C1 helper L46–51/133–139/174–235 使用登记时 URL，专用 mode 对 SQLite 拒绝；不执行 PG。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=3099ab4fae1372370fb49c94c663ff88f6568cfe；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。 PG-only维护门修订（静态，不改变原分类/历史凭据）：capture fixture 走 maintenance-capture.ts L93 enter/owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/00-maintenance-capture-replay.test.ts",
       "scope": "legacy",
       "blob": "109e7773a561881b7c8cd631b8da8dbf2bb6cbb9",
-      "evidence": "静态引擎范围（NOT_RUN）：L47–48 仅 ['sqlite'] 循环，L160–174 PG admin/Client 分支由 kind 限定不可达；L351–353 两个 UTF-16 明确 SQLite fixture；实际仅历史 SQLite。"
+      "evidence": "静态引擎范围（NOT_RUN）：L47–48 仅 ['sqlite'] 循环，L160–174 PG admin/Client 分支由 kind 限定不可达；L351–353 两个 UTF-16 明确 SQLite fixture；实际仅历史 SQLite。 PG-only维护门修订（静态，不改变原分类/历史凭据）：capture/replay fixture 走 maintenance-capture.ts L93 enter/owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/00-maintenance-capture.test.ts",
       "scope": "legacy",
       "blob": "1ffa9fd31e5b6c9e898b6d16d6a5c671a3771f33",
-      "evidence": "静态引擎范围（NOT_RUN）：L50–51 仅 ['sqlite'] 循环，L52–241 十一个顶层均 captureFixture(kind)，Linux source-FD gate；fixture enter 显式 SQLite 创建和 SQLite adapter。无实际 PG。"
+      "evidence": "静态引擎范围（NOT_RUN）：L50–51 仅 ['sqlite'] 循环，L52–241 十一个顶层均 captureFixture(kind)，Linux source-FD gate；fixture enter 显式 SQLite 创建和 SQLite adapter。无实际 PG。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L122/211 enter/capture 走 controller-owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/after-commit-postgres.test.ts",
@@ -235,8 +235,8 @@
     {
       "path": "tests/config.test.ts",
       "scope": "neutral",
-      "blob": "db20cbff469151f9ef76f0414fd6704c09c497db",
-      "evidence": "静态引擎范围（NOT_RUN）：L21–248 loadConfig 仅配置文件、env/值解析；L262–438 PG-only config/driver/HTTP/stdio/worker descriptor 拒绝控制，不连接数据库、不启动旧引擎；连接串为测试值，仅范围审计，不具备执行资格。 PG普通入口绑定补充：L440–467 合成 descriptor/driver kind、DSN/schema/query/tag 在 I/O 前拒绝，L469–481 仅隔离 loopback:1 不可达的 PG连接负例，无实际 DB；原 L262–438 证据不变。 R2: L469–482 合成不可达 PG URL 含 query/percent-encoded credentials，固定错误无原文；L484–497 mock PG pool的任意异常负例，无连接；实际旧 DB 未打开。"
+      "blob": "a33de0694f4ece35c2595e3be79da905c420284e",
+      "evidence": "静态引擎范围（NOT_RUN）：L21–248 loadConfig 仅配置文件、env/值解析；L262–438 PG-only config/driver/HTTP/stdio/worker descriptor 拒绝控制，不连接数据库、不启动旧引擎；连接串为测试值，仅范围审计，不具备执行资格。 PG普通入口绑定补充：L440–467 合成 descriptor/driver kind、DSN/schema/query/tag 在 I/O 前拒绝，L469–481 仅隔离 loopback:1 不可达的 PG连接负例，无实际 DB；原 L262–438 证据不变。 R2: L469–482 合成不可达 PG URL 含 query/percent-encoded credentials，固定错误无原文；L484–497 mock PG pool的任意异常负例，无连接；实际旧 DB 未打开。 PG维护入口补充：L499–557 历史 command parser仅值解码，PG-only active parent/actual fixed worker sequence0/service/inspect/owner 拒绝旧 source及三个旧接管操作；L559–576 CLI actual child 拒绝旧配置与操作且无产物，不连接DB。"
     },
     {
       "path": "tests/confirm-dialog-focus.test.ts",
@@ -1035,7 +1035,7 @@
       "path": "tests/maintenance-cancel-sqlite.test.ts",
       "scope": "legacy",
       "blob": "4a8520b2b5e914d46772f69646c79471af31f64b",
-      "evidence": "静态引擎范围（NOT_RUN）：L15–16 平台 gate，L25 serviceFixture() 默认 SQLite，L42–43 显式 enterFixture('sqlite')；L58/117 同 firstCapture()；三个顶层仅 SQLite，后两项 Linux source-FD。"
+      "evidence": "静态引擎范围（NOT_RUN）：L15–16 平台 gate，L25 serviceFixture() 默认 SQLite，L42–43 显式 enterFixture('sqlite')；L58/117 同 firstCapture()；三个顶层仅 SQLite，后两项 Linux source-FD。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L28/49/63 历史 service/enter 走 active controller-owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-capture-recovery-postgres-commit.test.ts",
@@ -1065,7 +1065,7 @@
       "path": "tests/maintenance-capture-recovery.test.ts",
       "scope": "legacy",
       "blob": "90eb2174799d87ceb60693667a9f9473ddd0f3dc",
-      "evidence": "静态审查（NOT_RUN）：16 个顶层用例显式 recoveryFixture('sqlite')；仅历史 SQLite。"
+      "evidence": "静态审查（NOT_RUN）：16 个顶层用例显式 recoveryFixture('sqlite')；仅历史 SQLite。 PG-only维护门修订（静态，不改变原分类/历史凭据）：recoveryFixture 走 historical capture/owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-control-candidate-context.test.ts",
@@ -1159,9 +1159,9 @@
     },
     {
       "path": "tests/maintenance-controller-executor.test.ts",
-      "scope": "legacy",
-      "blob": "948ee63308698d7b09bd249271e3b0893856005c",
-      "evidence": "静态引擎范围（NOT_RUN）：L31–264 executorFixture L99–111 默认真实 SQLite 文件，postgres 模式 L113–120 仅 descriptor 和替身 worker/service，无 PG DB；控制/协议断言仍须保留；仅范围审计，不具备执行资格。"
+      "scope": "neutral",
+      "blob": "253e9c0e99fd5b9cf5f2f98f16b7899f28c87b0b",
+      "evidence": "当前 PG-only transport fixture (实际 18/18 PASS zero skips)：原 392d33c 的旧默认真实 SQLite fixture 已改为不连接的独立合成 PG descriptor；helper blob 7df59fd2dd513ffc72c0c932decebaefe661e4bd L99–141 仅复制隔离 worker/测试 service、写 PG 配置值，127.0.0.1:1 不运行数据库；L31–273 原进程退出/关闭/异常/预算/IPC安全检查保留，末尾历史旧 source parser值仍可解码但 active executor 在 worker 前拒绝，无旧 DB。不是实际 PG/MB1/维护资格，当前引擎中立。"
     },
     {
       "path": "tests/maintenance-controller-factory.test.ts",
@@ -1191,13 +1191,13 @@
       "path": "tests/maintenance-controller-history-sqlite.test.ts",
       "scope": "legacy",
       "blob": "ba47808b122f6b8cc67794f05b0cbddd8098ff70",
-      "evidence": "静态审查（NOT_RUN）：21 个顶层用例沿显式或默认 SQLite controller/ready/audit fixture；仅历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–81 默认 SQLite、L168–170/244–246 转发显式 SQLite，L355 SQLite 专属诊断；historicalControllerProcess/Row L363–409/416–428。 PG-only登记修订：历史 protocolSqliteAuditFixture 的 maintenance-source-audit.ts L41 普通HTTP登记现拒绝旧 descriptor；保留原历史源/分类，本轮 NOT_RUN，非执行资格。"
+      "evidence": "静态审查（NOT_RUN）：21 个顶层用例沿显式或默认 SQLite controller/ready/audit fixture；仅历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–81 默认 SQLite、L168–170/244–246 转发显式 SQLite，L355 SQLite 专属诊断；historicalControllerProcess/Row L363–409/416–428。 PG-only登记修订：历史 protocolSqliteAuditFixture 的 maintenance-source-audit.ts L41 普通HTTP登记现拒绝旧 descriptor；保留原历史源/分类，本轮 NOT_RUN，非执行资格。 PG-only维护门修订（静态，不改变原分类/历史凭据）：controllerWriterFixture 旧 adapter 的 controller-write 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-enter.test.ts",
       "scope": "mixed",
       "blob": "5aae76d4f8f8f9269103008fef860a93f4ae1109",
-      "evidence": "静态审查（NOT_RUN）：L22–23 两引擎共享 13×2 用例，L114 PostgreSQL 专属 view，L505–517 Linux SQLite tmpfs；需分流及严格 PG DSN 防护。"
+      "evidence": "静态审查（NOT_RUN）：L22–23 两引擎共享 13×2 用例，L114 PostgreSQL 专属 view，L505–517 Linux SQLite tmpfs；需分流及严格 PG DSN 防护。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L22–23 旧分支经 fixture enter/controller-owner；PG 分支分类不推广。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-evidence-producer.test.ts",
@@ -1215,7 +1215,7 @@
       "path": "tests/maintenance-inspect-pre-jq.test.ts",
       "scope": "mixed",
       "blob": "30c97beede9273b47ca0e2519ea63932cd9008c2",
-      "evidence": "静态引擎范围（NOT_RUN）：L19/35/51 SQLite inspect fixture，L82–83/257–258 实际 PG inspect fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only登记修订：历史 SQLite fixture maintenance-inspect-pre-jq.ts L44 普通HTTP登记现拒绝旧 descriptor；实际PG fixture不因此推广，保留原混合分类，本轮 NOT_RUN。"
+      "evidence": "静态引擎范围（NOT_RUN）：L19/35/51 SQLite inspect fixture，L82–83/257–258 实际 PG inspect fixture；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only登记修订：历史 SQLite fixture maintenance-inspect-pre-jq.ts L44 普通HTTP登记现拒绝旧 descriptor；实际PG fixture不因此推广，保留原混合分类，本轮 NOT_RUN。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L19/35/51 旧 inspect 的 controller-owner 现拒绝；PG 分支分类不推广。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-journal-values.test.ts",
@@ -1353,7 +1353,7 @@
       "path": "tests/maintenance-ready-revalidation.test.ts",
       "scope": "legacy",
       "blob": "741ce3708329b35477acd495934881c3d5d68c29",
-      "evidence": "静态引擎范围（NOT_RUN）：L14/22–182 Linux 六个 nativeTest 均 readyRevalidationFixture()；helper L12–13 默认 captureFixture()，L38–40 强制 SQLite descriptor 和 adapter。专门 PG .acceptance.ts 不在本发现清单，不混同。"
+      "evidence": "静态引擎范围（NOT_RUN）：L14/22–182 Linux 六个 nativeTest 均 readyRevalidationFixture()；helper L12–13 默认 captureFixture()，L38–40 强制 SQLite descriptor 和 adapter。专门 PG .acceptance.ts 不在本发现清单，不混同。 PG-only维护门修订（静态，不改变原分类/历史凭据）：旧 ready/capture fixture 的 enter/controller-owner 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-restore-content.test.ts",
@@ -1389,7 +1389,7 @@
       "path": "tests/maintenance-service-sqlite.test.ts",
       "scope": "legacy",
       "blob": "4e30c21d87e64d29fe104f9624f57d22a0082391",
-      "evidence": "静态审查（NOT_RUN）：15 个顶层用例沿显式或默认 SQLite protocolEnter/service fixture；仅历史 SQLite。"
+      "evidence": "静态审查（NOT_RUN）：15 个顶层用例沿显式或默认 SQLite protocolEnter/service fixture；仅历史 SQLite。 PG-only维护门修订（静态，不改变原分类/历史凭据）：旧 service/inspect/enter 的 active controller-owner 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-snapshot-bundle.test.ts",
@@ -1527,7 +1527,7 @@
       "path": "tests/maintenance-source-files.test.ts",
       "scope": "legacy",
       "blob": "3df310a2256869c560f5406145a8c44c43c73401",
-      "evidence": "静态引擎范围（NOT_RUN）：L815 末尾 L815 protocolEnterFixture 明确 sqlite，fixture L84 真 Database(file)，此前文件/原生 FD 等中立断言仍需保留；仅范围审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L815 末尾 L815 protocolEnterFixture 明确 sqlite，fixture L84 真 Database(file)，此前文件/原生 FD 等中立断言仍需保留；仅范围审计，不具备执行资格。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L815 末尾旧 enter fixture 的 active owner 现拒绝；纯文件覆盖不受影响。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/maintenance-source-lock-lifecycle-postgres.test.ts",
@@ -2510,8 +2510,8 @@
     {
       "path": "tests/storage-maintenance-cli.test.ts",
       "scope": "mixed",
-      "blob": "261d2072f323a3535800437ff14310914c54ce3f",
-      "evidence": "静态引擎范围（NOT_RUN）：L97–114 SQLite 实际库，L506–528 另实际 PG CLI；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。"
+      "blob": "530f432db80cdd83f76ced60e5ddeb94e3053314",
+      "evidence": "静态引擎范围（NOT_RUN）：L97–114 SQLite 实际库，L506–528 另实际 PG CLI；默认普通测试入口仍包含双方言，不能整文件改 PG；专用 DSN/环境资格需另验；仅审计，未取得执行资格。 PG-only维护门：L18–26 独立PG preloader只加载 PostgreSQL driver；L507–599 选中 PG 真库 preview及显式保留计划回读，Mac与无 machine-id Linux persist拒绝（unsupported_durability，保留证据）；隔离 Linux container 初始化独有 machine-id 后PG plan/persist/actual read-only inspect worker 1/1 PASS，inspect 无prefix domain blocked、failure:null、无新增产物/源写/残留 backend，非执行许可。旧 engine/接管 CLI 现拒绝，保留原混合分类。"
     },
     {
       "path": "tests/storage-maintenance-postgres.test.ts",
@@ -2751,7 +2751,7 @@
       "path": "tests/v25-takeover-e2e.test.ts",
       "scope": "legacy",
       "blob": "a5c7e704110324d8aea7578eac420fa34082b561",
-      "evidence": "静态引擎范围（NOT_RUN）：L27 固定 serviceFixture(\"sqlite\")，L100–102 SQLite descriptor/实际 raw库；若存在纯值/控制断言需保留，不表示整文件可删除；仅审计，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L27 固定 serviceFixture(\"sqlite\")，L100–102 SQLite descriptor/实际 raw库；若存在纯值/控制断言需保留，不表示整文件可删除；仅审计，未取得执行资格。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L27 旧 service fixture 与 v25 takeover operation 现明确拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
     },
     {
       "path": "tests/v25-takeover-journal.test.ts",

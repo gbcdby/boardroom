@@ -2,7 +2,8 @@ import path from "node:path";
 import { digestJson } from "./canonical.ts";
 import { controlSqlOutcome } from "./control-sql.ts";
 import { MaintenanceFailure } from "./error.ts";
-import { createSqliteMaintenanceAdapter } from "./sqlite.ts";
+import { postgresMaintenanceDescriptor } from "./controller-command.ts";
+import { ConfigError } from "../../config-error.ts";
 import { createPostgresMaintenanceAdapter } from "./postgres.ts";
 import { postgresDescriptorDigest } from "./postgres-tools.ts";
 import { SourceFilesFailure } from "./source-files.ts";
@@ -113,13 +114,12 @@ export async function awaitControllerAdmission(owner: ControllerOwner): Promise<
 }
 /** Creates only from trusted resolver selection. There is no adapter override. */
 export async function createControllerOwner(options: MaintenanceServiceOptions, plan: MigrationPlan): Promise<ControllerOwner> {
-  const selected = options.environment.databaseDescriptor;
-  const descriptor: DatabaseDescriptor = selected.kind === "sqlite"
-    ? { ...selected, identity: selected.identity && { ...selected.identity } } : { ...selected };
+  const descriptor = postgresMaintenanceDescriptor(options.environment);
+  if (plan.source.kind !== "postgres") throw new ConfigError("当前维护仅支持 PostgreSQL 计划来源。", "config_invalid",
+    "请核对 PostgreSQL 来源及计划；保留原数据与历史证据。");
   const keys = cleanupKeys(descriptor, plan);
   for (const owner of pending) if (keys.some(key => owner.keys.includes(key))) await finishPending(owner);
-  const adapter = descriptor.kind === "sqlite" ? await createSqliteMaintenanceAdapter(descriptor)
-    : await createPostgresMaintenanceAdapter(descriptor, options.postgresVerification);
+  const adapter = await createPostgresMaintenanceAdapter(descriptor, options.postgresVerification);
   return { descriptor, adapter, keys, stores: new Map(), unresolvedSourceErrors: new Set(), sourceFailures: new Set(), adapterClosed: false };
 }
 /** Existing C1/C2 wrappers retain their original safe auxiliary diagnostics.

@@ -96,7 +96,7 @@ if (process.argv[2] === "--hold-stdio") {
   await released(process.argv[3]!, "release-stdio");
 }
 
-export async function executorFixture(mode: ExecutorFixtureMode, backend: "sqlite" | "postgres" = "sqlite") {
+export async function executorFixture(mode: ExecutorFixtureMode) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "boardroom-c3-executor-")));
   const checkout = path.join(dir, "checkout"), sourceDir = path.join(dir, "source"), dataDir = path.join(sourceDir, "data");
   await mkdir(dataDir, { recursive: true }); await mkdir(checkout);
@@ -105,27 +105,26 @@ export async function executorFixture(mode: ExecutorFixtureMode, backend: "sqlit
   await cp(path.join(repo, "scripts/storage-maintenance.ts"), path.join(checkout, "scripts/storage-maintenance.ts"));
   await cp(path.join(repo, "package.json"), path.join(checkout, "package.json"));
   await symlink(path.join(repo, "node_modules"), path.join(checkout, "node_modules"), "dir");
-  if (backend === "sqlite") {
-    const { default: Database } = await import("better-sqlite3");
-    const db = new Database(path.join(dataDir, "agent-studio.db"));
-    db.exec("CREATE TABLE executor_transport_fixture(id INTEGER PRIMARY KEY, value TEXT)"); db.close();
-  }
-  await writeFile(path.join(sourceDir, "config.json"), JSON.stringify({ dataDir, dbDriver: backend,
-    ...(backend === "postgres" ? { pgConnectionString: "postgres://fixture:source-fixture-password@localhost/source_fixture" } : {}) }));
+  // Only descriptor resolution and process transport are under test; no DB
+  // engine or connection is needed. Distinct source names preserve alias and
+  // independent-executor assertions. Port 1 fails closed on accidental connect.
+  const digest = createHash("sha256").update(dir).digest("hex");
+  await writeFile(path.join(sourceDir, "config.json"), JSON.stringify({ dataDir, dbDriver: "postgres",
+    pgConnectionString: `postgres://fixture:source-fixture-password@127.0.0.1:1/source_${digest.slice(0, 24)}` }));
   await writeFile(path.join(dir, "events.jsonl"), "");
   const maintenance = path.join(checkout, "src/server/storage/maintenance"), fixtureModule = JSON.stringify(import.meta.url);
   if (entryModes.has(mode)) await writeFile(path.join(maintenance, "controller-worker-entry.ts"),
     `import { runFixedPeer } from ${fixtureModule};\nawait runFixedPeer(${JSON.stringify(mode)}, ${JSON.stringify(dir)});\n`);
   else await writeFile(path.join(maintenance, "service.ts"),
     `import { runFixedService } from ${fixtureModule};\nexport function runMaintenanceServiceCommand(options, command) { return runFixedService(${JSON.stringify(mode)}, ${JSON.stringify(dir)}, options, command); }\n`);
-  const { resolveBoardroomEnvironment } = await import("../../src/server/environment.ts");
-  const environment = await resolveBoardroomEnvironment({ cwd: sourceDir });
+  const { resolveStartupEnvironment } = await import("../../src/server/environment.ts");
+  const environment = await resolveStartupEnvironment({ cwd: sourceDir });
   if (!environment.inventory.selectedSourceId) throw new Error("transport fixture source missing");
-  const digest = createHash("sha256").update(dir).digest("hex"), controlRoot = path.join(dataDir, "control");
+  const controlRoot = path.join(dataDir, "control");
   const request: ControllerRequest = { selection: { originalCwd: sourceDir, expectedSourceId: environment.inventory.selectedSourceId,
     controlRoot, targetRoot: path.join(dir, "target"), knownLegacyCwds: [] }, command: { operation: "execute-migration", request: {
       plan: { migrationId: "executor-fixture", planDigest: digest, immutablePlan: { ref: `plans/${digest}.json`, sha256: digest, bytes: "1" }, controlRoot },
-      expectedSource: { kind: backend, databaseInstanceId: digest.slice(0, 32), identityDigest: digest },
+      expectedSource: { kind: "postgres", databaseInstanceId: digest.slice(0, 32), identityDigest: digest },
       expectedPhase: null, expectedJournalDigest: null, requestId: "executor-request" } } };
   const { runControllerCommand } = await import(pathToFileURL(path.join(maintenance, "controller-executor.ts")).href) as {
     runControllerCommand: (value: unknown) => Promise<ControllerOutcome> };
