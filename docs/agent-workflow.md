@@ -36,7 +36,7 @@
 
 | 项目约定 | 当前入口与规则 |
 | --- | --- |
-| 本地检查／CI | 本地使用 `npm run ci:local`（见 [local-ci.md](local-ci.md)）。GitHub Actions 只在 `main` 按需触发：数据库、Chromium 和可选 macOS 原生预检用正式 CI（#390）；CLI 的免费本地模型连通用 [共用 Harness CI](harness-smoke-ci.md)（#404）。不因 PR、push 或定时自动执行。各宿主、候选和 SKIP 分别记录；无工具连通不等于技能行为或 ACP 验收。 |
+| 本地检查／CI | 本地显式使用 `npm run ci:local -- --type-build`（仅 BUILD_ONLY，见 [local-ci.md](local-ci.md)）；数据库专项用固定 PostgreSQL 入口。GitHub Actions 只在 `main` 按需显式选择已登记专项；旧 #390 与历史混合全量、macOS 混合入口退役；CLI 的免费本地模型连通用 [共用 Harness CI](harness-smoke-ci.md)（#404）。不因 PR、push 或定时自动执行。各宿主、候选和 SKIP 分别记录；无工具连通不等于技能行为或 ACP 验收。 |
 | 产物与发布 | 当前仓库流水线提供构建和测试报告，未配置产品发布／部署；发布目标需要另有明确任务与环境约定。 |
 | 自动推进范围 | 沿用当前任务的 PR、合并等有效授权与终点；若后续配置让推送、tag 或合并触发发布，触发前核对这些效果的授权范围。 |
 | 发布后检查与恢复 | 发布任务按真实产物、目标位置和验收决定检查与恢复办法；不从 CI 通过推断已经上线。 |
@@ -45,12 +45,12 @@
 
 - 默认复用现有按需 CI；新增 harness 走共用矩阵，不单建 workflow。确需一次性入口时，先写明触发范围和退出条件；结束后保存所需证据，同批收尾移除临时 workflow 并核对主线。移除入口不等于删除历史运行。
 - 本地和手动 CI 各自提供验收证据：固定 Linux 数据库、容器和浏览器的要求见 [local-ci.md](local-ci.md)；产物准备成功不代表业务验收通过。
-- 本机全量仍完整发现 `tests/**/*.test.ts`，按平台分片串行执行测试文件，以隔离同一 UID 下另一测试入口与 source inventory 的并行退出窗口。`--full` 本机并行 8 分片，`--shard=i/8` 跑单片；默认 preflight 只跑纯控制与定向回归，不冒充全量。每片保留完整发现、所选文件与候选/tree 绑定；完整集合必须恰好覆盖一次，空分片或不一致直接失败。历史耗时只用于调度，不代替新候选实跑。取消/超时不得当作通过。
+- 历史 Linux／macOS 完整分片与 `npm test` 已退役，相关发现、权重、观察器及原始日志保留供历史审计，不再启动混合测试。当前只执行已独立资格验证的固定 PostgreSQL 专项和显式 BUILD_ONLY 检查；未执行项统一 NOT_RUN，不能以静态分片计划替代运行通过。
 - Node 会将命令行中的路径再次解释为 glob。完整发现集中只要存在 glob 元字符或反斜杠名称，就统一回到原完整 glob 的 Node 原生分片并记录 `selectionMode=native-glob`，避免字面路径被漏跑或跨片重复；普通路径使用按实测耗时均衡的分片。发现与观察器采用与原 Node 完整 glob 相同的 `node_modules` 目录排除规则；不会把依赖包中的测试加入原 suite。回退可能失去均衡收益，仍必须实际满足执行预算与全部失败门，不能把回退或计划本身算作通过。
-- macOS 验收使用本地 `npm run ci:local`（见 [local-ci.md](local-ci.md)）：默认 preflight 含原生能力构建与维护定向回归，`--shard=i/8` / `--full` 在本地跑完整分片，仍完整发现 `tests/**/*.test.ts`，不启用 PostgreSQL 门控用例。分片仅写入顶层 CLI，不通过 `NODE_OPTIONS` 传给嵌套 runner；observer／reporter、环境记录与候选/tree 绑定在摘要中保留。本机 libproc 等能力受限时按 `--skip-local-limited` 的 SKIP 口径处理并在具备完整进程审计的 macOS 宿主补跑；GitHub macOS runner 只提供按需 preflight，取消/超时不得当作通过。
-- Linux PostgreSQL 维护工具固定为现有支持的 16.15 profile。准备脚本从正常 APT 索引选取可下载、架构一致的同版 server/client 包，私有解包并实际核验六工具版本；隔离全量测试保留固定系统路径，系统 client 显式安装相同包版本并再核 `pg_dump`、`pg_restore`、`psql`。没有可用的 16.15 包时直接失败，不扩大生产 profile 或回退到其它版本。手动全量 CI 通过官方签名的 PGDG 归档取得同版包，不把 runner 默认安装版本当作证据。
+- 本地 `ci:local -- --type-build` 仅运行固定类型检查、Web 构建；默认、旧 focus／shard／full／混合原生预检及任意 Linux Docker 测试入口均拒绝。macOS 与 Linux PostgreSQL 实际能力仍须各自已批准专项取证，不将 BUILD_ONLY 当作数据库或全量验收。
+- Linux PostgreSQL 维护工具固定为现有支持的 16.15 profile。准备脚本从正常 APT 索引选取可下载、架构一致的同版 server/client 包，私有解包并实际核验六工具版本；已批准的维护专项保留固定系统路径，系统 client 显式安装相同包版本并再核 `pg_dump`、`pg_restore`、`psql`。没有可用的 16.15 包时直接失败，不扩大生产 profile 或回退到其它版本。现有维护专项通过官方签名的 PGDG 归档取得同版包，不把 runner 默认安装版本当作证据。
 - 本机 Node、平台与依赖版本写入摘要并核对，不冒充未执行的其它平台结果。验收证据绑定候选 commit/tree、锁文件与本机环境；诊断、报告与截图按交付需要保留，不批量删除仍被引用的证据。
-- #152 的前置定向诊断与全量测试暂时并存：它们包含不同隔离身份或串行条件，当前仍用于故障定位。只有确认原故障收口、全量日志保全及运行条件等价后，才将冗余诊断移出每次运行；不得靠删除验收、放宽超时或反复重跑掩盖失败。测试调整与运行对照见 [#222](https://github.com/gbcdby/boardroom/issues/222)。
+- #152 的历史定向诊断与全量测试证据保留原样；当前只推进经批准的严格 PostgreSQL 专项，不复跑历史混合或 SQLite。完整义务与已经验证的子范围分开记录；不得靠删除验收、放宽超时或重复重跑掩盖失败。历史调整与对照见 [#222](https://github.com/gbcdby/boardroom/issues/222)。
 
 ## 何时需要人
 

@@ -1,58 +1,45 @@
 # 本地 CI 入口
 
-状态：本地入口保留；GitHub Actions 仅按需手动运行，不因 PR 或 push 触发。
+状态：PostgreSQL-only 切换中。历史混合测试入口已退役（RETIRED/NOT_RUN），保留原测试文件、发现／权重／分区定义及既有证据。普通本地入口不执行 SQLite，不以缩减后的检查替代全量 PASS。GitHub Actions 仍只允许显式按需入口，不因 PR 或 push 触发。
 
-## 目的
-
-`scripts/ci/local-ci.mjs` 是本地验收入口：默认 preflight 集中跑 typecheck、Web 构建、原生维护工具构建、Python 纯控制、macOS 原生维护定向回归；`--full` / `--shard=i/8` 才跑 8 分片全量，`--focus` 跑指定测试。所有省略均在摘要中记为 SKIP 并说明原因，只改变执行位置与并发方式。`ci:local` 的红/绿按实际宿主执行结果判定；本机与 GitHub runner 的结果分别记录。
-
-## 用法
+## 显式本地检查
 
 ```bash
-npm run ci:local                       # 默认 preflight
-npm run ci:local -- --focus=tests/foo.test.ts,tests/bar.test.ts
-npm run ci:local -- --shard=3/8
-npm run ci:local:full -- --jobs=4
-npm run ci:local -- --no-web --no-native
-npm run ci:local:linux -- tests/maintenance-source-file-native.test.ts --test-name-pattern=P3_TEST_MB_LIMIT
+npm run ci:local -- --type-build
 ```
 
-`ci:local:linux` 在只读挂载当前仓库的 `node:24.22.3-bookworm` 容器内复制源码、按锁文件安装依赖、构建 Linux `--source-files` 桥接后运行指定 Node 测试参数；不会改动宿主机 `node_modules` 或 `build/`。
+该入口只调用已安装锁定依赖下的 TypeScript 服务端、Vue 类型检查和 Web 构建三个固定 CLI，不安装依赖、不执行 npm 生命周期钩子、不构建原生组件、不选择测试文件或打开数据库。失败即停止；摘要写入 `.agent-output/local-ci/summary.json`，包含实际步骤、退出码、候选 commit/tree、平台和 Node 版本，范围为 BUILD_ONLY，PostgreSQL 与历史测试均为 NOT_RUN。无参数、旧 `--focus` / `--full` / `--shard` / `--darwin-host-preflight` 等选项及额外参数一律拒绝；不允许环境 Node 执行覆盖。
 
-- `preflight`：typecheck、Web 构建、原生维护工具构建、Python 纯控制、分区合同，以及 macOS 上的原生维护定向回归。
-- `--focus`：只跑指定测试文件。
-- `--shard=i/8`：跑一个 macOS 全量分片。
-- `--full`：本地并行跑 8 个 macOS 分片，日志写入 `.agent-output/local-ci/`。
-- `--jobs=N`：本地并行度，默认 4。
-- `--no-web` / `--no-native`：跳过 Web 构建或原生维护工具构建，仅用于定位环境问题；被省略的步骤及其 macOS 原生回归会逐项记为 SKIP，摘要顶层同时记录选项，不能作为完整结果。
-- `--skip-local-limited`：显式跳过 `tests/maintenance-sqlite.test.ts` 中仅两项已知本机 libproc 受限用例；同文件其余四项仍执行，跳过项记为 SKIP。这两项只在本机受限，需在具备完整进程审计的 macOS 宿主补跑；可在真实 Mac 或可运行相同用例的 macOS runner 补证。
+固定 PostgreSQL identity 专项仅支持 Linux（依赖 Linux 进程组超时控制）。Mac 须在独立 Linux Docker 测试环境内运行，不可在原生 macOS 直接调用：
 
-结果摘要写入 `.agent-output/local-ci/summary.json`，包含每步命令、退出码、耗时、候选 commit/tree（`candidate`）、平台/架构与 macOS 版本（`host`）、Node 版本、影响覆盖范围的选项与各 SKIP 原因；每个 shard 步骤另带 `detail.partition` 绑定分片。
+```bash
+# 先准备仅本次测试拥有的 PostgreSQL 实例及 DB boardroom_identity，
+# AGENT_STUDIO_PG_TEST_URL 必须为专用 loopback、非 5432 端口、无应用 DSN 或 ambient PG 配置。
+node scripts/ci/run-identity-pg-batch.mjs
+```
 
-## 边界
+此入口固定 15 个文件／57 个断言，实际拦截器、专属 PostgreSQL、零跳过与收尾仍为验收条件；没有真实测试环境时不运行，不把静态检查视为 PASS。C1 与维护、Chromium 的其他专项沿用各自明确准入与环境约束，不通过任意文件参数绕过特定门禁。
 
-- 验收以本机为准：候选 commit/tree、本机架构与 macOS 版本已写入 `ci:local` 摘要的 `candidate`/`host` 字段，不同宿主之间不能互相替代；本机 libproc 等能力受限时按 `--skip-local-limited` 的 SKIP 口径处理，不伪造为通过。
-- Linux 专属原生用例与完整分片可在具备 Ubuntu 24.04、Node 24.22.3、PostgreSQL 16.16 镜像与 16.15 私有工具的环境用 `ci:local:linux` 容器定向执行；当前 `ci:local` 只复现其纯控制部分，不在 macOS 本机冒充 Linux 原生验收。
-- Chromium/UI 用例可用本地 UI 脚本排查，但依赖同次运行的 artifact ID 绑定与固定容器；不满足这些条件的本地 UI 结果只作定向证据。
-- 工具不自动改 workflow、不上传产物、不合并 PR，也不把本地结果写成任何云端 PASS。
+## 已退役入口
+
+`npm test`、macOS 八分片、Linux 全量及 16 分片、`ci:local:full`、`ci:local:shard`、`ci:local:linux` 和相关直接 runner 都明确非零退出，输出 RETIRED/NOT_RUN，不调度测试、不启动 Docker 或原生构建。旧命令及实现可从退役前版本 `d2d1760582acd683702b63a4704bc8cae151d2d2` 回读。发现计划、权重、原始测试及历史日志不删除；不能用它们替代当前 PostgreSQL 资格。此前 macOS 原生与分片结果只说明对应历史候选、实际宿主和范围。
 
 ## GitHub Actions 手动验收
 
-在 Actions 中选择「数据库与 SDK 集成验证」，用 `main` 手动运行。仓库所有者也可以将 [CI 控制 Issue #390](https://github.com/gbcdby/boardroom/issues/390) 标为「完成」关闭，执行 `main` 的完整 Linux 验收（不额外启动 macOS）；评论、编辑、其他 Issue 或其他操作者不分配 runner。再次请求前先确认没有在途运行，再重新打开并关闭一次。不修改分支保护，不设 PR、推送或周期触发，不使用账户凭据或付费模型。
+在 Actions 中选择「数据库与 SDK 集成验证」，仅仓库所有者在 `main` 手动显式选一个已登记模式。`full_matrix` 与 `macos_native` 必须保持 false；旧 [CI 控制 Issue #390](https://github.com/gbcdby/boardroom/issues/390) 的真实所有者完成关闭只返回退役拒绝，不再分配测试作业；其他 Issue 事件不分配 runner。无模式、冲突或未经授权的输入均失败，不修改分支保护，不执行 PR、推送或周期触发。
 
-| 选择 | 覆盖 |
+| 明确专项 | 覆盖 |
 | --- | --- |
-| 基础检查（常规主线） | 类型、Web 构建、本地预检的 Linux 可运行部分，以及固定 Node Docker 镜像中的一项原生回归；Docker 成功启动不代表测试成功，必须有一项实际通过、零失败、零跳过。 |
-| `full_matrix`（默认开启） | Linux 16 分片（最多 8 个并行）；固定 PostgreSQL 16.16 服务、独立私有 16.15 工具与恢复检查；SQLite/PG 下的 SDK、任务、记忆、安装与重启；真实 Chromium 的 UI、交互与负载，浏览器取同一次运行的确切依赖产物。 |
-| `postgres_web_only`（默认关闭） | 仅所有者在 `main` 手动勾选，同时关闭 `full_matrix`、`macos_native`、`browser_preview`、`candidate_mode`，不填写候选标识。只跑准入门及现有依赖准备、PostgreSQL Chromium 验收（含清理和确切产物绑定），不跑基础 smoke/Docker、混合数据库分片或 macOS。冲突拒绝，不代表其余矩阵通过；该入口使用独立主线并发组。 |
-| `macos_native`（按需勾选） | macOS 原生构建和本地 preflight（含进程审计）；不是本机八分片全量验收。 |
+| `postgres_web_only` | 已登记 PostgreSQL Chromium、专属依赖产物绑定和清理。 |
+| `postgres_regressions` | C1 三个独立固定 PostgreSQL 专项（PARTIAL_PG）。 |
+| `browser_preview` | 已批准的候选注册预览，精确候选／产物绑定。 |
+| `candidate_mode` | 固定候选 PostgreSQL preset，精确 PR/base/head/tree 及差异范围。 |
+| `mb1_isolation` | 专属外部隔离合成控制，不启动数据库或 guest。 |
 
-SDK 任务、记忆、安装的 JSON 回执必须和同一命令 stderr 的 `SDK fixture run:` 标记核对 `runId`，并确认命令退出 0、回执状态为 `PASS`。没有本轮标记、回执发布失败、标记不匹配或仍为 `RUNNING` 都不算通过；不得使用上次的 JSON 回执补证。
+每次只报告实际所选范围。没有执行的历史混合全量、macOS 原生混合预检与尚未完成严格 PostgreSQL 资格的工作均为 NOT_RUN，不得声称 474 文件全部通过。
 
-没有执行的选项不算通过。macOS 八分片依旧用本机 `ci:local:full`。真实 Claude/Codex 双宿主、认证和 ACP 端到端仍是独立验收；模拟或无凭据 CI 不替代。按同一候选、运行 ID、宿主和产物核对结果；取消、超时和跳过均不算通过。
-
-全量 Linux 分片与独立数据库验收并行。分片只跑原全量测试并保留各自的真实数据库环境、版本检查、诊断证据及收尾；固定 SQLite/PostgreSQL 诊断、私有 PostgreSQL 重启、SDK／任务／记忆／安装与负载验收放在独立验收作业，每项按原数据库组合只跑一遍。数据库汇总要求 16 个分片和独立验收全部成功；Chromium 继续独立执行。
+SDK 任务、记忆、安装的 JSON 回执（在各自已批准环境执行时）必须与同一命令 stderr 的 SDK fixture run: 标记核对 runId、退出 0 及 PASS 状态；缺失、失败、错配或仍 RUNNING 都不算通过。真实 Claude/Codex 双宿主、认证与 ACP 端到端仍是独立验收。工具不自动改 workflow、不上传产物、不合并 PR，不把本地结果写成云端 PASS。
 
 ### 已结束的一次性 macOS 验收
 
-2026-12-17 的 [#152 一次性进程审计](https://github.com/gbcdby/boardroom/actions/runs/50057150279) 已结束，临时 workflow 不再保留。实际候选 `3fb190c70f00c355b04e4a065ca756a1557601ca` / tree `30c2bb607028f53dc6e5decbc6939cbebe280725`，macOS 26.7.3 arm64。未知进程占用阻断和重复原生读取者归属两项均通过，0 失败、0 跳过。原始日志和 [产物](https://github.com/gbcdby/boardroom/actions/runs/50057150279/artifacts/17119545741) 保持原样，产物 SHA-256 为 `38dd026fbc731b0ce0030ec90a913b81448496b6958563937663dbc31c3c6287`，按原保留设置于北京时间 2026-12-24 21:02 过期。该结果不替代其他候选或 macOS 全量分片；以后原生预检使用上面的 `macos_native`。
+2026-12-17 的 [#152 一次性进程审计](https://github.com/gbcdby/boardroom/actions/runs/50057150279) 已结束，临时 workflow 不再保留。实际候选 `3fb190c70f00c355b04e4a065ca756a1557601ca` / tree `30c2bb607028f53dc6e5decbc6939cbebe280725`，macOS 26.7.3 arm64。未知进程占用阻断和重复原生读取者归属两项均通过，0 失败、0 跳过。原始日志和 [产物](https://github.com/gbcdby/boardroom/actions/runs/50057150279/artifacts/17119545741) 保持原样，产物 SHA-256 为 `38dd026fbc731b0ce0030ec90a913b81448496b6958563937663dbc31c3c6287`，按原保留设置于北京时间 2026-12-24 21:02 过期。该结果不替代其他候选或 macOS 全量分片；后续历史混合 `macos_native` 已退役，此结果仅作历史证据。

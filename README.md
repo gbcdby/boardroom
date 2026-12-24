@@ -146,14 +146,15 @@ HTTP、MCP 与业务仓储共用 PostgreSQL 驱动。**切换驱动不会搬迁�
 | `npm run dev:web` | Vite 开发服务器，端口 5173；另一个终端需运行后端 |
 | `npm run build` | 仅构建 WebUI，产物位于 `dist/web` |
 | `npm run typecheck` | 后端 `tsc` 与前端 `vue-tsc` |
-| `npm test` | Node 自动化测试，包括 API、MCP SDK、存储及页面构建/深链检查 |
+| `npm test` | 历史混合全量入口已退役（RETIRED/NOT_RUN） |
+| `npm run ci:local -- --type-build` | 显式纯类型检查与 Web 构建（BUILD_ONLY） |
 | `npm run e2e` | 本地 HTTP 服务 + 两个 MCP SDK 客户端的链路检查；先运行 `npm run build` |
 | `npm run e2e:tasks` | 真实 HTTP/MCP/Git/数据库任务链；两轴正文为协议夹具，非模型评审 |
 | `npm run e2e:memory` | 真实 HTTP/MCP/数据库记忆链；明确区分人工版本、请求完成与真实模型自总结 |
 
 开发代理把 `/api`、`/ws` 固定转到后端 4317；修改后端端口时也要调整 [Vite 代理](src/web/vite.config.ts)。MCP 客户端直接连接后端 `/mcp`。
 
-真实 PostgreSQL 测试需显式设置 `AGENT_STUDIO_PG_TEST_URL` 后运行 `npm test`；使用专用测试库。缺少 PG 配置时，相关用例会跳过或不注册，默认测试通过不证明 PG 运行路径已验收。三个 SDK e2e 命令默认用 SQLite，可通过 `AGENT_STUDIO_DB_DRIVER=postgres` 和 `AGENT_STUDIO_PG_CONNECTION_STRING` 切换。真实 Chromium 安装/运行及干净启动复验步骤见[接入指南](docs/getting-started-mcp.md#8-验收与可重复验证)。
+PostgreSQL 测试只执行已通过资格验证的固定专项，使用本次独占的专用 `AGENT_STUDIO_PG_TEST_URL`；不要调用已退役的 `npm test`。三个 SDK e2e 明确要求 PostgreSQL 专用测试 DSN，不回退 SQLite；其实际严格验收按专项记录。类型／构建通过不证明 PostgreSQL 运行路径已验收，详见 [本地 CI 入口](docs/local-ci.md)。真实 Chromium 安装/运行及干净启动复验步骤见[接入指南](docs/getting-started-mcp.md#8-验收与可重复验证)。
 
 PostgreSQL 维护快照的 `public` 隔离恢复使用 `pg16-public-native-segments-v1` 能力：当前要求原生 `pg_dump`、`pg_restore`、`psql` 均为 **16.15**，通过完整 TOC 审计后，由 `psql` 在一个事务内执行未改写的原生 SQL；工具缺失、版本不匹配或无法核实输入文件身份时阻断。自定义 schema 继续使用原 `pg_restore --single-transaction` 路径。
 

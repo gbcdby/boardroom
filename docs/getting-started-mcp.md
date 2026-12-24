@@ -279,16 +279,11 @@ MCP **没有服务端→客户端主动推送**。agent 能收到消息的唯一
 基础检查与 SDK 协议链：
 
 ```bash
-npm ci
-npm run typecheck
-npm run build
-npm test
-npm run e2e
-npm run e2e:tasks
-npm run e2e:memory
+# 已准备 PostgreSQL-only 的锁定依赖
+npm run ci:local -- --type-build
 ```
 
-真实 PG 测试在专用数据库环境设置 `AGENT_STUDIO_PG_TEST_URL` 后运行 `npm test`；三个 SDK e2e 使用 `AGENT_STUDIO_DB_DRIVER=postgres` 与 `AGENT_STUDIO_PG_CONNECTION_STRING`。没有 PG 配置而跳过的用例不计作 PG 通过。协议脚本不会运行真实模型，任务/记忆报告中的 synthetic 标记必须保留。
+真实 PostgreSQL 检查仅运行已独立资格验证的固定专项，使用本次独占的 `AGENT_STUDIO_PG_TEST_URL`；历史混合 `npm test` 已退役。三个 SDK e2e 明确要求 PostgreSQL 专用测试 DSN，须按各自验收环境运行。BUILD_ONLY 或未执行项不计作 PostgreSQL 通过；详见 [本地 CI 入口](local-ci.md)。协议脚本不会运行真实模型，任务/记忆报告中的 synthetic 标记必须保留。
 
 真实浏览器复验在支持启动 Chromium 的环境运行。与 CI 一致的 Playwright 版本为 1.62.0，先构建 WebUI，然后：
 
