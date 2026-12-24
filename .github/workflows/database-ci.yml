@@ -1577,7 +1577,7 @@ jobs:
           POSTGRES_DB: boardroom_c1
           POSTGRES_INITDB_ARGS: --set=autovacuum=off --set=max_prepared_transactions=8
         ports:
-          - 55432:5432
+          - 127.0.0.1:55432:5432
         options: >-
           --health-cmd "pg_isready -U boardroom -d boardroom_c1"
           --health-interval 5s

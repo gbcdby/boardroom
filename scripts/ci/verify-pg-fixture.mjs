@@ -94,6 +94,12 @@ export function assertFixtureVersion(value) {
   requireEvidence(value.serverVersionNum === 160016 && /^16\.16(?:\s|$)/.test(value.serverVersion), "fixture_server_version_mismatch");
 }
 
+// Both private host-UID routes must publish the dedicated service only on
+// IPv4 loopback. A loopback DSN alone does not constrain Docker publication.
+export function assertPrivateFixturePorts(ports) {
+  requireEvidence(Array.isArray(ports) && ports.length === 1 && ports[0] === "127.0.0.1:55432", "fixture_port_mismatch");
+}
+
 function docker(args) {
   return execFileSync("docker", args, { encoding: "utf8", timeout: dockerTimeoutMs,
     maxBuffer: 65_536, stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -128,8 +134,7 @@ export function runFixtureReadback(c1 = false, memory = false) {
     if (c1 || memory) {
       receipt.stage = "port-identity";
       const ports = docker(["port", id, "5432/tcp"]).split("\n");
-      if (memory) requireEvidence(ports.length === 1 && ports[0] === "127.0.0.1:55432", "fixture_port_mismatch");
-      else requireEvidence(ports.length > 0 && ports.length <= 2 && ports.every(p => ["0.0.0.0:55432", "[::]:55432", "127.0.0.1:55432"].includes(p)) && ports.some(p => p !== "[::]:55432"), "fixture_port_mismatch");
+      assertPrivateFixturePorts(ports);
       receipt.ports = ports;
     }
     receipt.stage = "inspector-client-version";

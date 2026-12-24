@@ -80,7 +80,7 @@ test("C1 private regression retains exact three groups and owned PostgreSQL serv
   assert.match(c1.if, /needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'c1-private'/);
   assert.deepEqual(c1.strategy.matrix.entry, ["c1-private-commit", "c1-private-cleanup", "c1-private-prefix"]);
   assert.equal(c1.strategy["fail-fast"], false);
-  assert.deepEqual(c1.services.postgres.ports, ["55432:5432"]);
+  assert.deepEqual(c1.services.postgres.ports, ["127.0.0.1:55432:5432"]);
   assert.equal(c1.services.postgres.env.POSTGRES_DB, "boardroom_c1");
 });
 
