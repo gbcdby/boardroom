@@ -4,7 +4,8 @@
  *
  * 普通运行仅允许 PostgreSQL；历史迁移的独立证据不构成切换运行数据源的许可。
  */
-import { Pool, type PoolClient, type QueryResult } from "pg";
+import type { PoolClient, QueryResult } from "pg";
+import { Pool } from "../pg-client.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { OperationQueue } from "../operation-queue.ts";
 import { commitCallbacks, runCommitCallbacks, type CommitCallback } from "../after-commit.ts";

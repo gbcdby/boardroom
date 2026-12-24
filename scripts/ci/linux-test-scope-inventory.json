@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 483,
-  "digest": "53570258b5e356dfb2142acccab856793420dc0c5d4ca3f23bca54bf4dfe4c7f",
+  "count": 484,
+  "digest": "3d5661f9c8916ff4d7622b3d846501ec0e9ea7398cf3c076e71c28d54f75fe16",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -2068,6 +2068,12 @@
       "scope": "legacy",
       "blob": "90e80c330b35b141a9ece975c0ca92757a8453c3",
       "evidence": "静态引擎范围（NOT_RUN）：L23/55/81/93 SqliteDriver 实际创建/重开/reader；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/pg-client.test.ts",
+      "scope": "neutral",
+      "blob": "efd76fbdf7b2f21684763114906e2c88185c0109",
+      "evidence": "静态范围：固定实际纯 JavaScript pg 模块导入与 NODE_PG_FORCE_NATIVE 显式拒绝；禁止 native/旧数据库模块解析、不创建连接池或 Client、不使用 DSN、不连接数据库。PostgresDriver import seam only；不代表其他入口或 PG native integration 验收。"
     },
     {
       "path": "tests/pg-takeover-authority-gate.test.ts",
