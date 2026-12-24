@@ -240,3 +240,120 @@ test('ordinary literal requests and historical retention still lack execution cl
   assert.equal(result.cohorts[1].executionPolicy, 'NOT_EXECUTABLE');
   assert.deepEqual(result.cohorts[1].invocations, []);
 });
+
+// These C1 envelopes are synthetic examples of the independent receipt adapter
+// contract, not normalized real evidence or a production ledger.
+const c1Rows = [
+  ['c1-private-commit', 'tests/00-maintenance-capture-failures-pg-commit.test.ts', 5],
+  ['c1-private-cleanup', 'tests/00-maintenance-capture-failures-pg-cleanup.test.ts', 5],
+  ['c1-private-prefix', 'tests/00-maintenance-capture-failures-pg-prefix.test.ts', 9],
+];
+const c1Deps = [
+  '.github/actions/assert-cache-mode/action.yml',
+  '.github/actions/assert-cache-mode/index.js',
+  '.github/workflows/database-ci.yml',
+  'package.json',
+  'package-lock.json',
+  'scripts/ci/linux_isolation.py',
+  'scripts/ci/c1-pg-private.mjs',
+  'scripts/ci/identity-pg-batch.mjs',
+  'scripts/ci/c1-no-sqlite.cjs',
+  'scripts/ci/c1-sqlite-guard-export.cjs',
+  'scripts/ci/c1-guard-canary.cjs',
+  'scripts/ci/verify-pg-fixture.mjs',
+  'scripts/ci/verify-c1-private-service.mjs',
+  'scripts/prepare-ci-pg16-tools.sh',
+  'scripts/build-maintenance-platform.mjs',
+  'native/maintenance-source-files.c',
+  'native/node-api/v24.22.1/node_api.h',
+  'native/node-api/v24.22.1/node_api_types.h',
+  'native/node-api/v24.22.1/js_native_api.h',
+  'native/node-api/v24.22.1/js_native_api_types.h',
+  'native/node-api/v24.22.1/LICENSE',
+  'tests/fixtures/maintenance-capture-c1-failures.ts',
+  'tests/fixtures/maintenance-capture.ts',
+  'tests/fixtures/maintenance-enter.ts',
+  'tests/fixtures/maintenance-source-files.ts',
+  'tests/fixtures/maintenance-preview-graph.ts',
+  'tests/fixtures/maintenance-source-inventory-diagnostic.ts',
+  'src/server/storage/maintenance/controller-owner.ts',
+  'src/server/storage/maintenance/objects.ts',
+  'src/server/storage/maintenance/journal.ts',
+  'src/server/storage/maintenance/canonical.ts',
+  'src/server/storage/maintenance/capture.ts',
+  'src/server/storage/maintenance/error.ts',
+  'src/server/storage/maintenance/parse.ts',
+  'src/server/storage/maintenance/snapshot-bundle.ts',
+  'src/server/storage/maintenance/verify-bundle.ts',
+  'src/server/storage/maintenance/snapshot-ready.ts',
+  'src/server/storage/maintenance/postgres.ts',
+  'src/server/storage/maintenance/types.ts',
+];
+const c1Names = c1Rows.map(r => r[1]);
+const c1Reviews = c1Names.map(path => ({ path, scope: 'postgres', blob: A, evidence: 'synthetic' }));
+const c1Controls = c1Rows.map(([mode, path], i) => ({ id: 'C1-' + i, lane: 'current', mode, path }));
+const c1Cohorts = c1Rows.map(([mode, path, tests], i) => ({ id: mode, mode,
+  files: [{ path, blob: A, dependencies: Object.fromEntries(c1Deps.map(path => [path, A])), controls: [c1Controls[i].id], tests }] }));
+const c1Qualified = (cohort, i) => {
+  const out = qualify(cohort);
+  out.receipt.tapSha256 = String(i+1).repeat(64);
+  out.receipt.artifact = { runId: '1001', runAttempt: '1', artifactId: String(2001+i),
+    artifactSha256: String(i+4).repeat(64), head: A };
+  return out;
+};
+const c1Plan = (cohorts, extra = {}) => plan(cohorts, {names:c1Names,reviewed:c1Reviews,cs:c1Controls,...extra});
+
+test('C1 three independent mode descriptors need independent receipt, never bare argv', () => {
+  const missing = c1Plan(c1Cohorts);
+  assert.equal(missing.status, 'PARTIAL_PG');
+  assert.equal(missing.execution, 'NOT_RUN');
+  assert.deepEqual(missing.cohorts, []);
+  assert.equal(missing.blockedFiles.length, 3);
+  assert.ok(missing.blockedFiles.every(row => row.reason === 'RECEIPT_REQUIRED'));
+  assert.throws(() => c1Plan(c1Cohorts, { full:true }), /full lane incomplete/);
+  const seen = [];
+  const mapped = c1Plan(c1Cohorts.map(c1Qualified), { full:true, readers: {verifyReceipt:(receipt, cohort) => {
+    seen.push([receipt.mode, cohort.mode, receipt.artifact.artifactId]);
+    return true; // synthetic verifier only
+  }}});
+  assert.equal(mapped.status,'PLAN_COMPLETE_NOT_RUN'); assert.equal(mapped.execution,'NOT_RUN');
+  assert.deepEqual(seen,c1Rows.map(([mode],i)=>[mode,mode,String(2001+i)]));
+  for (const [i, [mode,path,tests]] of c1Rows.entries()) {
+    const row=mapped.cohorts[i];
+    assert.equal(row.runnerPreset,mode);assert.equal(row.requiresSupervisor,true);
+    assert.equal(row.executionPolicy,'NOT_EXECUTABLE');assert.deepEqual(row.invocations,[]);
+    assert.equal(row.environmentPolicy,'owned-private-postgres-c1');
+    assert.deepEqual(row.expectedTests,[{path,tests}]);
+  }
+});
+
+test('C1 rejects generic route, swapped fixed files, combined groups and wrong counts', () => {
+  const [a,b] = c1Cohorts;
+  assert.throws(()=>c1Plan([{...a,mode:'ordinary-postgres'}],{cs:[{...c1Controls[0],mode:'ordinary-postgres'},...c1Controls.slice(1)]}), /C1 file requires its fixed mode/);
+  const wrongPath={...a,files:[{...b.files[0],controls:[c1Controls[0].id]}]};
+  assert.throws(()=>c1Plan([wrongPath],{cs:[{...c1Controls[0],path:b.files[0].path},...c1Controls.slice(1)]}), /C1/);
+  const wrongCount={...a,files:[{...a.files[0],tests:9}]};
+  assert.throws(()=>c1Plan([wrongCount]), /C1 fixed TAP count/);
+  assert.throws(()=>c1Plan([{...a,files:[a.files[0],b.files[0]]}]), /C1/);
+  assert.throws(()=>c1Plan([{...a,argv:['--test',a.files[0].path]}]), /cohort schema/);
+});
+
+test('C1 requires full bounded pin set and exact current source identity before verification', () => {
+  const [a] = c1Cohorts;
+  const f=a.files[0], deps={...f.dependencies}; delete deps['scripts/ci/c1-no-sqlite.cjs'];
+  assert.throws(()=>c1Plan([{...a,files:[{...f,dependencies:deps}]}]), /C1 dependency paths/);
+  assert.throws(()=>c1Plan([{...a,files:[{...f,dependencies:{...f.dependencies,'other.ts':A}}]}]), /C1 dependency paths/);
+  assert.throws(()=>c1Plan([c1Qualified(a,0)],{readers:{readBlob:p=>p==='scripts/ci/c1-no-sqlite.cjs'?B:readBlob(p),verifyReceipt:()=>assert.fail('must not reach verifier')}}), /dependency blob changed/);
+});
+
+test('C1 receipt must bind distinct authenticated archive and per-mode TAP, not aggregate or static evidence', () => {
+  const a=c1Qualified(c1Cohorts[0],0), b=c1Qualified(c1Cohorts[1],1);
+  assert.throws(()=>c1Plan([qualify(c1Cohorts[0])]), /receipt schema/);
+  assert.throws(()=>c1Plan([{...a,receipt:{...a.receipt,mode:b.mode}}]), /receipt mode mismatch/);
+  assert.throws(()=>c1Plan([{...a,receipt:{...a.receipt,bindingSha256:H}}]), /binding mismatch/);
+  assert.throws(()=>c1Plan([{...a,receipt:{...a.receipt,artifact:{...a.receipt.artifact,artifactId:'bad'}}}]), /C1 artifact identity/);
+  assert.throws(()=>c1Plan([a],{readers:{verifyReceipt:()=>false}}), /not independently verified/);
+  assert.throws(()=>c1Plan([a,{...b,receipt:{...b.receipt,tapSha256:a.receipt.tapSha256}}]), /C1 duplicate TAP/);
+  assert.throws(()=>c1Plan([a,{...b,receipt:{...b.receipt,artifact:{...b.receipt.artifact,artifactId:a.receipt.artifact.artifactId}}}]), /C1 duplicate artifact/);
+  assert.throws(()=>c1Plan([a,{...b,receipt:{...b.receipt,artifact:{...b.receipt.artifact,artifactSha256:a.receipt.artifact.artifactSha256}}}]), /C1 duplicate artifact/);
+});
