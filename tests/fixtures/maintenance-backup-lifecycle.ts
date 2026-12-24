@@ -1,3 +1,4 @@
+import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "../helpers/decisions-test-postgres-url.ts";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import { access, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
@@ -21,7 +22,7 @@ export async function rejected(operation: Promise<unknown>): Promise<{ failed: b
 }
 
 export async function postgresBackupFixture(options: { holdDump?: boolean } = {}) {
-  const testUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
+  const testUrl = maintenanceTestPostgresUrl();
   if (!testUrl) throw new Error("explicit private PostgreSQL test URL required");
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "br-pg-backup-owner-")));
   const database = `br_d_${randomUUID().replaceAll("-", "")}`, sourceUrl = new URL(testUrl); sourceUrl.pathname = `/${database}`;

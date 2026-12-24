@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 468,
-  "digest": "8d6a515084118467b3384d57fae759b8ea66355f1bf2b802e9011aac622d187f",
+  "count": 474,
+  "digest": "9687d54ae57a219c075c0fbdb215372fd94343f2c376fe0605f5bd8e7a8dc952",
   "reviewed": [
     {
       "path": "tests/after-commit-postgres.test.ts",

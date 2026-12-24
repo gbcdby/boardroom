@@ -12,7 +12,43 @@ import { Client } from "pg";
 import { setImmediate as tick } from "node:timers/promises";
 import { errorLeaves, postgresBackupFixture, rejected, waitForOwnedMarker, waitForOwnedStage } from "./fixtures/maintenance-backup-lifecycle.ts";
 
-const pgTest = process.env.AGENT_STUDIO_PG_TEST_URL ? test : test.skip;
+import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "./helpers/decisions-test-postgres-url.ts";
+const pgTest = maintenanceTestPostgresUrl() ? test : test.skip;
+
+// No PostgreSQL client contact is allowed for an absent or unsafe dedicated URL.
+test("maintenance PostgreSQL fixtures refuse unsafe DSNs before opening a client", async t => {
+  const { postgresAuditFixture } = await import("./fixtures/maintenance-source-audit-postgres.ts");
+  const saved = { ...process.env };
+  let contacts = 0;
+  t.mock.method(Client.prototype, "connect", async () => { contacts++; throw new Error("unexpected database contact"); });
+  try {
+    for (const key of Object.keys(process.env)) if (/^PG[A-Z]/.test(key)) delete process.env[key];
+    process.env.AGENT_STUDIO_PG_CONNECTION_STRING = "postgresql://app@127.0.0.1:5432/app";
+    const valid = "postgresql://test@127.0.0.1:5432/boardroom_ci";
+    for (const [url, ambient, expected] of [
+      [undefined, undefined, /explicit private PostgreSQL/],
+      ["postgresql://test@192.0.2.1:5432/boardroom_ci", undefined, /loopback database and port/],
+      ["", undefined, /Invalid URL/],
+      ["sqlite:///test", undefined, /dedicated PostgreSQL test DSN required/],
+      ["postgresql://test@127.0.0.1/boardroom_ci", undefined, /loopback database and port/],
+      [valid + "?host=192.0.2.1", undefined, /loopback database and port/],
+      [valid, "PGHOST", /ambient libpq overrides forbidden/],
+      [valid, "PGSERVICE", /ambient libpq overrides forbidden/],
+    ] as const) {
+      if (url === undefined) delete process.env.AGENT_STUDIO_PG_TEST_URL;
+      else process.env.AGENT_STUDIO_PG_TEST_URL = url;
+      if (ambient) process.env[ambient] = "unsafe";
+      try {
+        for (const fixture of [postgresBackupFixture, postgresAuditFixture]) await assert.rejects(fixture(), expected);
+      } finally { if (ambient) delete process.env[ambient]; }
+    }
+    assert.equal(contacts, 0);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+});
+
 
 pgTest("D-AC01 PG uses a real exported snapshot and pg_dump before its owners complete", async () => {
   const f = await postgresBackupFixture();

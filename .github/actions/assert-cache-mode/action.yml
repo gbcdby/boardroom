@@ -1,0 +1,5 @@
+name: 验证 runner 有效缓存隔离
+description: 仅允许 runner 注入到 Node action 的有效 cache-mode 为 none；缺失或不同均失败。
+runs:
+  using: node24
+  main: index.js
