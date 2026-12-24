@@ -40,3 +40,135 @@ test("V25M-02: 额外列/表必须有归档，缺表必须有冻结 schema 引�
   assert.throws(() => buildV25TakeoverOperations(plan, actual, archives, new Map()));
   assert.throws(() => buildV25TakeoverOperations({ ...plan, blockers: [{ kind: "order-mismatch", table: "t" }] }, actual, archives, schemas));
 });
+
+import { buildV25KeyOnlyPayload, decodeV25KeyOnlyPayload } from "../src/server/identity/v25-takeover-key-only-r2.ts";
+import { buildV25CreateIndexDdl } from "../src/server/identity/v25-create-index-ddl.ts";
+import { canonicalJson, sha256 } from "../src/server/storage/maintenance/canonical.ts";
+
+const r2Key = (columns = ["id", "group_binding_id"]) => ({
+  kind: "create-index", table: "agent_runtime_bindings", columns,
+  ddlDigest: buildV25CreateIndexDdl({ table: "agent_runtime_bindings", columns }).sqlDigest,
+  columnDeclarationDigest: "b".repeat(64), observedKeysDigest: "c".repeat(64),
+  keyColumns: columns.map((name) => ({
+    name, cid: { id: 0, group_binding_id: 14, runtime_id: 1, attachment_state: 15 }[name],
+    declaredType: "TEXT", declaredCollation: "BINARY",
+  })),
+});
+const r2 = {
+  contract: "m2-v25-takeover-migration/r2", mode: "key-only", backend: "sqlite", source,
+  baseVersion: 25, targetUniverseDigest: FROZEN_P1_UNIVERSE_DIGEST,
+  beforeCatalogDigest: h, afterCatalogDigest: h, guardBeforeDigest: h, guardAfterDigest: h,
+  planDigest: "d".repeat(64), predecessorDigest: "e".repeat(64), operations: [r2Key()],
+};
+const binding = (digest: string, bytes = Buffer.byteLength(canonicalJson(r2))) => ({
+  outerFormatVersion: 4, bodyFormatVersion: 2, encoding: "canonical-payload/r2",
+  eventKind: "v25_takeover_completed", phase: "v25_takeover_completed",
+  kind: "v25-takeover-migration", contractDigest: digest,
+  artifactRef: { ref: `snapshots/${digest}/v25-takeover-migration.json`, sha256: digest, bytes: String(bytes) },
+  source: r2.source, planDigest: r2.planDigest, predecessorDigest: r2.predecessorDigest,
+  beforeCatalogDigest: r2.beforeCatalogDigest, afterCatalogDigest: r2.afterCatalogDigest,
+  guardBeforeDigest: r2.guardBeforeDigest, guardAfterDigest: r2.guardAfterDigest,
+});
+const r2Build = (value: unknown = r2) => buildV25KeyOnlyPayload(value);
+
+test("EV7-R2-01 canonical payload bytes bind the existing ObjectKind by real SHA, with distinct journal encoding", () => {
+  const built = r2Build();
+  const reordered = Object.fromEntries(Object.entries(r2).reverse());
+  assert.equal(built.sha256, sha256(built.bytes));
+  assert.equal(Buffer.from(built.bytes).toString("utf8"), canonicalJson(r2));
+  assert.equal(r2Build(reordered).sha256, built.sha256);
+  assert.deepEqual(decodeV25KeyOnlyPayload(built.bytes, binding(built.sha256)), built.value);
+  assert(Object.isFrozen(built.value.operations[0]!.keyColumns));
+});
+test("EV7-R2-02 independent r1 bytes, envelope digest and historical payload digest remain unchanged", () => {
+  const legacy = buildV25TakeoverArtifact(base);
+  assert.equal(legacy.digest, "ba03b25dbfce5d0356fececf74d3cf4eedc3ffa68b2d49c891a14ba0b25609ac");
+  assert.equal(legacy.contractDigest, "b16261a87addb6cf4d42cdddb2c64e2c79e390503da4aa047b6dcc41f1ea720a");
+  const bytes = Buffer.from(canonicalJson(legacy.envelope));
+  assert.throws(() => decodeV25KeyOnlyPayload(bytes, binding(sha256(bytes), bytes.byteLength)));
+  assert.throws(() => r2Build(base));
+});
+test("EV7-R2-03 nonempty frozen key-only operations require exact ordered column evidence and deterministic digest", () => {
+  const valid = r2Build({ ...r2, operations: [r2Key(), r2Key(["id", "group_binding_id", "runtime_id"])] });
+  assert.equal(valid.value.operations.length, 2);
+  const bad = [
+    { ...r2, operations: [] },
+    { ...r2, operations: [r2Key(["group_binding_id", "id"])] },
+    { ...r2, operations: [r2Key(["id", "id"])] },
+    { ...r2, operations: [r2Key(["runtime_id", "project_id", "group_id"])] },
+    { ...r2, operations: [r2Key(), r2Key()] },
+    { ...r2, operations: [r2Key(["id", "group_binding_id", "runtime_id"]), r2Key()] },
+    { ...r2, operations: [{ ...r2Key(), sql: "CREATE INDEX caller_supplied" }] },
+    { ...r2, operations: [{ ...r2Key(), ddlDigest: h }] },
+    { ...r2, operations: [{ ...r2Key(), columnDeclarationDigest: undefined }] },
+    { ...r2, operations: [{ ...r2Key(), observedKeysDigest: undefined }] },
+    { ...r2, operations: [{ ...r2Key(), keyColumns: [] }] },
+    { ...r2, operations: [{ ...r2Key(), keyColumns: r2Key().keyColumns.reverse() }] },
+    { ...r2, operations: [{ ...r2Key(), keyColumns: [{ ...r2Key().keyColumns[0], cid: 1 }, r2Key().keyColumns[1]] }] },
+    { ...r2, operations: [{ ...r2Key(), keyColumns: [{ ...r2Key().keyColumns[0], declaredType: "INTEGER" }, r2Key().keyColumns[1]] }] },
+    { ...r2, operations: [{ ...r2Key(), keyColumns: [{ ...r2Key().keyColumns[0], declaredCollation: "NOCASE" }, r2Key().keyColumns[1]] }] },
+    { ...r2, operations: [{ ...r2Key(), keyColumns: [{ ...r2Key().keyColumns[0], declaredCollation: undefined }, r2Key().keyColumns[1]] }] },
+    { ...r2, source: { ...source, databaseInstanceId: "d\ud800" } },
+    { ...r2, backend: "postgres" }, { ...r2, source: { ...source, kind: "postgres" } },
+  ];
+  for (const value of bad) assert.throws(() => r2Build(value));
+});
+test("EV7-R2-04 rejects wrong route, digest, source, plan, predecessor, catalog, guard and absent bytes", () => {
+  const built = r2Build();
+  for (const patch of [
+    { outerFormatVersion: 2 }, { bodyFormatVersion: 1 }, { encoding: "envelope/r1" }, { encoding: undefined },
+    { eventKind: "s2_profile_committed" }, { phase: "s2_profile_committed" },
+    { kind: "v25-takeover-completion-proof" }, { contractDigest: h },
+    { artifactRef: undefined },
+    { artifactRef: {...binding(built.sha256).artifactRef, sha256: h} },
+    { artifactRef: {...binding(built.sha256).artifactRef, bytes: "1"} },
+    { artifactRef: {...binding(built.sha256).artifactRef, ref: `snapshots/${built.sha256}/v25-takeover-completion-proof.json`} },
+    { source: { ...source, identityDigest: "b".repeat(64) } }, { source: undefined },
+    { planDigest: h }, { predecessorDigest: h }, { beforeCatalogDigest: "b".repeat(64) },
+    { afterCatalogDigest: "b".repeat(64) }, { guardBeforeDigest: "b".repeat(64) }, { guardAfterDigest: "b".repeat(64) },
+  ]) assert.throws(() => decodeV25KeyOnlyPayload(built.bytes, { ...binding(built.sha256), ...patch }));
+  assert.throws(() => decodeV25KeyOnlyPayload(new Uint8Array(), binding(built.sha256)));
+});
+test("EV7-R2-05 decoder rejects noncanonical bytes even with their exact digest, including BOM, duplicate keys and bad UTF-8", () => {
+  const built = r2Build();
+  const text = Buffer.from(built.bytes).toString("utf8");
+  for (const bytes of [
+    Buffer.from(" " + text), Buffer.from(text + "\n"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)]),
+    Buffer.from(text.replace('"backend":"sqlite"', '"backend":"sqlite","backend":"sqlite"')),
+    Buffer.concat([Buffer.from(text), Buffer.from([0xff])]),
+  ]) assert.throws(() => decodeV25KeyOnlyPayload(bytes, binding(sha256(bytes), bytes.byteLength)));
+});
+test("EV7-R2-06 builder rejects accessor/proxy/holey evidence without invoking it", () => {
+  let reads = 0;
+  const accessor = { ...r2, get operations() { reads++; return r2.operations; } };
+  assert.throws(() => r2Build(accessor));
+  assert.equal(reads, 0);
+  const proxy = new Proxy(r2, { get() { reads++; throw Error("forbidden"); } });
+  assert.throws(() => r2Build(proxy));
+  assert.equal(reads, 0);
+  const holey: unknown[] = new Array(1);
+  assert.throws(() => r2Build({ ...r2, operations: holey }));
+});
+
+test("EV7-R2-07 byte reader rejects oversized or deceptive typed arrays before allocation and never reads caller accessors", () => {
+  const built = r2Build();
+  let reads = 0;
+  const oversized = new Uint8Array(1024 * 1024 + 1);
+  Object.defineProperty(oversized, "length", { get() { reads++; return 1; } });
+  Object.defineProperty(oversized, "byteLength", { get() { reads++; return 1; } });
+  assert.throws(() => decodeV25KeyOnlyPayload(oversized, binding(built.sha256)));
+  assert.equal(reads, 0);
+  const shadowed = new Uint8Array(built.bytes);
+  Object.defineProperty(shadowed, "length", { get() { reads++; return built.bytes.length; } });
+  assert.throws(() => decodeV25KeyOnlyPayload(shadowed, binding(built.sha256)));
+  class HostileBytes extends Uint8Array { override get byteLength() { reads++; return super.byteLength; } }
+  assert.throws(() => decodeV25KeyOnlyPayload(new HostileBytes(built.bytes), binding(built.sha256)));
+  const proxy = new Proxy(new Uint8Array(built.bytes), { get() { reads++; throw Error("forbidden"); } });
+  assert.throws(() => decodeV25KeyOnlyPayload(proxy, binding(built.sha256)));
+  const shared = new Uint8Array(new SharedArrayBuffer(built.bytes.length));
+  shared.set(built.bytes);
+  assert.throws(() => decodeV25KeyOnlyPayload(shared, binding(built.sha256)));
+  assert.equal(reads, 0);
+  assert.deepEqual(decodeV25KeyOnlyPayload(new Uint8Array(built.bytes), binding(built.sha256)), built.value);
+  assert.deepEqual(decodeV25KeyOnlyPayload(built.bytes, binding(built.sha256)), built.value);
+});
