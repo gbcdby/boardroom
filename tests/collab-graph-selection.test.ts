@@ -56,7 +56,7 @@ test("重读后选中成员已不存在时清空；仍在当前图时保持选�
   );
 });
 
-test("P02 与 P03 已接真实数据，待我处理仍显式标注示例数据", async () => {
+test("P02 与 P03 已接真实数据，待我处理明确标注当前项目评审裁决快照", async () => {
   const source = await readFile(new URL("../src/web/src/views/HomeView.vue", import.meta.url), "utf8");
   const conversation = source.match(/<h2 id="conversation-title"[^>]*>([\s\S]*?)<\/h2>/);
   assert.ok(conversation, "缺少 conversation-title 标题");
@@ -70,5 +70,6 @@ test("P02 与 P03 已接真实数据，待我处理仍显式标注示例数据",
   }
   const pending = source.match(/<h2 id="pending-title"[^>]*>([\s\S]*?)<\/h2>/);
   assert.ok(pending, "缺少 pending-title 标题");
-  assert.match(pending![1]!, /示例数据/, "待我处理仍是示例数据");
+  assert.match(pending![1]!, /当前项目 · 评审裁决快照/);
+  assert.doesNotMatch(pending![1]!, /示例数据/);
 });

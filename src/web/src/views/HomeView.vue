@@ -14,6 +14,7 @@ import {
 } from "../composables/groupConversationInspector.ts";
 import { initialConversationSelection, isProjectSwitch, reconcileConversationSelection } from "../composables/collabGraphSelection.ts";
 import { projectPath, useCurrentProject } from "../composables/useCurrentProject.ts";
+import { usePendingReviewDecisions } from "../composables/pendingReviewDecisions.ts";
 interface HealthReport {
   status: "ok" | "degraded"; uptimeSeconds: number; serverTime: string;
   database: { status: string; writable: boolean; error?: string };
@@ -23,6 +24,7 @@ interface HealthReport {
 
 // P01 中央图、顶部计数与右侧动态均来自当前项目真实只读 API；空数据就是空图。
 const context = useCurrentProject();
+const { display: pendingDisplay, refresh: refreshPending } = usePendingReviewDecisions();
 const graphProjectId = computed(() => context.currentProjectId.value);
 const { graph, loading: graphLoading, error: graphError, load: loadGraph } = useCollabGraph(graphProjectId);
 const graphCanvasData = computed<GraphCanvasData>(() => toGraphCanvasData(graph.value));
@@ -161,7 +163,6 @@ function messageTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
-const demoPending = [{ title: "扩大工具使用范围", detail: "项目策略要求确认" }];
 
 const health = ref<HealthReport | null>(null);
 const healthError = ref<string | null>(null);
@@ -444,8 +445,20 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             <ul v-else class="activity-list" data-testid="p01-activity-list"><li v-for="(item, index) in graph.recent" :key="item.id" :data-message-id="item.id" :title="`消息 ID ${item.id} · ${item.createdAt}`"><span class="activity-rail" aria-hidden="true"><span class="rail-dot" :class="{ first: index === 0 }"></span></span><span class="activity-copy"><small>{{ recentActivity(item.createdAt) }} · {{ item.groupName }}</small><span class="activity-bubble"><span class="avatar avatar-sm" :class="`avatar-${item.avatarSeed}`">{{ item.sender.slice(0, 1) }}</span>{{ item.sender }}：{{ item.text }}</span></span></li></ul>
           </section>
           <section class="panel side-panel" aria-labelledby="pending-title">
-            <div class="side-heading"><h2 id="pending-title">待我处理<span class="demo-chip">示例数据</span></h2></div>
-            <div class="pending-list"><div v-for="item in demoPending" :key="item.title" class="pending-card"><span class="pending-icon"><AppIcon name="check" :size="18" /></span><span class="pending-copy"><strong>{{ item.title }}</strong><small>{{ item.detail }}</small></span><span class="pending-link">查看事项<AppIcon name="arrow" :size="14" /></span></div></div>
+            <div class="side-heading"><h2 id="pending-title">待我处理<span class="real-chip">当前项目 · 评审裁决快照</span></h2><button v-if="pendingDisplay.kind !== 'unavailable'" type="button" class="text-button" :disabled="pendingDisplay.kind === 'loading'" @click="refreshPending">刷新</button></div>
+            <p class="muted small">仅显示当前项目人工评审裁决；其他授权事项未接入。实际权限与状态以任务详情为准。</p>
+            <div class="pending-list" data-testid="pending-review-snapshot" aria-live="polite">
+              <p v-if="pendingDisplay.kind === 'unavailable'" class="muted small">暂无可读取的当前项目。</p>
+              <p v-else-if="pendingDisplay.kind === 'loading'" class="muted small">正在读取当前项目评审裁决…</p>
+              <p v-else-if="pendingDisplay.kind === 'error'" class="muted small" role="alert">读取失败或权限已变化，未显示旧快照。请刷新。</p>
+              <template v-else>
+                <p v-if="pendingDisplay.snapshot.rows.length === 0" class="muted small">当前项目暂无待处理人工评审裁决。</p>
+                <div v-for="row in pendingDisplay.snapshot.rows" :key="row.decisionId" class="pending-card" data-testid="pending-review-row">
+                  <span class="pending-copy"><strong>{{ graphLoading || graphError ? row.taskId : (graph.tasks.find(task => task.id === row.taskId)?.title ?? row.taskId) }}</strong><small>拟议：{{ row.choice === 'pass' ? '通过' : '要求修改' }}</small><small>{{ row.state === 'stale' ? '候选、策略或任务状态已变化，需核对' : row.state === 'blocked' ? '当前不可裁决，需核对' : '等待人工选择' }}</small></span>
+                  <RouterLink :to="projectPath(pendingDisplay.snapshot.projectId, 'tasks', row.taskId)" class="pending-link">查看任务<AppIcon name="arrow" :size="14" /></RouterLink>
+                </div>
+              </template>
+            </div>
           </section>
           <section class="quick-access" aria-labelledby="quick-access-title"><h2 id="quick-access-title">继续工作</h2><RouterLink to="/chat" class="shortcut"><span class="shortcut-icon"><AppIcon name="message" :size="21" /></span><span><strong>进入群聊</strong><small>与成员交流，让工作继续</small></span><AppIcon name="chevron" :size="16" /></RouterLink><RouterLink to="/status" class="shortcut"><span class="shortcut-icon"><AppIcon name="activity" :size="21" /></span><span><strong>查看成员状态</strong><small>了解谁在线、谁正在工作</small></span><AppIcon name="chevron" :size="16" /></RouterLink></section>
           </template>
@@ -507,7 +520,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 .project-overview { padding: 16px; }.home-projects { list-style: none; margin: 0; padding: 0; }.home-projects li + li { border-top: 1px solid var(--border); }.home-project-link { display: flex; gap: 12px; align-items: center; padding: 14px 8px; border-radius: 8px; color: var(--fg); }.home-project-link:hover { background: var(--surface-subtle); text-decoration: none; }.project-monogram { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; color: var(--accent); background: var(--accent-soft); font-weight: 600; flex: none; }.project-copy { flex: 1; min-width: 0; }.project-copy strong { display: block; font-size: .9rem; }.project-copy > span { display: block; color: var(--muted); font-size: .78rem; margin-top: 3px; }.project-activity { text-align: right; flex: none; }.project-activity small { display: block; margin-top: 4px; color: var(--muted); font-size: .72rem; }.badge { font-size: .7rem; padding: 2px 8px; border-radius: 20px; background: var(--surface-subtle); color: var(--muted); }.badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }.loading-state, .empty-state { padding: 30px 8px; }.empty-state h3 { font-size: .95rem; margin: 0 0 6px; }.empty-state p { font-size: .82rem; color: var(--muted); margin: 0; }
 .side-panel h2 { font-size: 1.02rem; margin: 0; }.side-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.follow-toggle { display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; color: var(--muted); font-size: .72rem; min-height: 0; padding: 2px 0; }.follow-toggle > span { width: 28px; height: 16px; border-radius: 20px; background: var(--accent-fill); position: relative; }.follow-toggle > span::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
 .activity-list { list-style: none; margin: 14px 0 0; padding: 0; }.activity-list li { display: flex; gap: 10px; padding-bottom: 14px; }.activity-rail { flex: none; position: relative; width: 10px; display: flex; justify-content: center; }.activity-rail::before { content: ""; position: absolute; top: 4px; bottom: -14px; width: 2px; background: var(--border); }.activity-list li:last-child .activity-rail::before { display: none; }.rail-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); position: relative; z-index: 1; }.rail-dot.first { background: var(--accent); }.activity-copy { flex: 1; min-width: 0; }.activity-copy > small { font-size: .7rem; color: var(--muted); }.activity-bubble { display: flex; align-items: center; gap: 7px; margin-top: 5px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--card-bg); font-size: .78rem; overflow-wrap: anywhere; }
-.pending-list { margin-top: 14px; }.pending-card { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); }.pending-icon { color: var(--ok); display: inline-flex; }.pending-copy { flex: 1; min-width: 0; }.pending-copy strong { display: block; font-size: .82rem; }.pending-copy small { display: block; font-size: .72rem; color: var(--muted); margin-top: 2px; }.pending-link { font-size: .72rem; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pending-list { margin-top: 14px; display: grid; gap: 8px; }.pending-card { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); }.pending-icon { color: var(--ok); display: inline-flex; }.pending-copy { flex: 1; min-width: 0; }.pending-copy strong { display: block; font-size: .82rem; overflow-wrap: anywhere; }.pending-copy small { display: block; font-size: .72rem; color: var(--muted); margin-top: 2px; }.pending-link { font-size: .72rem; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .quick-access { padding: 6px 0; }.quick-access h2 { font-size: 1.02rem; margin-bottom: 10px; }.shortcut { display: flex; align-items: center; gap: 13px; padding: 14px 0; color: var(--fg); border-bottom: 1px solid var(--border); }.shortcut:hover { color: var(--accent); text-decoration: none; }.shortcut-icon { color: var(--muted); }.shortcut > span:nth-child(2) { flex: 1; min-width: 0; }.shortcut strong { display: block; font-weight: 500; font-size: .9rem; }.shortcut small { display: block; color: var(--muted); font-size: .78rem; margin-top: 3px; }.shortcut > .app-icon { color: var(--muted); }.quick-note { color: var(--muted); font-size: .78rem; margin-top: 16px; }
 .service-details { margin-top: 30px; border: 1px solid var(--border); border-radius: 11px; background: var(--card-bg); }.service-details > summary { padding: 16px 20px; font-size: .85rem; }.service-title { display: inline-flex; align-items: center; gap: 10px; margin-left: 6px; }.service-state { float: right; font-size: .8rem; font-weight: 400; }.service-body { border-top: 1px solid var(--border); padding: 18px 24px; }.service-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; margin: 20px 0 0; }.service-grid dt { font-size: .8rem; color: var(--muted); }.service-grid dd { margin: 6px 0 0; font-size: .9rem; }.event-details { margin-top: 20px; font-size: .8rem; }.event-details pre { max-height: 150px; overflow: auto; }
 .task-select-label { font-size: .84rem; color: var(--muted); }

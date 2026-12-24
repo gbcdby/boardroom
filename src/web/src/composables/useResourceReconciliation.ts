@@ -23,7 +23,7 @@ interface Options<T, Scope extends ResourceScope> {
   relevant?(change: ResourceChange, scope: Scope): boolean;
   fetch?: typeof fetch;
   browser?: ResourceBrowser | null;
-  /** Decision 有独立的 5 秒可见页合同；Task 消费者继续默认 15 秒。 */
+  /** Decision 有独立的 5 秒可见页合同；Task 消费者继续默认 15 秒；明确快照消费者可传 0 禁止轮询。 */
   pollIntervalMs?: number;
 }
 interface CachedResponse { value: unknown; etag: string | null }
@@ -132,7 +132,7 @@ export function createResourceReconciliation<T, Scope extends ResourceScope = Re
   function cancelRead(): void { epoch++; pending?.cancel(); pending = null; loading.value = false; }
   function polling(): void {
     stopPoll?.(); stopPoll = undefined;
-    if (browser && scope && visible && !disposed) stopPoll = browser.interval(() => { void refresh(); }, options.pollIntervalMs ?? 15_000);
+    if (browser && scope && visible && !disposed && options.pollIntervalMs !== 0) stopPoll = browser.interval(() => { void refresh(); }, options.pollIntervalMs ?? 15_000);
   }
   function subscribe(): void {
     if (socket && socketOpen) socket.send(JSON.stringify({ type: "resource.subscribe", projectId: scope?.projectId ?? null }));
