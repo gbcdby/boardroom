@@ -113,7 +113,7 @@ test("actual #390 gate fails RETIRED/NOT_RUN only for the exact authorized histo
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("actual dispatch gate truth table rejects no mode, conflicting modes and every retired flag, accepts only fixed engine-free preparation modes; candidate pending", () => {
+test("actual dispatch gate truth table rejects no mode, conflicting modes and every retired flag, accepts only fixed engine-free preparation modes", () => {
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-mode-"));
   const path = join(root, "event.json");
   const base = { full_matrix: "false", macos_native: "false", mb1_isolation: "false", postgres_web_only: "false",
@@ -137,8 +137,8 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
       if (fields.browser_preview === "true") fields.browser_preview_candidate = "approved-candidate";
       if (fields.candidate_mode === "true") Object.assign(fields, { candidate_pr: "42", candidate_head: "b".repeat(40), candidate_base: "a".repeat(40), candidate_tree: "c".repeat(40) });
       const result = run(fields);
-      const pass = [1, 2, 4].includes(bits);
-      if (bits === 8) assert.match(result.stdout, /candidate PG fixture dependency qualification pending/);
+      const pass = [1, 2, 4, 8].includes(bits);
+      if (bits === 8) assert.match(result.stdout, /scope=candidate-pg/);
       assert.equal(result.status === 0, pass, JSON.stringify({ fields, stderr: result.stderr }));
       if (!pass) assert.match(result.stdout, /NOT_RUN/);
       for (const flag of ["full_matrix", "macos_native"]) {
@@ -147,6 +147,13 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
         assert.match(retired.stdout, /RETIRED\/NOT_RUN/);
       }
     }
+    const candidate = { candidate_mode: "true", candidate_pr: "42", candidate_head: "b".repeat(40),
+      candidate_base: "a".repeat(40), candidate_tree: "c".repeat(40) };
+    const c3 = run({ ...candidate, candidate_preset: "maintenance-ready-readonly" });
+    assert.equal(c3.status, 0, c3.stderr);
+    assert.match(c3.stdout, /scope=candidate-pg/);
+    for (const invalid of [{candidate_preset: "unknown"}, {candidate_mode: false}, {candidate_base: ""}, {candidate_tree: "main"}])
+      assert.notEqual(run({ ...candidate, ...invalid }).status, 0);
     const web = { postgres_web_only: "true" };
     for (const fields of [{ mb1_isolation: "true" }, { candidate_pr: "1" }, { candidate_head: "a".repeat(40) },
       { browser_preview_candidate: "foo" }, { candidate_preset: "maintenance-ready-readonly" }, { arbitrary_command: "echo hi" },

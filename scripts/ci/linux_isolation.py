@@ -28,6 +28,7 @@ import time
 CANDIDATE_REGRESSION = 'maintenance-pg-regressions'
 CANDIDATE_C3 = 'maintenance-ready-readonly'
 CANDIDATE_ENTRIES = (CANDIDATE_REGRESSION, CANDIDATE_C3)
+CANDIDATE_NATIVE = Path('build/maintenance-platform/maintenance-source-files-linux-x64.node')
 C1_TESTS = {
     'c1-private-commit': ('tests/00-maintenance-capture-failures-pg-commit.test.ts', 5),
     'c1-private-cleanup': ('tests/00-maintenance-capture-failures-pg-cleanup.test.ts', 5),
@@ -104,7 +105,7 @@ PG_TOOLS = Path('ci-pg16-tools')
 PG_BIN = Path('usr/lib/postgresql/16/bin')
 PG_PROGRAMS = ('postgres', 'initdb', 'pg_ctl', 'pg_dump', 'pg_restore', 'psql')
 PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
-             'scripts/ci/pg_dependency_guard.py', 'scripts/build-maintenance-platform.mjs',
+             'scripts/ci/pg_dependency_guard.py', 'scripts/ci/candidate-pg-no-sqlite.cjs', 'scripts/build-maintenance-platform.mjs',
              'native/maintenance-source-files.c',
              *(f'native/node-api/v24.22.1/{name}' for name in
                ('SOURCES.json', 'node_api.h', 'node_api_types.h', 'js_native_api.h', 'js_native_api_types.h', 'LICENSE')),
@@ -127,9 +128,7 @@ def require_active_entry(entry):
     # but never allocate a new historical mixed or unqualified candidate run.
     if entry in LEGACY_ENTRIES:
         raise IsolationError('RETIRED/NOT_RUN: historical mixed/native entry')
-    if entry in CANDIDATE_ENTRIES:
-        raise IsolationError('NOT_RUN: candidate PG fixture dependency qualification pending')
-    if entry not in C1_ENTRIES:
+    if entry not in (*C1_ENTRIES, *CANDIDATE_ENTRIES):
         raise IsolationError('Unknown active PG entry')
 
 
@@ -195,12 +194,29 @@ def command_for(entry, partition=None):
             'exit "$test_rc"',
         ])
     if entry in CANDIDATE_ENTRIES:
-        output = f'.agent-output/linux-ci-isolation/{entry}/candidate-tap'
-        # One file per invocation, no shell/user-supplied path or regex. The
-        # outer supervisor validates each raw terminal TAP after reaping.
-        return '\n'.join([f'mkdir -p {output}', *(
-            f'node --test --test-concurrency=1 --test-reporter=tap {path} '
-            f'2>&1 | tee {output}/{Path(path).name}.tap' for path in CANDIDATE_TESTS[entry])])
+        output = f'.agent-output/linux-ci-isolation/{entry}'
+        guard = output + '/candidate-guard'
+        options = '--no-experimental-sqlite --require=$PWD/scripts/ci/candidate-pg-no-sqlite.cjs'
+        commands = [f'mkdir -p {output}/candidate-tap {guard}']
+        # Each canary is intercepted by trusted hooks before resolving/loading
+        # an actual engine or native file; only exact exit 97 is accepted.
+        for label, expression in (
+            ('cjs', "require('node:sqlite')"),
+            ('esm', "import('better-sqlite3')"),
+            ('native', "process.dlopen({},'/nonexistent/fixture.node')"),
+        ):
+            log = f'{guard}/canary-{label}.log'
+            commands += [f'install -m 0600 /dev/null {log}', 'set +e',
+                         f'BOARDROOM_CANDIDATE_GUARD_LOG="$PWD/{log}" NODE_OPTIONS="{options}" node -e "{expression}"',
+                         'canary_rc=$?', 'set -e', 'test "$canary_rc" -eq 97']
+        for path in CANDIDATE_TESTS[entry]:
+            base = Path(path).name
+            log = f'{guard}/{base}.log'
+            commands += [f'install -m 0600 /dev/null {log}',
+                         f'BOARDROOM_CANDIDATE_GUARD_LOG="$PWD/{log}" NODE_OPTIONS="{options}" '
+                         f'node --test --test-concurrency=1 --test-reporter=tap {path} '
+                         f'2>&1 | tee {output}/candidate-tap/{base}.tap']
+        return '\n'.join(commands)
     raise IsolationError('Unknown fixed CI entry')
 
 
@@ -239,6 +255,12 @@ def child_environment(request, stage):
     elif request.get('pg_url') is not None:
         raise IsolationError('Only fixed service-backed PG entries may acquire the temporary CI PostgreSQL service URL')
     if request['entry'] in CANDIDATE_ENTRIES:
+        env['NODE_OPTIONS'] = '--no-experimental-sqlite'
+        env['BOARDROOM_CANDIDATE_PRESET'] = request['entry']
+        native_sha = request.get('candidate_native_sha256')
+        if not isinstance(native_sha, str) or not re.fullmatch(r'[0-9a-f]{64}', native_sha):
+            raise IsolationError('Missing trusted candidate native fingerprint')
+        env['BOARDROOM_CANDIDATE_NATIVE_SHA256'] = native_sha
         env.update(BOARDROOM_CI_CONTROLLER_SHA=request['candidate_admission']['controller_sha'],
                    BOARDROOM_CI_SUBJECT_SHA=request['head'], BOARDROOM_CI_SUBJECT_TREE=request['tree'])
     if request['entry'] in PRIVATE_PG_ENTRIES:
@@ -254,6 +276,33 @@ def digest(path):
         for block in iter(lambda: stream.read(1024 * 1024), b''):
             result.update(block)
     return result.hexdigest()
+
+
+def candidate_native_digest(workspace, uid, expected=None):
+    # Trust only the same-run controller-produced source-FD bridge copied into
+    # the exact candidate/stage. Never load a native object for this audit.
+    path = workspace / CANDIDATE_NATIVE
+    if path.resolve(strict=True) != path:
+        raise IsolationError('Candidate native file path changed')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != uid or
+                stat.S_IMODE(info.st_mode) != 0o700 or not 64 <= info.st_size <= 16 * 1024 * 1024):
+            raise IsolationError('Candidate native file identity or bound')
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            payload = stream.read(16 * 1024 * 1024 + 1)
+        after = os.fstat(fd)
+        if (len(payload) != info.st_size or after.st_size != info.st_size or
+                after.st_mtime_ns != info.st_mtime_ns or after.st_ctime_ns != info.st_ctime_ns or
+                payload[:7] != b'\x7fELF\x02\x01\x01' or payload[16:20] != b'\x03\x00\x3e\x00'):
+            raise IsolationError('Candidate native file bytes or ELF identity changed')
+        value = hashlib.sha256(payload).hexdigest()
+        if expected is not None and value != expected:
+            raise IsolationError('Candidate native fingerprint differs from trusted prebuild')
+        return value
+    finally:
+        os.close(fd)
 
 
 def write_json(path, value, owner=None):
@@ -1010,6 +1059,9 @@ def supervise(stage, cleanup_only=False):
                    admission.get('run_id') != int(request['run_id']) or admission.get('run_attempt') != int(request['attempt']) or \
                    not isinstance(paths, list) or not paths or not set(paths) <= CANDIDATE_DIFF_ALLOWLIST[request['entry']]:
                     raise IsolationError('Candidate transport admission/provenance mismatch')
+                native_sha = request.get('candidate_native_sha256')
+                if not isinstance(native_sha, str) or not re.fullmatch(r'[0-9a-f]{64}', native_sha):
+                    raise IsolationError('Missing trusted candidate native fingerprint')
             expected_archives = {'source.tar', 'dependencies.tar'} | ({'pg-tools.tar'} if request['entry'] in PRIVATE_PG_ENTRIES else set())
             if set(request['archives']) != expected_archives or \
                set(request['protected_sha256']) != set(PROTECTED):
@@ -1074,6 +1126,8 @@ def supervise(stage, cleanup_only=False):
             for name, expected in request['protected_sha256'].items():
                 if digest(workspace / name) != expected:
                     raise IsolationError('Exact candidate source fingerprint mismatch')
+            if request['entry'] in CANDIDATE_ENTRIES:
+                candidate_native_digest(workspace, uid, request['candidate_native_sha256'])
             shutil.copyfile(__file__, stage / 'launcher.py')
             os.chmod(stage / 'launcher.py', 0o444)
             write_json(stage / 'child.json', {'request': request, 'uid': uid, 'gid': uid,
@@ -1118,6 +1172,11 @@ def supervise(stage, cleanup_only=False):
             if (stage / WORKSPACE).exists() and 'uid' in state:
                 if process_rows(state['uid']):
                     raise IsolationError('Do not collect mutable artifacts while owned processes remain')
+                if request['entry'] in CANDIDATE_ENTRIES and not cleanup_only:
+                    try:
+                        report['candidate_guard'] = candidate_guard_receipts(stage / WORKSPACE, request, state['uid'])
+                    except Exception as error:
+                        report['errors'].append('candidate guard: ' + str(error))
                 if request['entry'] in CANDIDATE_ENTRIES and not cleanup_only:
                     try:
                         report['candidate_tap'] = candidate_tap_receipts(stage / WORKSPACE, request['entry'], state['uid'])
@@ -1269,6 +1328,66 @@ def candidate_tap_summary(text, minimum):
     if consumed != len(lines) or tests != counts['tests'] or suites != counts['suites']:
         reject()
     return counts
+
+
+def candidate_guard_receipts(workspace, request, uid):
+    guard_path = workspace / 'scripts/ci/candidate-pg-no-sqlite.cjs'
+    if guard_path.resolve(strict=True) != guard_path or not guard_path.is_file() or \
+       guard_path.lstat().st_nlink != 1 or digest(guard_path) != request['protected_sha256']['scripts/ci/candidate-pg-no-sqlite.cjs']:
+        raise IsolationError('Candidate guard source identity changed')
+    native_sha = request['candidate_native_sha256']
+    candidate_native_digest(workspace, uid, native_sha)
+    output = workspace / '.agent-output/linux-ci-isolation' / request['entry'] / 'candidate-guard'
+    for directory in (workspace / '.agent-output', output.parents[1], output.parent, output):
+        real_directory(directory)
+        if directory.stat().st_uid != uid:
+            raise IsolationError('Candidate guard directory not child-owned')
+    def read(name, canary=False):
+        fd = os.open(output / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != uid or
+                    stat.S_IMODE(info.st_mode) != 0o600 or not 0 < info.st_size <= 1024 * 1024):
+                raise IsolationError('Candidate guard file identity or size')
+            with os.fdopen(fd, 'rb', closefd=False) as stream:
+                payload = stream.read(1024 * 1024 + 1)
+            if len(payload) != info.st_size:
+                raise IsolationError('Candidate guard evidence bytes changed')
+        finally:
+            os.close(fd)
+        text = payload.decode('ascii')
+        rows = text.splitlines()
+        if not text.endswith('\n') or not all(re.fullmatch(r'(startup|child|attempt):[1-9][0-9]{0,9}', row) for row in rows):
+            raise IsolationError('Malformed candidate guard receipt')
+        startup, children, attempts = set(), set(), 0
+        for row in rows:
+            kind, pid = row.split(':')
+            if kind == 'startup':
+                if pid in startup:
+                    raise IsolationError('Duplicate guard startup')
+                startup.add(pid)
+            elif kind == 'child':
+                if pid not in startup or pid in children:
+                    raise IsolationError('Guard child without unique startup')
+                children.add(pid)
+            else:
+                if pid not in startup:
+                    raise IsolationError('Guard attempt without startup')
+                attempts += 1
+        if canary:
+            if len(rows) != 2 or len(startup) != 1 or children or attempts != 1 or rows[1] != rows[0].replace('startup:', 'attempt:'):
+                raise IsolationError('Candidate guard canary not observed')
+        elif attempts or len(startup) < 2 or not children or len(startup - children) < 1:
+            raise IsolationError('Candidate guard missing startup/child or observed attempt')
+        return {'attempts': attempts, 'startups': len(startup), 'children': len(children),
+                'bytes': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}
+    canaries = {label: read('canary-' + label + '.log', True) for label in ('cjs', 'esm', 'native')}
+    tests = {path: read(Path(path).name + '.log') for path in CANDIDATE_TESTS[request['entry']]}
+    expected = {'canary-' + label + '.log' for label in canaries} | {Path(path).name + '.log' for path in tests}
+    if {path.name for path in output.iterdir()} != expected:
+        raise IsolationError('Unexpected candidate guard receipt file')
+    return {'guard_sha256': request['protected_sha256']['scripts/ci/candidate-pg-no-sqlite.cjs'],
+            'native_sha256': native_sha, 'canaries': canaries, 'tests': tests}
 
 
 def candidate_tap_receipts(workspace, entry, uid):
@@ -1423,7 +1542,7 @@ def candidate_receipt(entry, source, temporary, run_id, attempt):
     # Production, lock and launcher bytes are already protected by Git diff;
     # explicitly bind the three key execution inputs to the controller too.
     for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
-                 'scripts/ci/pg_dependency_guard.py'):
+                 'scripts/ci/pg_dependency_guard.py', 'scripts/ci/candidate-pg-no-sqlite.cjs'):
         if (source / name).resolve(strict=True) != source / name or digest(source / name) != digest(controller / name):
             raise IsolationError('Candidate execution inputs differ from the trusted controller')
     return receipt, paths
@@ -1543,6 +1662,10 @@ def frontend(entry):
     if admission is not None:
         request['candidate_admission'] = admission
         request['candidate_diff_paths'] = changed_paths
+        controller = candidate_controller(real_directory(Path(os.environ['GITHUB_WORKSPACE'])))
+        native_sha = candidate_native_digest(controller, os.getuid())
+        candidate_native_digest(source, os.getuid(), native_sha)
+        request['candidate_native_sha256'] = native_sha
     stage.mkdir(mode=0o700)  # Exclusive: an unfinished entry is recovered, never replayed.
     info = stage.stat()
     request['directory_identity'] = [info.st_dev, info.st_ino]

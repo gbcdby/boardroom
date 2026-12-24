@@ -370,6 +370,14 @@ jobs:
           # Fixed npm ci, lifecycle scripts disabled, private cache and physical audit.
           python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
           npm run build
+          # Compile only the unchanged protected source-FD bridge on this
+          # runner; later per-file fixture rebuilds must match the trusted SHA.
+          test ! -e build/maintenance-platform/maintenance-source-files-linux-x64.node
+          test ! -L build/maintenance-platform/maintenance-source-files-linux-x64.node
+          node --no-experimental-sqlite scripts/build-maintenance-platform.mjs --source-files
+          trusted_native=$(sha256sum -- build/maintenance-platform/maintenance-source-files-linux-x64.node)
+          node --no-experimental-sqlite scripts/build-maintenance-platform.mjs --source-files
+          test "$trusted_native" = "$(sha256sum -- build/maintenance-platform/maintenance-source-files-linux-x64.node)"
           python3 -I -B scripts/ci/pg_dependency_guard.py installed "$PWD"
           node --test scripts/ci/test-candidate-pg-workflow.mjs
           test -d node_modules
@@ -516,6 +524,30 @@ jobs:
               .exit_code == 0 and .setup_complete == true and .cleanup_complete == true and .errors == [] and
               (.candidate_admission == $admitted[0]) and (.candidate_tap | type == "object" and keys == $expected)' \
             "$dir/lifecycle.json"
+          guard_sha=$(sha256sum -- ci-controller/scripts/ci/candidate-pg-no-sqlite.cjs)
+          guard_sha=${guard_sha%% *}
+          native_sha=$(sha256sum -- ci-controller/build/maintenance-platform/maintenance-source-files-linux-x64.node)
+          native_sha=${native_sha%% *}
+          jq -e --argjson expected "$expected" --arg guard_sha "$guard_sha" --arg native_sha "$native_sha" '
+            .candidate_guard | .guard_sha256 == $guard_sha and .native_sha256 == $native_sha and (.canaries | keys == ["cjs","esm","native"]) and
+            (.tests | keys == $expected) and
+            (all(.canaries[]; .attempts == 1 and .startups == 1 and .children == 0)) and
+            (all(.tests[]; .attempts == 0 and .startups >= 2 and .children >= 1 and .children < .startups))' "$dir/lifecycle.json"
+          verify_guard() {
+            local log="$1" group="$2" key="$3" actual_sha actual_bytes
+            test -s "$log"
+            actual_sha=$(sha256sum -- "$log")
+            actual_sha=${actual_sha%% *}
+            actual_bytes=$(wc -c < "$log" | tr -d '[:space:]')
+            jq -e --arg group "$group" --arg key "$key" --arg sha "$actual_sha" --argjson bytes "$actual_bytes" \
+              '.candidate_guard[$group][$key] | .sha256 == $sha and .bytes == $bytes' "$dir/lifecycle.json"
+          }
+          for label in cjs esm native; do
+            verify_guard "$dir/candidate-guard/canary-$label.log" canaries "$label"
+          done
+          for file in "${files[@]}"; do
+            verify_guard "$dir/candidate-guard/$file.log" tests "tests/$file"
+          done
           for file in "${files[@]}"; do
             tap="$dir/candidate-tap/$file.tap"
             actual_sha=$(sha256sum -- "$tap")
@@ -556,6 +588,18 @@ jobs:
             ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-audit-postgres.test.ts.tap
             ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-lock-lifecycle-postgres.test.ts.tap
             ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-ready-revalidation-postgres.acceptance.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/canary-cjs.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/canary-esm.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/canary-native.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-backup-lifecycle-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-control-sql-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-controller-history-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-mutex-heartbeat-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-source-facts-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-mutex-lifecycle-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-source-audit-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-source-lock-lifecycle-postgres.test.ts.log
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-ready-revalidation-postgres.acceptance.ts.log
             ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/lifecycle.json
             ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-backup-lifecycle-postgres.test.ts.tap
             ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-control-sql-postgres.test.ts.tap
@@ -566,6 +610,18 @@ jobs:
             ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-audit-postgres.test.ts.tap
             ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-lock-lifecycle-postgres.test.ts.tap
             ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-ready-revalidation-postgres.acceptance.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/canary-cjs.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/canary-esm.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/canary-native.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-backup-lifecycle-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-control-sql-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-controller-history-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-mutex-heartbeat-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-source-facts-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-mutex-lifecycle-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-source-audit-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-source-lock-lifecycle-postgres.test.ts.log
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-guard/maintenance-ready-revalidation-postgres.acceptance.ts.log
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -697,9 +753,6 @@ jobs:
           elif (any(values[field] for field in candidate_fields) or
                 values["candidate_preset"] != defaults["candidate_preset"]):
               deny()
-          if mode == "candidate_mode":
-              print("NOT_RUN: candidate PG fixture dependency qualification pending; no runner allocated for candidate execution.")
-              raise SystemExit(1)
           print("scope=" + modes[mode][1] + " source=" + os.environ["GITHUB_SHA"] + " run=" + os.environ["GITHUB_RUN_ID"])
           PY
 
