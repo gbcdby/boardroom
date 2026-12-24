@@ -51,7 +51,7 @@ def _json(raw):
         raise f.Blocked("schema_frame_invalid") from None
 
 NODE_SHA256="a7ec1b37e6ff9d187e4198c5b6df9a4eb1c74dd31804fb3bac55cc4ceca1ac01"
-NODE_SOURCE_PINS_SHA="20f15be14002dc33b26d7692580c395dcd97c67d85c3b7e0fe83446645d43b54"
+NODE_SOURCE_PINS_SHA="6716fe246d916cb3a85df0eb9e728aea0e639d2c85ced8e8ab7d624c5f39c026"
 NODE_VERSION=b"v24.22.3\n"
 
 def _regular_fingerprint(path,mode=None):
@@ -372,7 +372,7 @@ def _v18(session,guard_digest):
         session.value("SELECT to_jsonb(count(*)) FROM boardroom_fresh.storage_source_clients")==0)
     return rows[0]["database_instance_id"]
 
-def _fresh(session,foundation):
+def _fresh_structure(session,foundation):
     session.tag("SET LOCAL search_path=pg_catalog","SET")
     raw={name:session.rows(sql) for name,sql in QUERIES.items()}
     semantic=compare(raw)
@@ -418,9 +418,15 @@ def _fresh(session,foundation):
     need(len(rows)==1 and rows[0]["version"]==1 and rows[0]["name"]==foundation.name and
         rows[0]["sql_sha256"]==foundation.sql_sha256 and type(rows[0]["applied_at"]) is str and
         bool(rows[0]["applied_at"]),"fresh_ordinal_mismatch")
-    need(session.value("SELECT to_jsonb(count(*)) FROM boardroom_fresh_internal.fresh_installation_gate")==0,"fresh_gate_not_empty")
     return f.digest({"contract":"FreshNativeSchemaManifest/r1","ordinal":foundation.ordinal,"sqlSha256":foundation.sql_sha256,
                      "sourceManifestSha256":foundation.manifest_sha256,"catalogSha256":semantic})
+
+def _fresh(session,foundation):
+    # F2 gate-empty contract is unchanged. F3 has its own explicit gate
+    # state/provenance validation after the same structural observation.
+    digest=_fresh_structure(session,foundation)
+    need(session.value("SELECT to_jsonb(count(*)) FROM boardroom_fresh_internal.fresh_installation_gate")==0,"fresh_gate_not_empty")
+    return digest
 
 def _namespace(session):
     rows=session.rows("SELECT oid::text AS oid,pg_get_userbyid(nspowner) AS owner FROM pg_namespace WHERE nspname='boardroom_fresh'")
@@ -446,19 +452,26 @@ def _bind_target(state,identity,ns,dbid,common_digest,fresh_digest):
             "endpoint":{"dataDirectory":identity["dataDirectory"],"address":identity["address"],"port":identity["port"],"socket":identity["socket"]},
             "commonManifestDigest":common_digest,"freshManifestDigest":fresh_digest}
 
-def _final_readback(session,state,source,guards,foundation,node):
-    identity=_identity(session,state); session.tag("BEGIN READ ONLY","BEGIN")
+def _target_tx(session,state,source,guards,foundation,node,identity,*,require_empty=True):
+    # Caller owns native transaction. F2 requires empty gate, always;
+    # F3 separately observes and validates exact native gate row.
+    need(type(require_empty) is bool)
     session.tag("SET LOCAL search_path=boardroom_fresh","SET")
     roster=_prefix(session,source["migrations"],25)
     dg=_guard(session,source,guards,node,25,False)
     dbid=_v18(session,dg); ns=_namespace(session)
     for name in ("config_authority","config_activation_receipts","legacy_config_captures"):
         need(session.value("SELECT to_jsonb(count(*)) FROM boardroom_fresh."+name)==0,"historical_authority_present")
-    semantic=_fresh(session,foundation)
+    semantic=(_fresh if require_empty else _fresh_structure)(session,foundation)
     need(_identity(session,state)==identity)
-    session.tag("COMMIT","COMMIT")
     common_digest=f.digest({"contract":"FreshCommonSchema/r1","roster":roster,"ledgerDdlSha256":sha(source["ledgerDdl"].encode()),"guardDigest":dg})
-    return identity,_bind_target(state,identity,ns,dbid,common_digest,semantic)
+    return _bind_target(state,identity,ns,dbid,common_digest,semantic)
+
+def _final_readback(session,state,source,guards,foundation,node):
+    identity=_identity(session,state); session.tag("BEGIN READ ONLY","BEGIN")
+    target=_target_tx(session,state,source,guards,foundation,node,identity,require_empty=True)
+    session.tag("COMMIT","COMMIT")
+    return identity,target
 
 def _begin_stage(ledger,state,session,identity,ordinal):
     # Record exact backend identity and planned ordinal durably before first

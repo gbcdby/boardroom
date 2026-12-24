@@ -20,7 +20,7 @@ import {
 } from "../migrate.ts";
 import { postgresDialect } from "../dialect.ts";
 import { DriverConnectionError, type DbDriver, type DbDriverOptions, type DbReadSnapshot, type DbRow, type DbTransaction, type DbTransactionContext } from "../driver.ts";
-import { assertStorageAdmission, readPostgresMaintenanceState, StorageMaintenanceError, type StorageAdmissionIdentity } from "../../storage/admission.ts";
+import { assertOrdinaryPostgresDatabase, assertOrdinaryPostgresSchema, assertStorageAdmission, readPostgresMaintenanceState, StorageMaintenanceError, type StorageAdmissionIdentity } from "../../storage/admission.ts";
 import { assertPostgresGuardCoverage, extendPostgresStorageGuards } from "../../storage/schema-guards.ts";
 import { storageDrainClientToCheck, assertStorageDrainClient } from "../../storage/drain-boundary.ts";
 import { withM1Cleanup } from "../m1-resources.ts";
@@ -64,6 +64,7 @@ export class PostgresDriver implements DbDriver {
     this.initializationOnConnect = options.initializationOnConnect ?? "normal";
     this.connectionString = options.connectionString;
     this.schema = options.schema;
+    assertOrdinaryPostgresSchema(this.schema);
     if (this.schema !== undefined && !SCHEMA_IDENTIFIER.test(this.schema)) {
       throw new DriverConnectionError(
         `PG schema 名 "${this.schema}" 不是合法标识符（仅允许字母、数字、下划线，不能以数字开头）。`,
@@ -87,6 +88,8 @@ export class PostgresDriver implements DbDriver {
     if (this.initializationOnConnect !== "none" || this.m1PinActive || this.currentTransactionContext())
       throw new Error("m1_target_requires_uninitialized_own_connection");
     const client = await this.requirePool().connect();
+    try { await assertOrdinaryPostgresDatabase(client); }
+    catch (error) { client.release(true); throw error; }
     const pin: M1PinnedConnection = { client, queue: new OperationQueue(), active: true };
     const onError = (error: Error): void => { pin.failed ??= error; };
     client.on("error", onError);
@@ -165,12 +168,14 @@ export class PostgresDriver implements DbDriver {
     });
     this.pool = pool;
     try {
-      await pool.query("SELECT 1");
-      await this.withClient(probe => this.checkAdmission(probe,false));
-      if (this.schema !== undefined && this.initializationOnConnect === "normal") {
-        // search_path 指向的 schema 必须先存在，否则后续 DDL 全部失败。
-        await pool.query(`CREATE SCHEMA IF NOT EXISTS ${this.quotedSchema()}`);
-      }
+      // Bind the catalog/admission proof and any connect-time DDL to the same
+      // physical session. initializationOnConnect NONE does not bypass the gate.
+      await this.withClient(async probe => {
+        await this.checkAdmission(probe,false);
+        if (this.schema !== undefined && this.initializationOnConnect === "normal") {
+          await probe.query(`CREATE SCHEMA IF NOT EXISTS ${this.quotedSchema()}`);
+        }
+      });
     } catch (error) {
       this.pool = null;
       const failure = error instanceof StorageMaintenanceError ? error : new DriverConnectionError(
@@ -370,9 +375,10 @@ export class PostgresDriver implements DbDriver {
   }
 
   private async readAppliedMigrations(): Promise<AppliedMigration[]> {
-    const result: QueryResult = await this.withClient(client => client.query(
-      `SELECT version, name, checksum, applied_at FROM ${MIGRATION_TABLE} ORDER BY version`,
-    ));
+    const result: QueryResult = await this.withClient(async client => {
+      await assertOrdinaryPostgresDatabase(client);
+      return client.query(`SELECT version, name, checksum, applied_at FROM ${MIGRATION_TABLE} ORDER BY version`);
+    });
     return result.rows.map((row: Record<string, unknown>) => ({
       version: Number(row["version"]),
       name: String(row["name"]),
