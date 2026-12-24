@@ -279,6 +279,8 @@ jobs:
       contents: read
       pull-requests: read
     cache-mode: none
+    env:
+      NODE_OPTIONS: --no-experimental-sqlite
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
@@ -365,8 +367,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm ci
+          # Fixed npm ci, lifecycle scripts disabled, private cache and physical audit.
+          python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
           npm run build
+          python3 -I -B scripts/ci/pg_dependency_guard.py installed "$PWD"
           node --test scripts/ci/test-candidate-pg-workflow.mjs
           test -d node_modules
           test ! -L node_modules
@@ -380,6 +384,7 @@ jobs:
               test ! -L "../ci-candidate/$item"
             fi
           done
+          python3 -I -B scripts/ci/pg_dependency_guard.py installed "$GITHUB_WORKSPACE/ci-candidate"
 
       - name: 仅从可信控制器私有解包签名 PostgreSQL 16.15 工具
         id: pg_restart_tools
@@ -692,6 +697,9 @@ jobs:
           elif (any(values[field] for field in candidate_fields) or
                 values["candidate_preset"] != defaults["candidate_preset"]):
               deny()
+          if mode == "candidate_mode":
+              print("NOT_RUN: candidate PG fixture dependency qualification pending; no runner allocated for candidate execution.")
+              raise SystemExit(1)
           print("scope=" + modes[mode][1] + " source=" + os.environ["GITHUB_SHA"] + " run=" + os.environ["GITHUB_RUN_ID"])
           PY
 
@@ -755,12 +763,14 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
+    cache-mode: none
     timeout-minutes: 10
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
       producer_attempt: ${{ steps.prepare.outputs.producer_attempt }}
     env:
+      NODE_OPTIONS: --no-experimental-sqlite
       PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
     steps:
       - name: 检出可信控制器
@@ -771,6 +781,7 @@ jobs:
           path: browser-preview-controller
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./browser-preview-controller/.github/actions/assert-cache-mode
       - name: 重新核对批准并确定不可变提交
         id: admitted
         working-directory: browser-preview-controller
@@ -841,18 +852,15 @@ jobs:
           umask 077
           tmp="$(mktemp -d "$RUNNER_TEMP/boardroom-preview.XXXXXXXX")"
           trap 'rm -rf -- "$tmp"' EXIT
-          mkdir "$tmp/home" "$tmp/cache" "$tmp/archive"
+          mkdir "$tmp/home" "$tmp/archive"
           test -z "${PREVIEW_GITHUB_TOKEN+x}"
           cp -- "$RUNNER_TEMP/boardroom-preview-producer-observation.json" "$tmp/observation.json"
           candidate="$GITHUB_WORKSPACE/browser-preview-candidate"
+          # Fixed trusted controller engine-free npm ci, no candidate lifecycle code.
+          python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$candidate" --runner-temp "$RUNNER_TEMP"
           (
             cd "$candidate"
-            # No lifecycle scripts, SQLite driver probe, service, DB open or project tests.
-            # The lock came from a mirror; use the public npm origin while preserving all integrity hashes.
-            env -i PATH="$PATH" HOME="$tmp/home" npm ci --ignore-scripts --no-audit --no-fund \
-              --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com \
-              --cache "$tmp/cache"
-            env -i PATH="$PATH" HOME="$tmp/home" node --input-type=commonjs - <<'JS' > "$tmp/runtime.json"
+            env -i PATH="$PATH" HOME="$tmp/home" NODE_OPTIONS=--no-experimental-sqlite node --input-type=commonjs - <<'JS' > "$tmp/runtime.json"
             const assert = require('node:assert/strict');
             assert.equal(process.platform, 'linux');
             assert.equal(process.arch, 'x64');
@@ -862,6 +870,7 @@ jobs:
               platform: process.platform, arch: process.arch,
               libc: process.report.getReport().header.glibcVersionRuntime}));
           JS
+            python3 -I -B "$GITHUB_WORKSPACE/browser-preview-controller/scripts/ci/pg_dependency_guard.py" installed "$PWD"
             tar -czf "$tmp/archive/node_modules.tar.gz" node_modules
           )
           /usr/bin/python3 -I -B - "$tmp" "$candidate" <<'PY'
@@ -927,6 +936,7 @@ jobs:
           needs.browser-preview-scope.result == 'success' && needs.browser-preview-producer.result == 'success' }}
     needs: [browser-preview-scope, browser-preview-producer]
     runs-on: ubuntu-24.04
+    cache-mode: none
     timeout-minutes: 15
     permissions:
       contents: read
@@ -941,6 +951,7 @@ jobs:
       image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d
       options: --init --shm-size=1g
     env:
+      NODE_OPTIONS: --no-experimental-sqlite
       PREVIEW_CANDIDATE_ID: ${{ inputs.browser_preview_candidate }}
       PREVIEW_PRODUCER_RESULT: ${{ needs.browser-preview-producer.result }}
       PREVIEW_PRODUCER_ATTEMPT: ${{ needs.browser-preview-producer.outputs.producer_attempt }}
@@ -973,6 +984,7 @@ jobs:
           path: browser-preview-controller
           fetch-depth: 1
           persist-credentials: false
+      - uses: ./browser-preview-controller/.github/actions/assert-cache-mode
       - name: 重新查验登记及精确产物来源
         id: preview_receipt
         working-directory: browser-preview-controller
@@ -1031,6 +1043,7 @@ jobs:
           PREVIEW_EMIT_OBSERVATION: '1'
         run: |
           set -euo pipefail
+          /usr/bin/python3 -I -B scripts/ci/pg_dependency_guard.py manifest "$GITHUB_WORKSPACE/browser-preview-candidate"
           /usr/bin/python3 -I -B - <<'PYTHON'
           from pathlib import Path
           import runpy
@@ -1047,6 +1060,7 @@ jobs:
         run: |
           set -euo pipefail
           test -z "${PREVIEW_GITHUB_TOKEN+x}"
+          python3 -I -B "$GITHUB_WORKSPACE/browser-preview-controller/scripts/ci/pg_dependency_guard.py" installed "$PWD"
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { Client } from 'pg';
@@ -1361,6 +1375,9 @@ jobs:
     needs: dispatch-scope
     if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true && inputs.postgres_regressions != true }}
     runs-on: ubuntu-24.04
+    cache-mode: none
+    env:
+      NODE_OPTIONS: --no-experimental-sqlite
     timeout-minutes: 8
     outputs:
       browser_dependencies_id: ${{ steps.browser_dependencies.outputs.artifact-id }}
@@ -1370,15 +1387,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: ./.github/actions/assert-cache-mode
       - name: 准备 Node.js 24
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.3'
-          cache: npm
-          cache-dependency-path: package-lock.json
+          package-manager-cache: false
 
-      - name: 按锁文件安装依赖
-        run: npm ci
+      - name: 固定无引擎依赖准备
+        run: python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
 
       - name: 核对准备阶段 PostgreSQL 驱动可加载
         run: |
@@ -1417,7 +1434,8 @@ jobs:
           assert.ok(Number.isSafeInteger(producer.attempt) && producer.attempt > 0);
           writeFileSync('.agent-output/browser-dependencies/producer.json', JSON.stringify(producer, null, 2));
           JS
-          # tar 保留原生模块、可执行位和 .bin 符号链接；来源为本 job 已完成的 npm ci。
+          # Recheck immediately before transfer, not after stripping a package.
+          python3 -I -B scripts/ci/pg_dependency_guard.py installed "$PWD"
           tar -czf .agent-output/browser-dependencies/node_modules.tar.gz node_modules
           (cd .agent-output/browser-dependencies && sha256sum node_modules.tar.gz environment.json producer.json > SHA256SUMS)
 
@@ -1438,6 +1456,8 @@ jobs:
     permissions:
       contents: read
     cache-mode: none
+    env:
+      NODE_OPTIONS: --no-experimental-sqlite
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -1476,8 +1496,9 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.3'
-      - name: 按锁文件安装依赖（不打开 SQLite 数据库）
-        run: npm ci
+          package-manager-cache: false
+      - name: 固定无引擎依赖准备
+        run: python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
 
       - name: 仅从可信控制器私有解包签名 PostgreSQL 16.15 工具
         id: pg_restart_tools
@@ -1496,6 +1517,7 @@ jobs:
 
       - name: 专用纯合同和构造器 canary 必须通过
         run: |
+          python3 -B scripts/ci/test_pg_dependency_guard.py -v
           python3 -B scripts/ci/test_c1_private_route.py -v
           node --test scripts/ci/c1-no-sqlite.test.mjs
 
@@ -1918,12 +1940,14 @@ jobs:
     needs: [dispatch-scope, browser-dependencies]
     if: ${{ !cancelled() && needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true && inputs.postgres_regressions != true }}
     runs-on: ubuntu-24.04
+    cache-mode: none
     timeout-minutes: 15
     # 与下方 Python 包版本一致；资源隐藏验收另在本 job 安装固定 Openbox。
     container:
       image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d
       options: --init --shm-size=1g
     env:
+      NODE_OPTIONS: --no-experimental-sqlite
       # 仅连接本作业的 PostgreSQL 服务，所有浏览器夹具要求专用 DSN。
       AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@postgres:5432/boardroom_ci
     defaults:
@@ -1964,6 +1988,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - uses: ./.github/actions/assert-cache-mode
       - name: 核对浏览器容器的已检出候选
         run: |
           # 只信任本次 runner 检出的确切工作区，不放宽其他 Git 目录。
@@ -1974,8 +1999,7 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.3'
-          cache: npm
-          cache-dependency-path: package-lock.json
+          package-manager-cache: false
 
       - name: 取得同次运行的原生依赖
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -2010,7 +2034,10 @@ jobs:
           JS
           # 元数据来自实际 producer；browser-only retry 仍使用成功 producer 的真实 artifact ID。
           python3 scripts/resource_browser_binding.py --artifact-dir .agent-output/browser-dependencies --output .agent-output/resource-web-e2e/runtime-binding.json
+          python3 -I -B scripts/ci/pg_dependency_guard.py manifest "$PWD"
+          test ! -e node_modules && test ! -L node_modules
           tar --extract --gzip --no-same-owner --file .agent-output/browser-dependencies/node_modules.tar.gz
+          python3 -I -B scripts/ci/pg_dependency_guard.py installed "$PWD"
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import { Client } from 'pg';

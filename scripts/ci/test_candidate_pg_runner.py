@@ -87,7 +87,7 @@ class CandidateRunnerContracts(unittest.TestCase):
             temporary.mkdir()
             git(controller, 'init', '-q')
             fixture = 'tests/fixtures/maintenance-backup-lifecycle.ts'
-            for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py', fixture):
+            for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py', 'scripts/ci/pg_dependency_guard.py', fixture):
                 path = controller / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('test fixture\n')
@@ -198,7 +198,8 @@ class CandidateRunnerContracts(unittest.TestCase):
                 self.assertEqual(report['status'], 'PASS')
                 argv = [call.args[0] for call in run.call_args_list]
                 self.assertIn("require('pg').Client", argv[1][2])
-                self.assertIn('typeof addon.Database', argv[1][2])
+                self.assertNotIn('sqlite', argv[1][2])
+                self.assertNotIn('binding', argv[1][2])
                 self.assertNotIn('new ', argv[1][2])
                 self.assertNotIn(':memory:', argv[1][2])
                 self.assertEqual(argv[2:], [['/private/bin/' + name, '--version'] for name in ci.PG_PROGRAMS])

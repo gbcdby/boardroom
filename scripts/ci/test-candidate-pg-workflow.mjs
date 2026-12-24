@@ -146,7 +146,9 @@ test('从可信控制器准备依赖、固定 PG 工具与精确候选，不在 
   const lookup = id => pg.steps.find(s => s.id === id);
   assert.match(lookup('verify_candidate').run, /linux_isolation\.py" "\$PRESET" --verify-candidate/);
   assert.equal(lookup('trusted_build')['working-directory'], 'ci-controller');
-  assert.match(lookup('trusted_build').run, /npm ci/);
+  assert.match(lookup('trusted_build').run, /pg_dependency_guard\.py prepare/);
+  assert.match(lookup('trusted_build').run, /pg_dependency_guard\.py installed/);
+  assert.match(jobs['dispatch-scope'].steps[0].run, /candidate PG fixture dependency qualification pending/);
   assert.match(lookup('trusted_build').run, /npm run build/);
   assert.match(lookup('trusted_build').run, /cp -a --/);
   assert.match(lookup('pg_restart_tools').run, /B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8/);
