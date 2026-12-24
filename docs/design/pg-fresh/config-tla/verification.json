@@ -1,0 +1,1304 @@
+{
+  "schema_version": 1,
+  "feature": "#507 S2F-AC05\u201307 fresh config DRAFT refinement R6 ordered decision",
+  "tool": {
+    "version": "v1.7.4 / TLC2.19",
+    "sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+  },
+  "model": {
+    "root": "model",
+    "entry": "FreshConfig.tla"
+  },
+  "requirements": [
+    {
+      "id": "S2F-AC05/06/07",
+      "statement": "Fresh config immutable versions, one receipt effect, exact replay/current scope, native recheck CAS and role, no legacy/run effect.",
+      "properties": [
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ]
+    }
+  ],
+  "profiles": {
+    "baseline": {
+      "config": "baseline.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: fixed exhaustive finite safety"
+      ]
+    },
+    "bug-Duplicate": {
+      "config": "bug-Duplicate.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected OneKeyEffect"
+      ]
+    },
+    "bug-StaleCAS": {
+      "config": "bug-StaleCAS.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoStaleCAS"
+      ]
+    },
+    "bug-UnauthorizedWrite": {
+      "config": "bug-UnauthorizedWrite.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AuthorizedRole"
+      ]
+    },
+    "bug-RoleDrift": {
+      "config": "bug-RoleDrift.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AuthorizedRole"
+      ]
+    },
+    "bug-NoAudit": {
+      "config": "bug-NoAudit.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AtomicReceiptAudit"
+      ]
+    },
+    "bug-WrongReplay": {
+      "config": "bug-WrongReplay.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoScopeReplay"
+      ]
+    },
+    "bug-RevokedReplay": {
+      "config": "bug-RevokedReplay.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoScopeReplay"
+      ]
+    },
+    "bug-WrongReadScope": {
+      "config": "bug-WrongReadScope.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoScopeReplay"
+      ]
+    },
+    "bug-Overwrite": {
+      "config": "bug-Overwrite.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected ImmutableVersions"
+      ]
+    },
+    "bug-LegacyBypass": {
+      "config": "bug-LegacyBypass.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoLegacyOrRunEffect"
+      ]
+    },
+    "bug-RunBypass": {
+      "config": "bug-RunBypass.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoLegacyOrRunEffect"
+      ]
+    },
+    "witness-WCreateSave": {
+      "config": "witness-WCreateSave.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WCreateSave"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WCreateSave"
+      ]
+    },
+    "witness-WTwoScopes": {
+      "config": "witness-WTwoScopes.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WTwoScopes"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WTwoScopes"
+      ]
+    },
+    "witness-WReplay": {
+      "config": "witness-WReplay.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WReplay"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WReplay"
+      ]
+    },
+    "witness-WStaleLoser": {
+      "config": "witness-WStaleLoser.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WStaleLoser"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WStaleLoser"
+      ]
+    },
+    "witness-WConflict": {
+      "config": "witness-WConflict.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WConflict"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WConflict"
+      ]
+    },
+    "witness-WRevokedReplay": {
+      "config": "witness-WRevokedReplay.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WRevokedReplay"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WRevokedReplay"
+      ]
+    },
+    "witness-WRoleDriftDenied": {
+      "config": "witness-WRoleDriftDenied.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WRoleDriftDenied"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WRoleDriftDenied"
+      ]
+    },
+    "witness-WUnknownRecovered": {
+      "config": "witness-WUnknownRecovered.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WUnknownRecovered"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WUnknownRecovered"
+      ]
+    },
+    "witness-WAbortedUnknown": {
+      "config": "witness-WAbortedUnknown.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WAbortedUnknown"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WAbortedUnknown"
+      ]
+    },
+    "witness-WScopedHistoryDeny": {
+      "config": "witness-WScopedHistoryDeny.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WScopedHistoryDeny"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WScopedHistoryDeny"
+      ]
+    },
+    "witness-WScopedHistoryAllow": {
+      "config": "witness-WScopedHistoryAllow.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WScopedHistoryAllow"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WScopedHistoryAllow"
+      ]
+    },
+    "witness-WLegacyRunDenied": {
+      "config": "witness-WLegacyRunDenied.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WLegacyRunDenied"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WLegacyRunDenied"
+      ]
+    },
+    "bug-UnsupportedConfig": {
+      "config": "bug-UnsupportedConfig.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AuthorizedRole"
+      ]
+    },
+    "bug-BlindUnknown": {
+      "config": "bug-BlindUnknown.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected OneKeyEffect"
+      ]
+    },
+    "bug-NoFreshReadback": {
+      "config": "bug-NoFreshReadback.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoScopeReplay"
+      ]
+    },
+    "witness-WUnsupportedConfig": {
+      "config": "witness-WUnsupportedConfig.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WUnsupportedConfig"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WUnsupportedConfig"
+      ]
+    },
+    "bug-WrongRole": {
+      "config": "bug-WrongRole.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AuthorizedRole"
+      ]
+    },
+    "bug-RevokedWrite": {
+      "config": "bug-RevokedWrite.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AuthorizedRole"
+      ]
+    },
+    "bug-ReceiptOmitted": {
+      "config": "bug-ReceiptOmitted.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected AtomicReceiptAudit"
+      ]
+    },
+    "bug-NoFreshAbortReadback": {
+      "config": "bug-NoFreshAbortReadback.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoScopeReplay"
+      ]
+    },
+    "witness-WRevokedWriteDenied": {
+      "config": "witness-WRevokedWriteDenied.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WRevokedWriteDenied"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WRevokedWriteDenied"
+      ]
+    },
+    "bug-RevokedOriginalResponse": {
+      "config": "bug-RevokedOriginalResponse.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected NoScopeReplay"
+      ]
+    },
+    "witness-WOriginalResponseDenied": {
+      "config": "witness-WOriginalResponseDenied.cfg",
+      "timeout_seconds": 90,
+      "workers": 2,
+      "heap_mb": 768,
+      "expected_invariants": [
+        "TypeOK",
+        "OneKeyEffect",
+        "NoStaleCAS",
+        "AuthorizedRole",
+        "ImmutableVersions",
+        "AtomicReceiptAudit",
+        "NoScopeReplay",
+        "NoLegacyOrRunEffect",
+        "WOriginalResponseDenied"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 worker sessions, 2 actor identities, 2 keys, 2 binding scopes, revision 0..2; 10 fixed request tuples; one scope revoke/role drift/read/legacy/run attempt",
+        "covered_interleavings_and_faults": [
+          "concurrent requests, CAS, exact global-key replay, role/permission change, lost native response, recovery, legacy writer and run denial"
+        ],
+        "excluded_behaviors": [
+          "physical fresh allocation/provider, actual SQL/hash/role catalogs, arbitrary request domains, >2 operations, liveness, full profile/binding composition"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Already independently verified fresh install and sole immutable owner; initialization/cancel separate model, no composition proof.",
+        "Native commit and permission/current role check assumed one serialized boundary; exact tokens abstract canonical intent/op/predecessor/target/actor/source.",
+        "Fresh response readback checks complete actual receipt and current scope, not caller claims.",
+        "Commit outcome uses explicit ordered IF/ELSE: current authorization, exact receipt replay, conflict, role, config, CAS. No CASE priority assumption.",
+        "RevokedReplay specifically second worker exact cmd/key != durable receipt owner; original response denial is separate witness and fault profile.",
+        "Purpose: expected negated reachability WOriginalResponseDenied"
+      ]
+    }
+  }
+}

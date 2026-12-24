@@ -1,0 +1,490 @@
+[
+  {
+    "profile": "baseline",
+    "status": "PASS_WITHIN_SCOPE",
+    "rawExit": 0,
+    "wrapperExit": 0,
+    "stats": {
+      "generated_states": 13395137,
+      "distinct_states": 2778872,
+      "remaining_states": 0
+    },
+    "intendedViolation": []
+  },
+  {
+    "profile": "bug-BlindUnknown",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 8506,
+      "distinct_states": 4481,
+      "remaining_states": 3997
+    },
+    "intendedViolation": [
+      "OneKeyEffect"
+    ]
+  },
+  {
+    "profile": "bug-Duplicate",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 1568,
+      "distinct_states": 997,
+      "remaining_states": 918
+    },
+    "intendedViolation": [
+      "OneKeyEffect"
+    ]
+  },
+  {
+    "profile": "bug-LegacyBypass",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 52,
+      "distinct_states": 52,
+      "remaining_states": 48
+    },
+    "intendedViolation": [
+      "NoLegacyOrRunEffect"
+    ]
+  },
+  {
+    "profile": "bug-NoAudit",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 47,
+      "distinct_states": 47,
+      "remaining_states": 42
+    },
+    "intendedViolation": [
+      "AtomicReceiptAudit"
+    ]
+  },
+  {
+    "profile": "bug-NoFreshAbortReadback",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 8597,
+      "distinct_states": 4531,
+      "remaining_states": 4041
+    },
+    "intendedViolation": [
+      "NoScopeReplay"
+    ]
+  },
+  {
+    "profile": "bug-NoFreshReadback",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 8584,
+      "distinct_states": 4556,
+      "remaining_states": 4068
+    },
+    "intendedViolation": [
+      "NoScopeReplay"
+    ]
+  },
+  {
+    "profile": "bug-Overwrite",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 712,
+      "distinct_states": 586,
+      "remaining_states": 551
+    },
+    "intendedViolation": [
+      "ImmutableVersions"
+    ]
+  },
+  {
+    "profile": "bug-ReceiptOmitted",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 57,
+      "distinct_states": 56,
+      "remaining_states": 51
+    },
+    "intendedViolation": [
+      "AtomicReceiptAudit"
+    ]
+  },
+  {
+    "profile": "bug-RevokedOriginalResponse",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 9209,
+      "distinct_states": 4790,
+      "remaining_states": 4267
+    },
+    "intendedViolation": [
+      "NoScopeReplay"
+    ]
+  },
+  {
+    "profile": "bug-RevokedReplay",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 182721,
+      "distinct_states": 67686,
+      "remaining_states": 54222
+    },
+    "intendedViolation": [
+      "NoScopeReplay"
+    ]
+  },
+  {
+    "profile": "bug-RevokedWrite",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 854,
+      "distinct_states": 665,
+      "remaining_states": 624
+    },
+    "intendedViolation": [
+      "AuthorizedRole"
+    ]
+  },
+  {
+    "profile": "bug-RoleDrift",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 1134,
+      "distinct_states": 714,
+      "remaining_states": 661
+    },
+    "intendedViolation": [
+      "AuthorizedRole"
+    ]
+  },
+  {
+    "profile": "bug-RunBypass",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 54,
+      "distinct_states": 54,
+      "remaining_states": 50
+    },
+    "intendedViolation": [
+      "NoLegacyOrRunEffect"
+    ]
+  },
+  {
+    "profile": "bug-StaleCAS",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 346,
+      "distinct_states": 326,
+      "remaining_states": 306
+    },
+    "intendedViolation": [
+      "NoStaleCAS"
+    ]
+  },
+  {
+    "profile": "bug-UnauthorizedWrite",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 424,
+      "distinct_states": 394,
+      "remaining_states": 370
+    },
+    "intendedViolation": [
+      "AuthorizedRole"
+    ]
+  },
+  {
+    "profile": "bug-UnsupportedConfig",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 278,
+      "distinct_states": 266,
+      "remaining_states": 251
+    },
+    "intendedViolation": [
+      "AuthorizedRole"
+    ]
+  },
+  {
+    "profile": "bug-WrongReadScope",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 46,
+      "distinct_states": 46,
+      "remaining_states": 42
+    },
+    "intendedViolation": [
+      "NoScopeReplay"
+    ]
+  },
+  {
+    "profile": "bug-WrongReplay",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 20198,
+      "distinct_states": 9269,
+      "remaining_states": 8043
+    },
+    "intendedViolation": [
+      "NoScopeReplay"
+    ]
+  },
+  {
+    "profile": "bug-WrongRole",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 174,
+      "distinct_states": 168,
+      "remaining_states": 157
+    },
+    "intendedViolation": [
+      "AuthorizedRole"
+    ]
+  },
+  {
+    "profile": "witness-WAbortedUnknown",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 7515,
+      "distinct_states": 4104,
+      "remaining_states": 3671
+    },
+    "intendedViolation": [
+      "WAbortedUnknown"
+    ]
+  },
+  {
+    "profile": "witness-WConflict",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 2301,
+      "distinct_states": 1359,
+      "remaining_states": 1237
+    },
+    "intendedViolation": [
+      "WConflict"
+    ]
+  },
+  {
+    "profile": "witness-WCreateSave",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 5907,
+      "distinct_states": 3310,
+      "remaining_states": 2973
+    },
+    "intendedViolation": [
+      "WCreateSave"
+    ]
+  },
+  {
+    "profile": "witness-WLegacyRunDenied",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 1164,
+      "distinct_states": 715,
+      "remaining_states": 660
+    },
+    "intendedViolation": [
+      "WLegacyRunDenied"
+    ]
+  },
+  {
+    "profile": "witness-WOriginalResponseDenied",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 9051,
+      "distinct_states": 4701,
+      "remaining_states": 4188
+    },
+    "intendedViolation": [
+      "WOriginalResponseDenied"
+    ]
+  },
+  {
+    "profile": "witness-WReplay",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 167071,
+      "distinct_states": 62350,
+      "remaining_states": 50187
+    },
+    "intendedViolation": [
+      "WReplay"
+    ]
+  },
+  {
+    "profile": "witness-WRevokedReplay",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 16190,
+      "distinct_states": 7583,
+      "remaining_states": 6649
+    },
+    "intendedViolation": [
+      "WRevokedReplay"
+    ]
+  },
+  {
+    "profile": "witness-WRevokedWriteDenied",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 955,
+      "distinct_states": 692,
+      "remaining_states": 647
+    },
+    "intendedViolation": [
+      "WRevokedWriteDenied"
+    ]
+  },
+  {
+    "profile": "witness-WRoleDriftDenied",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 829,
+      "distinct_states": 632,
+      "remaining_states": 591
+    },
+    "intendedViolation": [
+      "WRoleDriftDenied"
+    ]
+  },
+  {
+    "profile": "witness-WScopedHistoryAllow",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 50,
+      "distinct_states": 50,
+      "remaining_states": 46
+    },
+    "intendedViolation": [
+      "WScopedHistoryAllow"
+    ]
+  },
+  {
+    "profile": "witness-WScopedHistoryDeny",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 46,
+      "distinct_states": 46,
+      "remaining_states": 42
+    },
+    "intendedViolation": [
+      "WScopedHistoryDeny"
+    ]
+  },
+  {
+    "profile": "witness-WStaleLoser",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 5310,
+      "distinct_states": 3019,
+      "remaining_states": 2720
+    },
+    "intendedViolation": [
+      "WStaleLoser"
+    ]
+  },
+  {
+    "profile": "witness-WTwoScopes",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 38820,
+      "distinct_states": 16798,
+      "remaining_states": 14224
+    },
+    "intendedViolation": [
+      "WTwoScopes"
+    ]
+  },
+  {
+    "profile": "witness-WUnknownRecovered",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 13575,
+      "distinct_states": 6663,
+      "remaining_states": 5895
+    },
+    "intendedViolation": [
+      "WUnknownRecovered"
+    ]
+  },
+  {
+    "profile": "witness-WUnsupportedConfig",
+    "status": "COUNTEREXAMPLE",
+    "rawExit": 12,
+    "wrapperExit": 2,
+    "stats": {
+      "generated_states": 278,
+      "distinct_states": 266,
+      "remaining_states": 251
+    },
+    "intendedViolation": [
+      "WUnsupportedConfig"
+    ]
+  }
+]

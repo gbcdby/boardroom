@@ -1,0 +1,26 @@
+exact main 11e7ea2f4248ce040cc13973e7ceb3f5dcc1942b tree 9d93c6c9c9f9fff5d293b507463538e58477c02b
+9153ddd162d2ff15fa728c95a353bf92083a22ba docs/design/postgres-only-acceptance.md
+c6399a46c9ff2bd5073bd346423b061f7b33618e src/server/environment.ts
+e93961a7670b9049b9f238e3ff824e41c8a46a77 src/server/db/migrations/index.ts
+9d9c84864a5da70e2faa2fe4d3d7bcc97ad3d260 src/server/db/migrations/profile-config-authority-v22.ts
+cb845a51b80717e76dbe4a7d390e4d10c8d54eb7 src/server/db/migrations/config-authority-v24.ts
+4478cc01e99882cdea5c8f5370c3bc4999c931e1 src/server/db/migrations/legacy-config-captures-v25.ts
+8152e3f2ef682036250f6dc7dbd382760e1cbb01 src/server/identity/profile-config-service.ts
+eae4634f39b469e2b82edeb38f088c5018b01ee1 src/server/identity/m2-config-values.ts
+fb18c09813c9fae47a988ab074c06cdafc434743 src/server/identity/profile-config-facade.ts
+4dcb99f8d536ddeb5bd2061dfb0ada3452e73e2b src/server/identity/config-write-adapter.ts
+99ef5630fa85659b3cd250accefd31875ff3dde7 src/server/identity/config-authority-values.ts
+445f801e5ddba164a2bd12606e6ab336d5191afa src/server/runtime/api.ts
+ba969d042b023cc74043efe4dee0fb70a18b34fa src/server/runtime/repository.ts
+4de704056e8bcaf5d45576430396ad454a9a4ae0 src/server/runtime/supervisor.ts
+c6e83ac67e92dc2ee7a5871ea739d0dbc97a2352 src/server/mcp/core.ts
+92c265cc3821dd87d659bb2a71d69955d2bd6fea src/server/server.ts
+6fb4e351a18ca351ac56f6e10b2e7489b372e75f src/server/storage/maintenance/controller-command.ts
+https://github.com/gbcdby/boardroom/issues/507
+https://github.com/gbcdby/boardroom/issues/122#issuecomment-8033977527
+https://github.com/gbcdby/boardroom/issues/126
+https://github.com/gbcdby/boardroom/issues/153#issuecomment-7347405519
+https://github.com/gbcdby/boardroom/issues/153#issuecomment-7347751858
+https://github.com/gbcdby/boardroom/issues/152#issuecomment-7089757553
+https://github.com/gbcdby/boardroom/issues/164
+6f898f9682405f6804af8235b12362ec84f002f7 src/server/db/migrations/storage-maintenance.ts
