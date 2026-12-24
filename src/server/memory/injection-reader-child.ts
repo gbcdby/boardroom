@@ -1,4 +1,4 @@
-import { Client } from "pg";
+import { Client } from "../db/pg-client.ts";
 import { assertOrdinaryPostgresDatabase, assertOrdinaryPostgresSchema } from "../storage/admission.ts";
 import type { MemoryConfig, MemoryDocument, MemoryInjection } from "../../shared/memory.ts";
 import type { MemoryDatabaseDescriptor, MemoryReadBinding } from "./injection-reader.ts";

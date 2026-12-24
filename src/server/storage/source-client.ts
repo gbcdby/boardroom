@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { Client } from "pg";
+import { Client } from "../db/pg-client.ts";
 import { DEFAULT_DB_DRIVER, requirePostgresRuntimeConnection, ConfigError } from "../config.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, readlink } from "node:fs/promises";
