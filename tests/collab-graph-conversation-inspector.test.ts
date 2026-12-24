@@ -135,3 +135,57 @@ test("P02 接入真实检查器、P03 接真实看板后示例标注按范围更
   const source = await readFile(new URL("../src/web/src/composables/groupConversationInspector.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /transcript|工具记录|模型思考|toolCall|thinking/);
 });
+
+test("旧群请求实际取消，忽略取消信号的迟到结果仍不得覆盖或回填", async () => {
+  const a = deferred<readonly InspectorMessage[]>(), b = deferred<readonly InspectorMessage[]>();
+  const calls: { scope: InspectorScope; signal: AbortSignal }[] = [];
+  const inspector = useGroupConversationInspector((scope, signal) => {
+    calls.push({ scope, signal });
+    return scope.groupId === "g1" ? a.promise : b.promise;
+  });
+  const old = inspector.select(groupScope("g1", "甲群"));
+  assert.equal(calls[0]?.signal.aborted, false);
+  const newer = inspector.select(groupScope("g2", "乙群"));
+  assert.equal(calls[0]?.signal.aborted, true);
+  assert.equal(calls[1]?.signal.aborted, false);
+  a.resolve([toInspectorMessage(dto("late", "g1", "m1", "甲群旧响应", 1000))]);
+  await old;
+  assert.equal(inspector.scope.value?.groupId, "g2");
+  assert.equal(inspector.loading.value, true);
+  assert.deepEqual(inspector.messages.value, []);
+  inspector.clear();
+  assert.equal(calls[1]?.signal.aborted, true);
+  b.resolve([toInspectorMessage(dto("late2", "g2", "m1", "乙群关闭后响应", 2000))]);
+  await newer;
+  assert.equal(inspector.scope.value, null);
+  assert.equal(inspector.loading.value, false);
+  assert.deepEqual(inspector.messages.value, []);
+});
+
+test("当前群读取失败可重试且只读该群；重复点击/关闭不可触发额外请求", async () => {
+  const retry = deferred<readonly InspectorMessage[]>();
+  const calls: { scope: InspectorScope; signal: AbortSignal }[] = [];
+  const inspector = useGroupConversationInspector((scope, signal) => {
+    calls.push({ scope, signal });
+    if (calls.length === 1) return Promise.reject(new Error("暂时不可读"));
+    return retry.promise;
+  });
+  const chosen = { ...groupScope("g1", "甲群"), memberId: "m1", memberName: "同名代理" };
+  await inspector.select(chosen);
+  assert.match(inspector.error.value ?? "", /暂时不可读/);
+  assert.equal(inspector.messages.value.length, 0);
+  const attempt = inspector.refresh();
+  await inspector.refresh();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(c => c.scope), [chosen, chosen]);
+  assert.equal(calls[1]?.signal.aborted, false);
+  retry.resolve([toInspectorMessage(dto("g1-real", "g1", "m1", "甲群恢复响应", 1000)),
+    toInspectorMessage(dto("g2-forbidden", "g2", "m1", "别群消息", 2000))]);
+  await attempt;
+  assert.equal(inspector.error.value, null);
+  assert.deepEqual(inspector.messages.value.map(m => m.id), ["g1-real"]);
+  inspector.clear();
+  await inspector.refresh();
+  assert.equal(calls.length, 2);
+  assert.equal(inspector.scope.value, null);
+});

@@ -785,6 +785,104 @@ def exercise_member_filter(page, origin, records, output, report):
     page.emulate_media(color_scheme="light", reduced_motion="no-preference")
     page.set_viewport_size({"width": 1440, "height": 1000})
 
+def exercise_inspector_retry(page, origin, records, output, report):
+    """#179 阶段1：真实当前群 GET 的可恢复错误，以及实际浏览器取消信号。"""
+    pid = records[0]["project"]["id"]
+    group_a, group_b = [group["id"] for group in records[0]["groups"]]
+    path_a, path_b = [f"/api/groups/{gid}/messages" for gid in (group_a, group_b)]
+    page.goto(origin + f"/projects/{pid}/overview")
+    page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId') === id", arg=pid)
+    group_controls = page.get_by_test_id("p01-group-accessible")
+    a = group_controls.and_(page.locator(f'[data-group-id="{group_a}"]'))
+    b = group_controls.and_(page.locator(f'[data-group-id="{group_b}"]'))
+    refresh = page.get_by_test_id("p02-inspector-refresh")
+    messages = page.get_by_test_id("p02-inspector-messages")
+    snapshot = page.get_by_test_id("p01-snapshot-state")
+    def current_graph():
+        page.goto(origin + "/")
+        expect(group_controls).to_have_count(2)
+        expect(snapshot).to_contain_text("上次关系快照")
+        expect(snapshot).not_to_contain_text("提示连接未就绪")
+        expect(page.get_by_test_id("p01-graph-refreshing")).to_have_count(0)
+    def select_group(control):
+        control.focus(); page.keyboard.press("Enter")
+    for width, height, theme in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=theme,reduced_motion="reduce")
+        current_graph()
+        requests=[]
+        def collect(req):
+            path=urlsplit(req.url).path
+            if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+                requests.append((req.method,path))
+        def transient_failure(route):
+            assert route.request.method == "GET"
+            route.fulfill(status=503,content_type="application/json",body=json.dumps({"error":{"code":"fixture_unavailable","message":"暂时不可读"}}))
+        page.on("request",collect)
+        page.route(origin+path_a,transient_failure)
+        try:
+            select_group(a)
+            expect(page.get_by_test_id("p02-inspector-error")).to_be_visible()
+            expect(messages).to_have_count(0)
+            expect(refresh).to_have_text("重试读取")
+            expect(refresh).to_be_enabled()
+            refresh.focus()
+            key=f"inspector-retry-{width}-{theme}"
+            settle_viewport(page,width,height)
+            report["layouts"].append(layout(page,key,strict=True))
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+            page.unroute(origin+path_a,transient_failure)
+            with page.expect_response(lambda r:r.request.method=="GET" and urlsplit(r.url).path==path_a and r.status==200):
+                page.keyboard.press("Enter")
+            expect(messages).to_contain_text("新的协作从这里开始。")
+            expect(messages).not_to_contain_text("这条消息只属于设计讨论。")
+            expect(refresh).to_have_text("刷新本群消息")
+            expect(refresh).to_be_focused()
+            assert requests==[("GET",path_a),("GET",path_a)],requests
+        finally:
+            page.unroute(origin+path_a,transient_failure)
+            page.remove_listener("request",collect)
+        page.get_by_role("button",name="关闭会话检查器").click()
+    # Hold the old group's real GET at the browser transport, observe its
+    # AbortSignal and actual fetch AbortError, then read the other authorized group.
+    current_graph()
+    page.evaluate("""path => {
+      const native=window.fetch; window.__p02Abort={captured:false,aborted:false,rejected:false};
+      window.fetch=function(input,init) {
+        if(new URL(typeof input==='string'?input:input.url,location.href).pathname!==path)
+          return native.apply(this,arguments);
+        const signal=init?.signal; window.__p02Abort.captured=signal instanceof AbortSignal;
+        signal?.addEventListener('abort',()=>{window.__p02Abort.aborted=true},{once:true});
+        return native.apply(this,arguments).catch(error=>{window.__p02Abort.rejected=error?.name==='AbortError';throw error;});
+      };
+    }""",path_a)
+    held=[]
+    def hold(route): held.append(route)
+    page.route(origin+path_a,hold)
+    try:
+        with page.expect_request(lambda req:req.method=="GET" and urlsplit(req.url).path==path_a):
+            select_group(a)
+        expect(page.get_by_test_id("p02-inspector-loading")).to_be_visible()
+        page.wait_for_function("window.__p02Abort.captured")
+        select_group(b)
+        expect(messages).to_contain_text("这条消息只属于设计讨论。")
+        expect(messages).not_to_contain_text("新的协作从这里开始。")
+        page.wait_for_function("window.__p02Abort.aborted && window.__p02Abort.rejected")
+        assert page.evaluate("window.__p02Abort") == {"captured":True,"aborted":True,"rejected":True}
+    finally:
+        # The native fetch has already rejected. Resolve the test interception
+        # only for transport cleanup (never produce an old group response).
+        for route in held:
+            try: route.abort()
+            except Exception: pass
+        page.unroute(origin+path_a,hold)
+    page.get_by_role("button",name="关闭会话检查器").click()
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+    report["checks"].append("P02-#179: 当前群读取503→键盘重试真实GET、同名跨群隔离/焦点、390/1440浅深、切群实际AbortSignal/AbortError、无业务写入")
+
+
 def exercise_canvas_zoom(page, origin, records, output, report):
     """真实 PostgreSQL 快照的表现层缩放、原生横向滚动与缩放后命中。"""
     pid = records[0]["project"]["id"]
@@ -1333,6 +1431,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
         report["status"] = "CAPTURED_BASELINE"
         return
     exercise_member_filter(page, origin, records, output, report)
+    exercise_inspector_retry(page, origin, records, output, report)
     exercise_canvas_zoom(page, origin, records, output, report)
     exercise_group_fold(page, origin, records, output, report)
     exercise_outside_group_members(page, origin, records, output, report)

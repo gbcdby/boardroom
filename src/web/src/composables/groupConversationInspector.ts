@@ -19,7 +19,7 @@ export interface InspectorMessage {
   createdAt: string;
 }
 
-export type InspectorLoader = (scope: InspectorScope) => Promise<readonly InspectorMessage[]>;
+export type InspectorLoader = (scope: InspectorScope, signal: AbortSignal) => Promise<readonly InspectorMessage[]>;
 
 /** 只映射真实持久化的消息字段，不生成状态、活动或宿主内容。 */
 export function toInspectorMessage(dto: MessageDto): InspectorMessage {
@@ -58,9 +58,12 @@ export function useGroupConversationInspector(loader: InspectorLoader) {
   const loading = ref(false);
   const error = ref<string | null>(null);
   let token = 0;
+  let activeRead: AbortController | null = null;
 
   async function select(next: InspectorScope | null): Promise<void> {
     const current = ++token;
+    activeRead?.abort();
+    activeRead = null;
     if (!next) {
       scope.value = null;
       messages.value = [];
@@ -68,24 +71,34 @@ export function useGroupConversationInspector(loader: InspectorLoader) {
       error.value = null;
       return;
     }
+    const controller = new AbortController();
+    activeRead = controller;
     scope.value = next;
     messages.value = [];
     error.value = null;
     loading.value = true;
     try {
-      const result = await loader(next);
-      if (current !== token) return;
+      const result = await loader(next, controller.signal);
+      if (current !== token || controller.signal.aborted) return;
       messages.value = filterMessagesForScope(result, next);
       loading.value = false;
     } catch (err) {
-      if (current !== token) return;
+      if (current !== token || controller.signal.aborted) return;
       messages.value = [];
       error.value = err instanceof Error ? err.message : "消息读取失败";
       loading.value = false;
+    } finally {
+      if (current === token) activeRead = null;
     }
+  }
+
+  // 只读当前选择；防止重复点击与关闭后复活。实际授权仍由原 GET 判断。
+  async function refresh(): Promise<void> {
+    if (!scope.value || loading.value) return;
+    await select(scope.value);
   }
 
   function clear(): void { void select(null); }
 
-  return { scope, messages, loading, error, select, clear };
+  return { scope, messages, loading, error, select, refresh, clear };
 }
