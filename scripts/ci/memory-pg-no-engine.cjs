@@ -1,14 +1,25 @@
-// Trusted fixed memory-data lane only. Not a sandbox for hostile JavaScript.
+// Trusted fixed memory-data and transaction-data lanes only. Not a sandbox for hostile JavaScript.
 "use strict";
 const fs = require("node:fs");
 const Module = require("node:module");
 const cp = require("node:child_process");
 const path = require("node:path");
-const log = process.env.BOARDROOM_MEMORY_GUARD_LOG;
-const guardRoot = path.join(process.cwd(), ".agent-output/linux-ci-isolation/memory-data/guard");
-const validNames = new Set(["canary-cjs.log", "canary-esm.log", "canary-native.log", "canary-child.log",
-  "memory-repository-postgres.test.ts.log", "memory-durable-head-commit-postgres.test.ts.log",
-  "memory-domain-postgres.test.ts.log", "memory-http-postgres.test.ts.log"]);
+// Trusted fixed data lanes. The job identity is set by the scrubbed launcher;
+// no environment-selected path, arbitrary test file or command is accepted.
+const job = process.env.GITHUB_JOB;
+const lane = job === "postgres-memory-data" ? {
+  entry: "memory-data", log: "BOARDROOM_MEMORY_GUARD_LOG", files: [
+    "memory-repository-postgres.test.ts.log", "memory-durable-head-commit-postgres.test.ts.log",
+    "memory-domain-postgres.test.ts.log", "memory-http-postgres.test.ts.log"]
+} : job === "postgres-transaction-data" ? {
+  entry: "transaction-data", log: "BOARDROOM_TRANSACTION_GUARD_LOG", files: [
+    "after-commit-postgres.test.ts.log", "database-read-snapshot-postgres.test.ts.log",
+    "work-event-lifecycle-postgres.test.ts.log"]
+} : null;
+if (!lane) process.exit(97);
+const log = process.env[lane.log];
+const guardRoot = path.join(process.cwd(), ".agent-output/linux-ci-isolation", lane.entry, "guard");
+const validNames = new Set(["canary-cjs.log", "canary-esm.log", "canary-native.log", "canary-child.log", ...lane.files]);
 if (typeof log !== "string" || path.dirname(log) !== guardRoot || !validNames.has(path.basename(log)) ||
     process.env.NODE_OPTIONS !== "--no-experimental-sqlite --require=" + path.join(process.cwd(), "scripts/ci/memory-pg-no-engine.cjs"))
   process.exit(97);

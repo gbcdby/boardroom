@@ -31,7 +31,8 @@ test("historical jobs remain defined but unconditionally retired; #390 cannot al
     "((github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726') || " +
     "(github.run_attempt == '1' && ((github.event.issue.number == 519 && format('{0}', github.event.issue.id) == '7248061001') || " +
     "(github.event.issue.number == 520 && format('{0}', github.event.issue.id) == '7248061300') || " +
-    "(github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404'))))) }}";
+    "(github.event.issue.number == 521 && format('{0}', github.event.issue.id) == '7248062404') || " +
+    "(github.event.issue.number == 529 && format('{0}', github.event.issue.id) == '7250578916'))))) }}";
   assert.equal(gate.if.replace(/\s+/g, " ").trim(), expectedAdmission, "unrelated Issue closures must pre-skip");
   assert.doesNotMatch(workflow.concurrency.group, /boardroom-manual-ci-main|github.event_name == 'issues'/);
   assert.match(workflow.concurrency.group, /format\('boardroom-ignored-\{0\}', github\.run_id\)/);
@@ -50,7 +51,7 @@ test("every non-MB1 executable job is behind the explicit dispatch gate, with ex
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...retired, "mb1-isolation", "dispatch-scope",
     "candidate-scope", "candidate-pg", "browser-preview-scope", "browser-preview-producer",
     "browser-preview-consumer", "browser-preview-aggregate", "browser-dependencies",
-    "managed-web-browser", "postgres-regressions", "postgres-memory-data"].sort());
+    "managed-web-browser", "postgres-regressions", "postgres-memory-data", "postgres-transaction-data"].sort());
   for (const id of Object.keys(workflow.jobs)) {
     if ([...retired, "dispatch-scope", "mb1-isolation"].includes(id)) continue;
     assert.ok(ancestry(id).has("dispatch-scope"), id);
@@ -86,7 +87,7 @@ test("C1 private regression retains exact three groups and owned PostgreSQL serv
 
 test("fixed memory data mode is disjoint from default C1 and runs only trusted exact owner main", () => {
   const inputs = workflow.on.workflow_dispatch.inputs;
-  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data"]);
+  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data","transaction-data"]);
   assert.equal(inputs.postgres_regression_preset.default, "c1-private");
   const c1 = workflow.jobs["postgres-regressions"];
   assert.match(c1.if, /needs.dispatch-scope.outputs.mode == 'c1-private'/);
@@ -107,6 +108,27 @@ test("fixed memory data mode is disjoint from default C1 and runs only trusted e
   assert.doesNotMatch(JSON.stringify(job), /npm run build|prepare-ci-pg16-tools|candidate_head|AGENT_STUDIO_PG_CONNECTION_STRING/);
 });
 
+test("fixed transaction data mode is independent, strict, and uses no native or historical lane", () => {
+  const job = workflow.jobs["postgres-transaction-data"];
+  assert.equal(job.needs, "dispatch-scope");
+  assert.equal(job.if, "${{ needs.dispatch-scope.result == 'success' && needs.dispatch-scope.outputs.mode == 'transaction-data' && github.run_attempt == '1' }}");
+  assert.deepEqual(job.permissions, { contents: "read" });
+  assert.equal(job["cache-mode"], "none");
+  assert.equal(job.strategy, undefined);
+  assert.deepEqual(job.services.postgres.ports, ["127.0.0.1:55432:5432"]);
+  assert.equal(job.services.postgres.env.POSTGRES_DB, "boardroom_transaction_pg");
+  assert.equal(job.services.postgres.image, workflow.jobs["postgres-memory-data"].services.postgres.image);
+  assert.equal(job.steps[0].with.ref, "${{ github.sha }}");
+  assert.equal(job.steps[0].with["persist-credentials"], false);
+  assert.equal(job.steps[1].uses, "./.github/actions/assert-cache-mode");
+  assert.equal(job.steps[2].with["package-manager-cache"], false);
+  assert.equal(job.steps.find((s: any) => s.id === "transaction_run").run,
+    "python3 -I -B scripts/ci/linux_isolation.py transaction-data");
+  assert.match(job.steps.find((s: any) => s.id === "transaction_cleanup").if, /always\(\)/);
+  assert.match(job.steps.find((s: any) => s.run?.includes("--verify-transaction-result")).run, /test "\$TRANSACTION_RUN" = success[\s\S]*test "\$TRANSACTION_CLEANUP" = success/);
+  assert.doesNotMatch(JSON.stringify(job), /npm run build|prepare-ci-pg16-tools|candidate_head|AGENT_STUDIO_PG_CONNECTION_STRING|boardroom_memory_pg/);
+});
+
 const owner = {
   GITHUB_REPOSITORY: "gbcdby/boardroom", GITHUB_REPOSITORY_ID: "1428690613", GITHUB_REF: "refs/heads/main",
   GITHUB_ACTOR_ID: "137158171", GITHUB_ACTOR: "gbcdby", GITHUB_TRIGGERING_ACTOR: "gbcdby",
@@ -119,7 +141,7 @@ test("actual MB1 raw gate accepts omitted/default regression preset only, reject
   const file = join(root, "event.json");
   try {
     for (const [extra, expected] of [[{}, true], [{postgres_regression_preset: "c1-private"}, true],
-      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: ""}, false],
+      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: "transaction-data"}, false], [{postgres_regression_preset: ""}, false],
       [{postgres_regression_preset: null}, false]] as const) {
       writeFileSync(file, JSON.stringify({...payloadBase, inputs: {mb1_isolation: "true", full_matrix: "false", ...extra}}));
       const result = spawnSync("bash", ["-c", workflow.jobs["mb1-isolation"].steps[0].run],

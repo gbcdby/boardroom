@@ -228,7 +228,7 @@ class MemoryContracts(unittest.TestCase):
                 log.touch(mode=0o600)
                 result=subprocess.run([node,*argv],cwd=workspace,
                     env={'PATH':os.path.dirname(node)+':/usr/bin:/bin','NODE_OPTIONS':options,
-                         'BOARDROOM_MEMORY_GUARD_LOG':str(log)},
+                         'BOARDROOM_MEMORY_GUARD_LOG':str(log),'GITHUB_JOB':'postgres-memory-data'},
                     text=True,capture_output=True,timeout=15)
                 self.assertEqual(result.returncode,exit_code,result.stderr)
                 return log.read_text().splitlines()

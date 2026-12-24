@@ -154,7 +154,7 @@ class AdmissionContracts(unittest.TestCase):
             ("macos_native", "true"), ("full_matrix", "no"), ("full_matrix", "true"),
             ("postgres_web_only", "true"), ("postgres_web_only", False),
             ("postgres_regressions", "true"), ("postgres_regressions", False),
-            ("postgres_regression_preset", "memory-data"), ("postgres_regression_preset", None), ("postgres_regression_preset", ""),
+            ("postgres_regression_preset", "memory-data"), ("postgres_regression_preset", "transaction-data"), ("postgres_regression_preset", None), ("postgres_regression_preset", ""),
             ("mb1_isolation", "true"), ("mb1_isolation", False),
             ("arbitrary_command", "echo hi"),
         ):
