@@ -1,0 +1,1521 @@
+{
+  "schema_version": 1,
+  "feature": "PG-EV R2 #367/#385",
+  "tool": {
+    "version": "v1.7.4 / TLC 2.19",
+    "sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+  },
+  "model": {
+    "root": "model",
+    "entry": "PGEV.tla"
+  },
+  "requirements": [
+    {
+      "id": "PG-EV-01/02/03/04/05 + PG-K-01/02/03/04",
+      "statement": "R2 design safety at abstract transaction/evidence/recovery boundaries",
+      "properties": [
+        "PGSourceFence",
+        "PGExactEvidence",
+        "PGAtomicKeys",
+        "PGNoOpSideEffects",
+        "PGUnknownRecovery",
+        "PGExemptionsAndTerminal",
+        "PGAuthorityAtomic"
+      ]
+    }
+  ],
+  "profiles": {
+    "baseline": {
+      "config": "baseline.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "PGSourceFence",
+        "PGExactEvidence",
+        "PGAtomicKeys",
+        "PGNoOpSideEffects",
+        "PGUnknownRecovery",
+        "PGExemptionsAndTerminal",
+        "PGAuthorityAtomic"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongIdentity": {
+      "config": "bug-WrongIdentity.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGSourceFence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-LeakFirst": {
+      "config": "bug-LeakFirst.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGAtomicKeys"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongJA": {
+      "config": "bug-WrongJA.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGExactEvidence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongActual": {
+      "config": "bug-WrongActual.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGExactEvidence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-DigestCollision": {
+      "config": "bug-DigestCollision.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGExactEvidence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-EarlyAnchor": {
+      "config": "bug-EarlyAnchor.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGAuthorityAtomic"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-Duplicate": {
+      "config": "bug-Duplicate.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-FalseComplete": {
+      "config": "bug-FalseComplete.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGExemptionsAndTerminal"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-UnlockB": {
+      "config": "bug-UnlockB.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGExemptionsAndTerminal"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-LateDDL": {
+      "config": "bug-LateDDL.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGSourceFence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-LateGuard": {
+      "config": "bug-LateGuard.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGSourceFence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-NoOp": {
+      "config": "witness-NoOp.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessNoOp"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-CommitA": {
+      "config": "witness-CommitA.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessCommitA"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-CommitK": {
+      "config": "witness-CommitK.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessCommitK"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-Rollback": {
+      "config": "witness-Rollback.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessRollback"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-Recovery": {
+      "config": "witness-Recovery.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-Stale": {
+      "config": "witness-Stale.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessStale"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-LateAttack": {
+      "config": "witness-LateAttack.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessLateAttack"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-Retry": {
+      "config": "witness-Retry.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessRetry"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-StaleHead": {
+      "config": "witness-StaleHead.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessStaleHead"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-BlockedAttackCommit": {
+      "config": "witness-BlockedAttackCommit.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessBlockedAttackCommit"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-GuardAbort": {
+      "config": "witness-GuardAbort.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessGuardAbort"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-NoOpEffect": {
+      "config": "bug-NoOpEffect.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGNoOpSideEffects"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-LateRole": {
+      "config": "bug-LateRole.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGSourceFence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-MissingColumn": {
+      "config": "witness-MissingColumn.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessMissingColumn"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-PreA": {
+      "config": "witness-PreA.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessPreA"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-Mismatch": {
+      "config": "witness-Mismatch.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessMismatch"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-OpenAuthority": {
+      "config": "bug-OpenAuthority.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGSourceFence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongRecoveryHead": {
+      "config": "bug-WrongRecoveryHead.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-NoFreshRecovery": {
+      "config": "bug-NoFreshRecovery.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-UnknownAuthority": {
+      "config": "witness-UnknownAuthority.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessUnknownAuthority"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-DeniedAuthority": {
+      "config": "witness-DeniedAuthority.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessDeniedAuthority"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-PreAAdmission": {
+      "config": "bug-PreAAdmission.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGSourceFence"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-PreANoop": {
+      "config": "bug-PreANoop.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGNoOpSideEffects"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongRecoveryRequest": {
+      "config": "bug-WrongRecoveryRequest.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongRecoveryAnchor": {
+      "config": "bug-WrongRecoveryAnchor.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongRecoverySource": {
+      "config": "bug-WrongRecoverySource.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-WrongRecoveryFence": {
+      "config": "bug-WrongRecoveryFence.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGUnknownRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-PreANoop": {
+      "config": "witness-PreANoop.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessPreANoop"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-StaleSuccessor": {
+      "config": "witness-StaleSuccessor.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessStaleSuccessor"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-BlockedRoleCommit": {
+      "config": "witness-BlockedRoleCommit.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessBlockedRoleCommit"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "bug-NoOpTrustBypass": {
+      "config": "bug-NoOpTrustBypass.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "PGNoOpSideEffects"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-NoOpInvalidTrust": {
+      "config": "witness-NoOpInvalidTrust.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessNoOpInvalidTrust"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    },
+    "witness-NoOpUnknownAuthority": {
+      "config": "witness-NoOpUnknownAuthority.cfg",
+      "timeout_seconds": 60,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "NoWitnessNoOpUnknownAuthority"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "2 owners, 2 request IDs, 2 keys; epochs 0..2; head 0..2; 1 adversarial attempt; maximum 2 acquisitions",
+        "covered_interleavings_and_faults": [
+          "durable prospective evidence and J_A before DDL; separate actual and physical verification",
+          "first/second rollback, stale head, fresh retry, lost response and exact read-only recovery",
+          "external DDL/role attempt or guard loss before and after final read",
+          "unknown/denied closure proof admission before any J_A/DDL; independent recovery snapshot checks fresh evidence, current head, request and anchor",
+          "genuine A predecessor proof independently chosen from column/key observation; recovery source/fence/request/anchor qualifiers independently observed",
+          "independently latched no-op admission (identity, closure, current head, sealed genuine predecessor, exact eligible keys) and invalid trust/unknown closure witness"
+        ],
+        "excluded_behaviors": [
+          "real SQL/catalog semantics, actual digests/collation/physical OID identity, file durability, actual external operator exclusion, network transport, unbounded concurrency"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "Design-only: trusted transaction makes DB/control/anchor CAS one atomic action; real mechanism NOT_ASSESSED.",
+        "Closure proof can be closed/unknown/denied; only closed allows J_A/DDL. Closed authority blocks external schema/role changes; guard loss invalidates commit even after final read; negative profiles remove one guarantee.",
+        "Abstract exact token 1 represents all expected body/ref/kind/raw SHA/length/source bindings; 2 is a mismatch; actual observation selected separately.",
+        "A and K operation scenarios separated; genuine A predecessor is now an orthogonal admission variable independent of key/column classification. No composition proof.",
+        "No fairness or liveness claim, legitimate done state self-loop; bounded retry."
+      ]
+    }
+  }
+}
