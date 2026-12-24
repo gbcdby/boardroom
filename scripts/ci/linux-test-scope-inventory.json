@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 477,
-  "digest": "d373c4817873b69994fc65bb13609243dc6b28a503455e5bcf13a6fd1d4e55a4",
+  "count": 478,
+  "digest": "50d179de18037901ef00e688b3fcf8bfcc7c1d38f69882e1ad9ea2ffc8cf6fc0",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -2056,6 +2056,12 @@
       "scope": "legacy",
       "blob": "90e80c330b35b141a9ece975c0ca92757a8453c3",
       "evidence": "静态引擎范围（NOT_RUN）：L23/55/81/93 SqliteDriver 实际创建/重开/reader；唯一实际数据库引擎SQLite，非DB和纯值覆盖不得删除；仅审计，不具备执行资格。"
+    },
+    {
+      "path": "tests/pg-takeover-authority-gate.test.ts",
+      "scope": "neutral",
+      "blob": "1c1835e7cd1985f5202fa36d9334bfbfb86df850",
+      "evidence": "静态引擎范围（NOT_RUN，非执行资格）：仅 Node 标准库、Zod、H04 冻结值/严格 JSON parser 与负向纯诊断；不连接 DB，不执行 SQL，不发 native capability。固定源依赖 blobs：src/server/storage/maintenance/pg-takeover-authority-gate.ts=50506ccb916c91f10d0e35dadd389a01621dad6e；src/server/storage/maintenance/postgres-catalog-guard/fixed-module.ts=a4a91af561eb5acef436c20af8b59e571857b9e3；src/server/storage/maintenance/postgres-catalog-guard/module-manifest.json=a75bb570ed2367d007e92db090c3bfb574b8b35e；src/server/storage/maintenance/postgres-catalog-guard/direct-dependencies.json=a0da2a05dcc10c8255c7d873280427524db4b19f；src/server/storage/maintenance/postgres-catalog-guard/fixed-sql.ts=ac13f60b56f9fcef71508c39febcf078fd6b1a0c；src/server/storage/maintenance/postgres-catalog-guard/strict-json.ts=fd593297a5f8f5ebf6087ff04e3b7cb4b4d631ec。"
     },
     {
       "path": "tests/pg-takeover-catalog-observer.test.ts",
