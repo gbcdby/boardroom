@@ -312,12 +312,16 @@ class StreamEvents:
         raise ValueError("invalid native event ordering or kind")
 
 @contextlib.contextmanager
-def relay(upstream, protocol, marker, phase):
+def relay(upstream, protocol, marker, phase, *, behavior_body=None):
     """Forward one local SSE request verbatim; retain only minimal receipt."""
+    if (phase == "behavior") != (behavior_body is not None):
+        raise ValueError("invalid relay behavior mode")
     receipts = []
     lock = threading.Lock()
     stats = {"attempts": 0, "active": 0, "connections": 0, "rejected_requests": 0}
     frozen = False
+    if phase == "behavior":
+        stats["behavior_rejection"] = None
 
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -346,12 +350,18 @@ def relay(upstream, protocol, marker, phase):
                 if len(body) != size:
                     raise ValueError("incomplete request")
                 payload = json.loads(body)
-                present = validate_request(payload, protocol, marker, phase)
+                if phase == "behavior":
+                    import behavior_skill
+                    present = behavior_skill.validate_request(payload, protocol, behavior_body)
+                    provenance_key = "native_body_in_input"
+                else:
+                    present = validate_request(payload, protocol, marker, phase)
+                    provenance_key = "marker_in_input"
                 cap = payload.get("max_tokens" if protocol == "messages" else "max_output_tokens")
                 with lock:
                     if frozen or stats["attempts"] != 1:
                         raise ValueError("generation admission revoked")
-                    receipt = {"sha256": hashlib.sha256(body).hexdigest(), "marker_in_input": present,
+                    receipt = {"sha256": hashlib.sha256(body).hexdigest(), provenance_key: present,
                                "complete": False, "eof": False, "terminal_events": 0, "text_events": 0,
                                "error_events": 0, "invalid_events": 0, "first_line_ms": None,
                                "eof_ms": None, "transport_error": False, "request_bytes": size,
@@ -392,10 +402,14 @@ def relay(upstream, protocol, marker, phase):
                     receipt["complete"] = (not stream.frame and stream.stage == "terminal"
                                            and receipt["terminal_events"] == 1 and receipt["text_events"] > 0
                                            and not receipt["error_events"] and not receipt["invalid_events"])
-            except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
                 if receipt is None:
                     with lock:
                         stats["rejected_requests"] += 1
+                        if phase == "behavior":
+                            allowed = ("invalid behavior request", "behavior tool declaration", "native behavior body missing")
+                            stats["behavior_rejection"] = (error.args[0] if type(error) is ValueError and
+                                len(error.args) == 1 and error.args[0] in allowed else "transport_or_payload")
                 else:
                     receipt["transport_error"] = True
                 self.close_connection = True

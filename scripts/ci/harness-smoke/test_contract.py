@@ -11,6 +11,7 @@ import unittest
 
 import run
 import native_skill
+import behavior_skill
 
 
 class HarnessContracts(unittest.TestCase):
@@ -450,6 +451,145 @@ class HarnessContracts(unittest.TestCase):
 
         self.assertEqual(native_skill.receipt_failure_reason(ValueError("SYNTHETIC_ERROR_NOT_LOGGED")),
                          "malformed SSE payload")
+
+
+    def test_behavior_registry_and_safety(self):
+        ident = behavior_skill.FIXTURE_ID
+        spec = behavior_skill.fixture(ident)
+        self.assertEqual(behavior_skill.hosts(ident), ("claude-code",))
+        self.assertEqual(spec["commit"], "8619333482b4fa25aad6a261f373b94b986922b4")
+        self.assertEqual(len(spec["files"]), 5)
+        self.assertTrue(all(len(digest) == 64 for digest in spec["files"].values()))
+        for bad in ("../worker-review", "main", "unknown"):
+            with self.assertRaises(ValueError):
+                behavior_skill.fixture(bad)
+        with self.assertRaises(ValueError):
+            behavior_skill.check_resource(spec, "../SKILL.md", b"bad")
+        with self.assertRaises(ValueError):
+            behavior_skill.check_resource(spec, "SKILL.md", b"wrong")
+        self.assertNotIn("INCONCLUSIVE", behavior_skill.prompt(ident))
+        self.assertNotIn("FAIL", behavior_skill.prompt(ident))
+        self.assertTrue(behavior_skill.prompt(ident).startswith("/worker-review "))
+        body = "exact native changed skill body"
+        valid = {"stream": True, "messages": [{"role": "user", "content": [{"type": "text", "text": body}]}]}
+        self.assertTrue(behavior_skill.validate_request(valid, "messages", body))
+        for actual in (
+            {"stream": True, "system": body, "messages": [{"role": "user", "content": "prompt"}]},
+            {"stream": True, "system": [{"type": "text", "text": body}], "messages": [{"role": "user", "content": "prompt"}]},
+            {"stream": True, "messages": [{"role": "assistant", "content": body}]},
+        ):
+            self.assertTrue(behavior_skill.validate_request(actual, "messages", body))
+        for invalid in ({"stream": True, "metadata": body},
+                        {"stream": True, "messages": ["no body"]},
+                        {"stream": True, "messages": [{"role": "user", "content": "prompt", "metadata": body}]},
+                        {"stream": True, "messages": [{"role": "user", "content": [{"type": "image", "source": {"text": body}}]}]},
+                        {"stream": True, "messages": [{"role": "user", "content": [{"type": "image", "text": body}]}]},
+                        {"stream": True, "messages": [{"role": "user", "content": [{"type": "text", "text": "prompt", "metadata": body}]}]},
+                        {"stream": True, "messages": [{"role": "user", "content": [{"type": "text", "text": {"nested": body}}]}]},
+                        {"stream": True, "messages": [{"content": body}]},
+                        {"stream": True, "messages": [{"role": "system", "content": body}]},
+                        {"stream": True, "system": body, "messages": [{"role": None, "content": "prompt"}]},
+                        {"stream": True, "system": [{"type": "image", "text": body}], "messages": [{"role": "user", "content": "prompt"}]},
+                        {**valid, "tools": [{"name": "Read"}]},
+                        {**valid, "tools": None},
+                        {**valid, "stream": False}):
+            with self.assertRaises(ValueError):
+                behavior_skill.validate_request(invalid, "messages", body)
+        with self.assertRaises(ValueError):
+            behavior_skill.validate_request(valid, "responses", body)
+        with self.assertRaises(ValueError):
+            with native_skill.relay(1, "messages", None, "behavior"):
+                self.fail("behavior without body")
+
+    def test_behavior_semantic_and_receipt(self):
+        ident = behavior_skill.FIXTURE_ID
+        expected = behavior_skill.fixture(ident)["expected"]
+        cases = [(expected, True, True), (" " + expected + "\n", True, False),
+                 ("\x60\x60\x60\n" + expected + "\n\x60\x60\x60", True, False),
+                 ("R-A17|INCONCLUSIVE\nR-B29|FAIL", False, False),
+                 ("R-A17|FAIL", False, False), ("PASS", False, False)]
+        for text, semantic, strict in cases:
+            assessment = behavior_skill.assess(text, ident)
+            self.assertEqual((assessment["semantic"], assessment["strict_exact"]), (semantic, strict))
+            value = {"adapter": "claude-code", "fixture": ident, "infrastructure_pass": True,
+                     "completed_turns": 1, "output_tokens": 7, "tool_items": 0, **assessment}
+            result = subprocess.CompletedProcess([], 0 if strict else 3, json.dumps(value))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(run.behavior_receipt(result, "claude-code", ident), strict)
+                bad = {**value, "tool_items": 1}
+                with self.assertRaises(ValueError):
+                    run.behavior_receipt(subprocess.CompletedProcess([], result.returncode, json.dumps(bad)), "claude-code", ident)
+
+
+    def test_behavior_relay_native_provenance(self):
+        import http.server
+        import threading
+        import urllib.request
+        import http.client
+
+        body = "exact held body"
+        def event(kind, **kw):
+            return ("event: " + kind + "\n" + "data: " + json.dumps({"type": kind, **kw}) + "\n\n").encode()
+        stream = b"".join((
+            event("message_start", message={"id": "m", "type": "message", "role": "assistant", "content": []}),
+            event("content_block_start", index=0, content_block={"type": "text", "text": ""}),
+            event("content_block_delta", index=0, delta={"type": "text_delta", "text": "answer"}),
+            event("content_block_stop", index=0),
+            event("message_delta", delta={"stop_reason": "end_turn"}),
+            event("message_stop"),
+        ))
+        for payload, expected in (
+            ({"stream": True, "messages": [{"role": "user", "content": body}]}, True),
+            ({"stream": True, "messages": [{"role": "user", "content": "missing"}]}, False),
+            ({"stream": True, "messages": [{"role": "user", "content": "missing", "metadata": body}]}, False),
+            ({"stream": True, "messages": [{"role": "user", "content": [{"type": "image", "source": {"text": body}}]}]}, False),
+            ({"stream": True, "messages": [{"role": "user", "content": body}], "tools": [{"name": "Read"}]}, False),
+        ):
+            calls = []
+            class Upstream(http.server.BaseHTTPRequestHandler):
+                def do_POST(self):
+                    calls.append(self.rfile.read(int(self.headers["Content-Length"])))
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    self.wfile.write(stream)
+
+                def log_message(self, *_args):
+                    pass
+
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
+                thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    with native_skill.relay(upstream.server_port, "messages", None, "behavior", behavior_body=body) as proxy:
+                        raw = json.dumps(payload).encode()
+                        request = urllib.request.Request(f"http://127.0.0.1:{proxy.server_port}/v1/messages", raw)
+                        if expected:
+                            with urllib.request.urlopen(request, timeout=3) as response:
+                                self.assertEqual(response.read(), stream)
+                        else:
+                            with self.assertRaises((OSError, http.client.HTTPException)):
+                                urllib.request.urlopen(request, timeout=3)
+                        out = io.StringIO()
+                        with contextlib.redirect_stdout(out):
+                            if expected:
+                                proxy.verify()
+                            else:
+                                with self.assertRaises(ValueError):
+                                    proxy.verify()
+                        receipt = json.loads(out.getvalue())
+                        self.assertEqual(receipt["attempts"], 1)
+                        if expected:
+                            self.assertTrue(receipt["native_body_in_input"])
+                            self.assertTrue(receipt["complete"])
+                            self.assertEqual(calls, [raw])
+                        else:
+                            self.assertEqual(calls, [])
+                            self.assertEqual(receipt["rejected_requests"], 1)
+                            self.assertIn(receipt["behavior_rejection"], ("native behavior body missing", "behavior tool declaration"))
+                finally:
+                    upstream.shutdown()
+                    thread.join()
 
 
 if __name__ == "__main__":
