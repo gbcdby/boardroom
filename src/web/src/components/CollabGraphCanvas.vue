@@ -145,7 +145,7 @@ function drawPill(ctx: CanvasRenderingContext2D, text: string, centerX: number, 
   if (!emphasis) { ctx.strokeStyle = p.border; ctx.lineWidth = 1; ctx.stroke(); }
   drawText(ctx, text, centerX, centerY + 0.5, "600 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", emphasis ? p.onAccent : p.muted, "center");
 }
-function drawAvatar(ctx: CanvasRenderingContext2D, seed: number, initials: string, cx: number, cy: number, p: Palette, radius = 16): void {
+function drawAvatar(ctx: CanvasRenderingContext2D, seed: number, initials: string, cx: number, cy: number, p: Palette, radius = 16, connectionHealthy = false): void {
   const image = avatarImage(seed);
   ctx.save();
   ctx.beginPath();
@@ -158,10 +158,12 @@ function drawAvatar(ctx: CanvasRenderingContext2D, seed: number, initials: strin
     drawText(ctx, initials, cx, cy, `600 ${Math.round(radius)}px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif`, p.fg, "center");
   }
   ctx.restore();
-  ctx.beginPath();
-  ctx.arc(cx + radius - 2, cy + radius - 2, 4, 0, Math.PI * 2);
-  ctx.fillStyle = p.ok;
-  ctx.fill();
+  if (connectionHealthy) {
+    ctx.beginPath();
+    ctx.arc(cx + radius - 2, cy + radius - 2, 4, 0, Math.PI * 2);
+    ctx.fillStyle = p.ok;
+    ctx.fill();
+  }
 }
 function toneColor(tone: GraphTone, p: Palette): string {
   return tone === "active" ? p.accent : tone === "wait" ? p.warn : tone === "ok" ? p.ok : p.muted;
@@ -300,9 +302,11 @@ function drawNodes(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
 
   if (graph.lead && props.data.lead) {
     fillCard(ctx, graph.lead, p, 10);
-    drawAvatar(ctx, props.data.lead.avatar, props.data.lead.initials, graph.lead.x + 28, graph.lead.y + graph.lead.h / 2, p, 18);
-    drawText(ctx, props.data.lead.name, graph.lead.x + 58, graph.lead.y + 24, "600 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
-    drawText(ctx, props.data.lead.role ?? "协调中", graph.lead.x + 58, graph.lead.y + 43, "12px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
+    drawAvatar(ctx, props.data.lead.avatar, props.data.lead.initials, graph.lead.x + 28, graph.lead.y + graph.lead.h / 2, p, 18, props.data.lead.connectionHealthy === true);
+    drawText(ctx, props.data.lead.name, graph.lead.x + 58, graph.lead.y + 15, "600 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
+    drawText(ctx, props.data.lead.role ?? "协调中", graph.lead.x + 58, graph.lead.y + 31, "12px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
+    drawText(ctx, `${props.data.lead.status} · ${props.data.lead.connectionLabel ?? "连接未观测"}`, graph.lead.x + 58, graph.lead.y + 49,
+      "10px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
   }
 
   for (const group of graph.groups) {
@@ -324,9 +328,11 @@ function drawNodes(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
       const selected = props.selectedId === row.member.id;
       const focused = focusedId.value === row.member.id;
       fillCard(ctx, row, p, 10, selected, focused);
-      drawAvatar(ctx, row.member.avatar, row.member.initials, row.x + 24, row.y + 29, p, 16);
-      drawText(ctx, row.member.name, row.x + 50, row.y + 21, "600 14px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
-      drawStatus(ctx, row.member, row.x + 50, row.y + 42, p);
+      drawAvatar(ctx, row.member.avatar, row.member.initials, row.x + 24, row.y + 29, p, 16, row.member.connectionHealthy === true);
+      drawText(ctx, row.member.name, row.x + 50, row.y + 15, "600 14px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
+      drawStatus(ctx, row.member, row.x + 50, row.y + 32, p);
+      drawText(ctx, row.member.connectionLabel ?? "连接未观测", row.x + 50, row.y + 49,
+        "11px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", row.member.connectionHealthy ? p.ok : p.muted);
     }
     if (group.members.length > 1) {
       const first = group.members[0]!;
@@ -581,6 +587,7 @@ watch(() => props.fitRevision, () => { if (viewport.value) viewport.value.scroll
         type="button"
         :aria-pressed="selectedId === item.member.id"
         :aria-label="`查看${item.member.name}（${item.groupName}）的成员会话`"
+        :aria-description="`成员状态：${item.member.status}；连接：${item.member.connectionLabel ?? '连接未观测'}`"
         @click="emit('select', item.member.id)"
         @focus="focusedId = item.member.id"
         @blur="focusedId = null"

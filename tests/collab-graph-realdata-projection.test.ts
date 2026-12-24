@@ -150,3 +150,46 @@ test("消息边保留真实逻辑 ID、时间与 sender→群方向，不生成�
   assert.equal(canvas.groups[0]!.flowEmphasis, false);
   assert.equal(canvas.groups[1]!.flowEmphasis, true);
 });
+
+test("成员运行状态与 MCP 连接独立，陈旧/断线/缺失及人工不误报连接正常", () => {
+  const ids = ["healthy", "offline", "disconnect", "timeout", "stale", "slow", "none", "never", "missing", "disabled", "human"];
+  const members = ids.map(id => ({ ...member(id,id),
+    ...(id === "human" ? { kind: "human" as const, agentId: null } : {}),
+    ...(id === "disabled" ? { status: "disabled" as const } : {}),
+  }));
+  const statuses: MemberStatusDto[] = [
+    status("healthy"), { ...status("offline"), state: "offline" },
+    { ...status("disconnect"), connection: "disconnected", disconnected: true },
+    { ...status("timeout"), state: "waiting", heartbeatTimedOut: true },
+    { ...status("stale"), stale: true }, { ...status("slow"), heartbeatStale: true },
+    { ...status("none"), connection: "none", state: "online" },
+    { ...status("never"), connection: "none", state: "offline", heartbeatTimedOut: true, heartbeatStale: true },
+    status("disabled"),
+    { ...status("human"), state: "online" },
+  ];
+  const snapshot = buildCollabGraphSnapshot({ project: { id: "p1", name: "真实形态", createdAt: "", updatedAt: "", archivedAt: null, manager: null },
+    org: { nodes: [], roles: [] }, groups: [group("g1","甲群")], members,
+    participantsByGroup: new Map([["g1", members]]), memberStatuses: statuses,
+    messagesByGroup: new Map([["g1", []]]), tasks: [], runtimeViews: [],
+  });
+  const nodes = toGraphCanvasData(snapshot).groups[0]!.members;
+  const byId = Object.fromEntries(nodes.map(node => [node.memberId!, node]));
+  const triples = ids.map(id => [id, byId[id]!.status, byId[id]!.connectionLabel, byId[id]!.connectionHealthy]);
+  assert.deepEqual(triples, [
+    ["healthy", "执行中", "连接正常", true],
+    ["offline", "离线", "连接正常", true],
+    ["disconnect", "报告执行中", "已断开", false],
+    ["timeout", "报告等待中", "心跳超时", false],
+    ["stale", "报告执行中", "状态陈旧", false],
+    ["slow", "报告执行中", "心跳变慢", false],
+    ["none", "报告在线", "未连接", false],
+    ["never", "离线", "未连接", false],
+    ["missing", "状态未观测", "连接未观测", false],
+    ["disabled", "已停用", "连接未评估", false],
+    ["human", "在线", "人工无需 MCP", false],
+  ]);
+  assert.equal(byId.healthy!.tone, "active");
+  assert.equal(byId.offline!.tone, "idle");
+  assert.equal(byId.disconnect!.tone, "idle");
+  assert.equal(byId.stale!.tone, "idle");
+});

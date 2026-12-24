@@ -14,6 +14,8 @@ export interface GraphNode {
   initials: string;
   role: string;
   status: string;
+  connectionLabel: string;
+  connectionHealthy: boolean;
   tone: "ok" | "active" | "wait" | "idle";
   kind: "manager" | "lead" | "group" | "member";
   avatarSeed: number;
@@ -186,24 +188,38 @@ function avatarSeed(id: string): number {
   return hash;
 }
 
-function toneFor(status: MemberStatusDto | undefined, lifecycle: MemberDto["status"] | undefined): GraphNode["tone"] {
-  if (lifecycle === "disabled" || lifecycle === "pending") return "idle";
-  if (!status) return "idle";
-  if (status.state === "working") return "active";
-  if (status.state === "waiting") return "wait";
-  if (status.connection === "connected" || status.state === "online") return "ok";
-  return "idle";
-}
-
-function statusLabel(status: MemberStatusDto | undefined, lifecycle: MemberDto["status"] | undefined): string {
-  if (lifecycle === "disabled") return "已停用";
-  if (lifecycle === "pending") return "待激活";
-  if (!status) return "未连接";
-  if (status.state === "working") return "执行中";
-  if (status.state === "waiting") return "等待中";
-  if (status.state === "online") return "在线(未工作)";
-  if (status.connection === "connected") return "连接正常(未工作)";
-  return "离线";
+/** 只从既有 member-statuses 观察派生；连接正常不等于运行、领取或完成。 */
+function memberObservation(member: MemberDto, status: MemberStatusDto | undefined):
+  Pick<GraphNode, "status" | "tone" | "connectionLabel" | "connectionHealthy"> {
+  const human = member.kind === "human";
+  if (member.status === "disabled" || member.status === "pending") {
+    return { status: member.status === "disabled" ? "已停用" : "待激活", tone: "idle",
+      connectionLabel: human ? "人工无需 MCP" : "连接未评估", connectionHealthy: false };
+  }
+  const connectionLabel = human ? "人工无需 MCP"
+    : !status ? "连接未观测"
+      : status.disconnected || status.connection === "disconnected" ? "已断开"
+        // 从未连接的成员可能由后端推导为 heartbeatTimedOut（没有 heartbeat），并非已建立连接而超时。
+        : status.connection === "none" ? "未连接"
+          : status.heartbeatTimedOut ? "心跳超时"
+            : status.stale ? "状态陈旧"
+              : status.heartbeatStale ? "心跳变慢" : "连接正常";
+  const connectionHealthy = !human && connectionLabel === "连接正常";
+  const state = status?.state;
+  const observedState = state === "offline" ? "离线"
+    : state === "online" ? "在线"
+      : !human && state === "working" ? "执行中"
+        : !human && state === "waiting" ? "等待中" : "状态未观测";
+  const fresh = human
+    ? !!status && !status.stale && !status.disconnected && !status.heartbeatTimedOut && !status.heartbeatStale
+    : connectionHealthy;
+  const reported = !fresh && observedState !== "离线" && observedState !== "状态未观测";
+  return {
+    status: reported ? `报告${observedState}` : observedState,
+    connectionLabel, connectionHealthy,
+    tone: !fresh ? "idle" : observedState === "执行中" ? "active"
+      : observedState === "等待中" ? "wait" : observedState === "在线" ? "ok" : "idle",
+  };
 }
 
 function memberNode(
@@ -218,8 +234,7 @@ function memberNode(
     name: member.displayName,
     initials: initials(member.displayName),
     role,
-    status: statusLabel(status, member.status),
-    tone: toneFor(status, member.status),
+    ...memberObservation(member, status),
     kind,
     avatarSeed: avatarSeed(member.id),
   };
@@ -419,6 +434,7 @@ export function toGraphCanvasData(graph: CollabGraph): GraphCanvasData {
       ? {
         id: graph.lead.id, name: graph.lead.name, initials: graph.lead.initials, role: graph.lead.role,
         status: graph.lead.status, tone: graph.lead.tone, avatar: graph.lead.avatarSeed,
+        connectionLabel: graph.lead.connectionLabel, connectionHealthy: graph.lead.connectionHealthy,
       }
       : null,
     groups: graph.groups.map((group) => {
@@ -438,6 +454,8 @@ export function toGraphCanvasData(graph: CollabGraph): GraphCanvasData {
           initials: member.initials,
           role: member.role,
           status: member.status,
+          connectionLabel: member.connectionLabel,
+          connectionHealthy: member.connectionHealthy,
           tone: member.tone,
           avatar: member.avatarSeed,
         })),

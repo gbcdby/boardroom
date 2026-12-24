@@ -1016,6 +1016,83 @@ def exercise_group_fold(page, origin, records, output, report):
     page.set_viewport_size({"width":1440,"height":1000})
 
 
+def exercise_member_status(page, origin, records, output, report, workdir):
+    """真实未启动配置/人工成员只展示观察事实；不启动宿主或模型。"""
+    project = request(page, origin, "POST", "/api/projects", {"name":"成员状态验收"})["project"]
+    pid = project["id"]
+    human = request(page, origin, "POST", f"/api/projects/{pid}/members", {"kind":"human","displayName":"人工状态验收"})["member"]
+    group = request(page, origin, "POST", f"/api/projects/{pid}/groups", {"name":"状态观察群","participantMemberIds":[human["id"]]})["group"]
+    gid=group["id"]
+    runtime = request(page, origin, "POST", "/api/runtimes", {
+        "name":"未启动状态助手","backend":"claude-code","defaults":{"workdir":workdir},
+        "bindings":[{"projectId":pid,"groupId":gid}],
+    })["runtime"]
+    binding=runtime["bindings"][0]
+    assert binding["binding"]["desiredState"]=="stopped" and binding["runner"]["state"]=="stopped"
+    agent_id=binding["binding"]["memberId"]
+    request(page,origin,"POST",f"/api/groups/{gid}/messages",{"senderMemberId":human["id"],"text":"只读状态验收历史消息"})
+    statuses=request(page,origin,"GET",f"/api/projects/{pid}/member-statuses")["memberStatuses"]
+    status_by_id={item["memberId"]:item for item in statuses}
+    agent=status_by_id.get(agent_id)
+    if agent is not None:
+        assert agent["connection"] in ("none","disconnected") and agent["state"] in (None,"offline"),agent
+        # 从未启动的真实 member-statuses 可能无 heartbeat 而推导超时标记；它仍未连接。
+        assert agent["lastHeartbeatAt"] is None and agent["connectedAt"] is None,agent
+    agent_state="离线" if agent and agent["state"]=="offline" else "状态未观测"
+    agent_connection=("已断开" if agent and (agent["disconnected"] or agent["connection"]=="disconnected")
+                      else "未连接" if agent else "连接未观测")
+    human_observation=status_by_id.get(human["id"])
+    assert human_observation is None or human_observation["state"] in (None,"online","offline"),human_observation
+    human_state={"online":"在线","offline":"离线"}.get(human_observation["state"] if human_observation else None,"状态未观测")
+    report["memberStatusObservations"]={"agent":{k:agent[k] for k in ("connection","state","stale","disconnected","heartbeatTimedOut","heartbeatStale")} if agent else None,
+        "human":{k:human_observation[k] for k in ("connection","state","stale","disconnected","heartbeatTimedOut","heartbeatStale")} if human_observation else None,
+        "runner":"stopped"}
+    page.goto(origin+f"/projects/{pid}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+    for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=color,reduced_motion="reduce")
+        page.goto(origin+"/")
+        controls=page.locator(".graph-accessible-controls")
+        agent_button=controls.get_by_role("button",name="查看未启动状态助手（状态观察群）的成员会话")
+        human_button=controls.get_by_role("button",name="查看人工状态验收（状态观察群）的成员会话")
+        expect(agent_button).to_have_attribute("aria-description",f"成员状态：{agent_state}；连接：{agent_connection}")
+        expect(human_button).to_have_attribute("aria-description",f"成员状态：{human_state}；连接：人工无需 MCP")
+        expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
+        key=f"member-status-{width}-{color}"
+        report["layouts"].append(layout(page,key,strict=True))
+        page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+        report["screenshots"].append(f"{key}.png")
+        requests=[]
+        def collect(req):
+            path=urlsplit(req.url).path
+            if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+                requests.append((req.method,path))
+        page.on("request",collect)
+        try:
+            agent_button.focus()
+            with page.expect_request(lambda req:req.method=="GET" and urlsplit(req.url).path==f"/api/groups/{gid}/messages"):
+                page.keyboard.press("Enter")
+            inspector=page.get_by_test_id("p02-conversation")
+            expect(inspector).to_contain_text(agent_connection)
+            expect(inspector.locator(".status-badge")).to_have_text(agent_state)
+            expect(inspector.locator(".status-badge")).to_have_class("status-badge idle")
+            assert inspector.locator(".conv-avatar").evaluate("el=>!el.classList.contains('connection-ok')&&getComputedStyle(el,'::after').content==='none'")
+            expect(page.get_by_test_id("p02-inspector-messages")).to_contain_text("只读状态验收历史消息")
+            assert inspector.locator(".avatar-sm").first.evaluate("el=>getComputedStyle(el,'::after').content==='none'")
+            assert requests==[("GET",f"/api/groups/{gid}/messages")],requests
+        finally:
+            page.remove_listener("request",collect)
+        page.get_by_role("button",name="关闭会话检查器").click()
+    # 保持原有后续用例的真实项目上下文。
+    seed_id=records[0]["project"]["id"]
+    page.goto(origin+f"/projects/{seed_id}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=seed_id)
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+    report["checks"].append("P01-#178: 真实人工与未启动托管成员，连接/状态分开、无伪健康点，历史消息头像不冒充在线，所属群检查器只读")
+
+
 def exercise(page, origin, records, output, report, capture_only, workdir):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -1049,6 +1126,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
     exercise_member_filter(page, origin, records, output, report)
     exercise_canvas_zoom(page, origin, records, output, report)
     exercise_group_fold(page, origin, records, output, report)
+    exercise_member_status(page, origin, records, output, report, workdir)
     report["checks"].append("UI-01/02: 8个路由×4种视口/主题，标题与页面无横向溢出")
 
     page.set_viewport_size({"width": 390, "height": 844})
