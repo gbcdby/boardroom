@@ -187,8 +187,8 @@
     {
       "path": "tests/ci-trigger-gate.test.ts",
       "scope": "neutral",
-      "blob": "59e3c73d6a6fa3e9ee80485fa99187d5561b20ef",
-      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 模式真值表（两个固定候选 preset），执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。"
+      "blob": "a5dc199fe5b02a182cb6ea64c1bcf7451690ba5b",
+      "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 主模式真值表（两个固定候选 preset；C1 默认与 Memory data 独占分支），执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。"
     },
     {
       "path": "tests/ci-ubuntu-apt-https.test.ts",

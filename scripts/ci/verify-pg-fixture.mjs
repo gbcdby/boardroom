@@ -102,12 +102,13 @@ const containerFormat = '{"id":{{json .Id}},"imageId":{{json .Image}},"requested
 const imageFormat = '{"id":{{json .Id}},"repoDigests":{{json .RepoDigests}}}';
 const officialReferences = new Set([fixtureImageReference, `library/${fixtureImageReference}`, `docker.io/library/${fixtureImageReference}`]);
 
-export function runFixtureReadback(c1 = false) {
-  const database = c1 ? "boardroom_c1" : "boardroom_ci";
-  const receipt = { version: 1, role: c1 ? "read-only-owned-c1-service-preflight" : "read-only-owned-ci-service-preflight", status: "FAIL", stage: "service-input",
+export function runFixtureReadback(c1 = false, memory = false) {
+  requireEvidence(!(c1 && memory), "fixture_mode_conflict");
+  const database = memory ? "boardroom_memory_pg" : c1 ? "boardroom_c1" : "boardroom_ci";
+  const receipt = { version: 1, role: memory ? "read-only-owned-memory-service-preflight" : c1 ? "read-only-owned-c1-service-preflight" : "read-only-owned-ci-service-preflight", status: "FAIL", stage: "service-input",
     expectedImage: fixtureImageReference, expectedServerVersionNum: 160016, expectedMaxPreparedTransactions: fixtureMaxPreparedTransactions,
     readbackQuerySha256: createHash("sha256").update(fixtureReadbackSql).digest("hex"),
-    limits: { dockerCalls: c1 ? 5 : 4, dockerTimeoutMs, statementTimeoutMs: 5000, receiptBytes: maximumReceiptBytes },
+    limits: { dockerCalls: c1 || memory ? 5 : 4, dockerTimeoutMs, statementTimeoutMs: 5000, receiptBytes: maximumReceiptBytes },
     boundary: "only this new CI cluster enables prepared transactions and disables regular autovacuum; anti-wraparound workers still fail closed",
     productionClients: "separate host/private tool versions remain in the existing preparation logs" };
   try {
@@ -124,10 +125,11 @@ export function runFixtureReadback(c1 = false) {
     requireEvidence(Array.isArray(rawImage.repoDigests) && rawImage.repoDigests.length <= 16, "fixture_image_metadata_invalid");
     receipt.image = { id: text(rawImage.id, 80), repoDigests: rawImage.repoDigests.map(value => text(value, 160)) };
     requireEvidence(receipt.image.id === receipt.container.imageId && receipt.image.repoDigests.some(value => officialReferences.has(value)), "fixture_image_digest_mismatch");
-    if (c1) {
+    if (c1 || memory) {
       receipt.stage = "port-identity";
       const ports = docker(["port", id, "5432/tcp"]).split("\n");
-      requireEvidence(ports.length > 0 && ports.length <= 2 && ports.every(p => ["0.0.0.0:55432", "[::]:55432", "127.0.0.1:55432"].includes(p)) && ports.some(p => p !== "[::]:55432"), "fixture_port_mismatch");
+      if (memory) requireEvidence(ports.length === 1 && ports[0] === "127.0.0.1:55432", "fixture_port_mismatch");
+      else requireEvidence(ports.length > 0 && ports.length <= 2 && ports.every(p => ["0.0.0.0:55432", "[::]:55432", "127.0.0.1:55432"].includes(p)) && ports.some(p => p !== "[::]:55432"), "fixture_port_mismatch");
       receipt.ports = ports;
     }
     receipt.stage = "inspector-client-version";
@@ -163,5 +165,6 @@ export function runFixtureReadback(c1 = false) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   if (process.argv.length === 2) process.exitCode = runFixtureReadback();
   else if (process.argv.length === 3 && process.argv[2] === "--c1") process.exitCode = runFixtureReadback(true);
+  else if (process.argv.length === 3 && process.argv[2] === "--memory-data") process.exitCode = runFixtureReadback(false, true);
   else process.exitCode = 2;
 }

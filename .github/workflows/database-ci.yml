@@ -9,10 +9,18 @@ on:
         required: false
         default: false
       postgres_regressions:
-        description: '仅所有者手动运行主线 C1 PostgreSQL 私有专项（PARTIAL_PG）'
+        description: '仅所有者手动运行固定主线 PostgreSQL 专项（非全量）'
         type: boolean
         required: false
         default: false
+      postgres_regression_preset:
+        description: '主线 PG 专项（默认保持 C1；memory-data 为固定内存数据回归）'
+        type: choice
+        required: false
+        default: c1-private
+        options:
+          - c1-private
+          - memory-data
       postgres_web_only:
         description: '仅所有者手动运行主线 PostgreSQL Chromium（关闭 full_matrix）'
         type: boolean
@@ -88,6 +96,7 @@ concurrency:
         inputs.macos_native == false && inputs.browser_preview == false && inputs.candidate_mode == false &&
         inputs.browser_preview_candidate == '' && inputs.candidate_pr == '' && inputs.candidate_head == '' &&
         inputs.candidate_base == '' && inputs.candidate_tree == '' && inputs.candidate_preset == 'maintenance-pg-regressions' &&
+        (inputs.postgres_regression_preset == 'c1-private' || inputs.postgres_regression_preset == '') &&
         'boardroom-mb1-isolation-main' || github.repository_id == '1428690613' && github.event_name == 'workflow_dispatch' &&
         github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
         github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
@@ -95,6 +104,7 @@ concurrency:
         inputs.macos_native != true && inputs.browser_preview != true && inputs.candidate_mode != true &&
         inputs.browser_preview_candidate == '' && inputs.candidate_pr == '' && inputs.candidate_head == '' &&
         inputs.candidate_base == '' && inputs.candidate_tree == '' && inputs.candidate_preset == 'maintenance-pg-regressions' &&
+        (inputs.postgres_regression_preset == 'c1-private' || inputs.postgres_regression_preset == '') &&
         'boardroom-postgres-web-main' || format('boardroom-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
@@ -168,7 +178,7 @@ jobs:
               "postgres_regressions": "false", "postgres_web_only": "false",
               "browser_preview": "false", "browser_preview_candidate": "",
               "macos_native": "false", "candidate_mode": "false",
-              "candidate_preset": "maintenance-pg-regressions",
+              "candidate_preset": "maintenance-pg-regressions", "postgres_regression_preset": "c1-private",
               "candidate_pr": "", "candidate_head": "", "candidate_base": "", "candidate_tree": "",
           }
           explicit = {"mb1_isolation": "true", "full_matrix": "false"}
@@ -652,6 +662,7 @@ jobs:
         env:
           PG_WEB_ONLY: ${{ inputs.postgres_web_only }}
           PG_REGRESSIONS: ${{ inputs.postgres_regressions }}
+          PG_REGRESSION_PRESET: ${{ inputs.postgres_regression_preset }}
           BROWSER_PREVIEW: ${{ inputs.browser_preview }}
           CANDIDATE_MODE: ${{ inputs.candidate_mode }}
         shell: bash
@@ -720,7 +731,7 @@ jobs:
               "postgres_web_only": "false", "postgres_regressions": "false",
               "browser_preview": "false", "candidate_mode": "false", "macos_native": "false",
               "mb1_isolation": "false", "browser_preview_candidate": "",
-              "candidate_preset": "maintenance-pg-regressions",
+              "candidate_preset": "maintenance-pg-regressions", "postgres_regression_preset": "c1-private",
               "candidate_pr": "", "candidate_head": "", "candidate_base": "", "candidate_tree": "",
           }
           inputs = payload.get("inputs")
@@ -760,7 +771,15 @@ jobs:
           elif (any(values[field] for field in candidate_fields) or
                 values["candidate_preset"] != defaults["candidate_preset"]):
               deny()
-          print("scope=" + modes[mode][1] + " source=" + os.environ["GITHUB_SHA"] + " run=" + os.environ["GITHUB_RUN_ID"])
+          preset = values["postgres_regression_preset"]
+          if (preset not in ("c1-private", "memory-data") or
+              preset != (os.environ.get("PG_REGRESSION_PRESET") or "c1-private")):
+              deny()
+          if preset == "memory-data" and (mode != "postgres_regressions" or
+                                            os.environ.get("GITHUB_RUN_ATTEMPT") != "1"):
+              deny()
+          scope = "memory-data" if preset == "memory-data" else modes[mode][1]
+          print("scope=" + scope + " source=" + os.environ["GITHUB_SHA"] + " run=" + os.environ["GITHUB_RUN_ID"])
           PY
 
   browser-preview-scope:
@@ -1512,7 +1531,7 @@ jobs:
   postgres-regressions:
     name: PostgreSQL C1 · PARTIAL_PG · ${{ matrix.entry }}
     needs: dispatch-scope
-    if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true }}
+    if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true && (inputs.postgres_regression_preset == 'c1-private' || inputs.postgres_regression_preset == '') }}
     permissions:
       contents: read
     cache-mode: none
@@ -1622,6 +1641,91 @@ jobs:
           name: postgres-c1-${{ matrix.entry }}-${{ github.run_attempt }}
           path: |
             .agent-output/linux-ci-isolation/
+            .agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  postgres-memory-data:
+    name: PostgreSQL Memory Data · 22 fixed assertions
+    needs: dispatch-scope
+    if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true && inputs.postgres_regression_preset == 'memory-data' && github.run_attempt == '1' }}
+    permissions:
+      contents: read
+    cache-mode: none
+    env:
+      NODE_OPTIONS: --no-experimental-sqlite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        env:
+          POSTGRES_USER: boardroom
+          POSTGRES_PASSWORD: boardroom-ci-only
+          POSTGRES_DB: boardroom_memory_pg
+          POSTGRES_INITDB_ARGS: --set=autovacuum=off --set=max_prepared_transactions=8
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -U boardroom -d boardroom_memory_pg"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 检出精确可信主线
+        id: memory_checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: ./.github/actions/assert-cache-mode
+      - name: 准备 Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: 固定无引擎依赖准备
+        run: python3 -I -B scripts/ci/pg_dependency_guard.py prepare "$PWD" --runner-temp "$RUNNER_TEMP"
+      - name: 固定共享与 Memory 专项纯合同
+        run: |
+          python3 -B scripts/ci/test_pg_dependency_guard.py -v
+          python3 -B scripts/ci/test_memory_pg_data.py -v
+      - name: 核对独立 Memory PostgreSQL 服务和环回端口
+        env:
+          BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node scripts/ci/verify-pg-fixture.mjs --memory-data
+      - name: 固定 Memory 数据回归 · 专属非特权 UID
+        id: memory_run
+        timeout-minutes: 9
+        env:
+          AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_memory_pg
+        run: python3 -I -B scripts/ci/linux_isolation.py memory-data
+      - name: 无条件清理独立 UID 和 staging
+        id: memory_cleanup
+        if: ${{ always() && steps.memory_checkout.outcome == 'success' }}
+        timeout-minutes: 3
+        run: python3 -I -B scripts/ci/linux_isolation.py cleanup
+      - name: 明确 Memory 数据真实专项通过
+        if: ${{ always() && !cancelled() }}
+        env:
+          MEMORY_RUN: ${{ steps.memory_run.outcome }}
+          MEMORY_CLEANUP: ${{ steps.memory_cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          test "$MEMORY_RUN" = success
+          test "$MEMORY_CLEANUP" = success
+          python3 -I -B scripts/ci/linux_isolation.py memory-data --verify-memory-result
+      - name: 保存限定 Memory 专项证据
+        if: ${{ always() && steps.memory_checkout.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: postgres-memory-data-${{ github.run_attempt }}
+          path: |
+            .agent-output/linux-ci-isolation/memory-data/
+            .agent-output/linux-ci-isolation/final-cleanup.json
             .agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
           include-hidden-files: true
           if-no-files-found: error
