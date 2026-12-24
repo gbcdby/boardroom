@@ -79,8 +79,8 @@ def package_forbidden(name):
     return name != DECLARATION and bool(ENGINE.search(name))
 
 
-def validate_dependencies(row):
-    for field in FIELDS:
+def validate_dependencies(row, fields=FIELDS):
+    for field in fields:
         values = row.get(field, {})
         need(type(values) is dict, 'dependency-map-shape')
         for name, spec in values.items():
@@ -155,8 +155,16 @@ def installed(root):
             key = path.relative_to(root).as_posix()
             declaring = key.startswith('node_modules/' + DECLARATION + '/')
             declared_dir = key in ('node_modules/@types', 'node_modules/' + DECLARATION)
-            need(declaring or declared_dir or not package_forbidden(name), 'engine-file-present')
             info = path.lstat()
+            # The exact locked Node declaration package includes this one
+            # compile-time builtin API declaration, not an executable engine.
+            # Do not exempt any other name, location, link or runtime file.
+            node_declaration = key == 'node_modules/@types/node/sqlite.d.ts'
+            if node_declaration:
+                need('node_modules/@types/node' in rows and stat.S_ISREG(info.st_mode) and
+                     info.st_nlink == 1 and not info.st_mode & 0o111 and
+                     0 < info.st_size <= MAX_JSON, 'node-declaration-not-inert')
+            need(declaring or declared_dir or node_declaration or not package_forbidden(name), 'engine-file-present')
             if stat.S_ISLNK(info.st_mode):
                 need(here.name == '.bin' and not declaring and path.resolve(strict=True).is_relative_to(modules)
                      and path.resolve(strict=True).is_file(), 'dependency-link-forbidden')
@@ -172,7 +180,12 @@ def installed(root):
                 name = package_name(key)
                 need(package.get('name') == name and package.get('version') == rows[key]['version'],
                      'installed-package-identity')
-                validate_dependencies(package)
+                # Published transitive devDependencies describe that package's
+                # own development/test environment, not npm ci's installed
+                # graph. Root and every actual lock row were already checked
+                # before npm; keep all runtime/optional/peer edges strict here.
+                # The actual tree still admits only exact locked package roots.
+                validate_dependencies(package, fields=('dependencies','optionalDependencies','peerDependencies'))
                 if name == DECLARATION:
                     need(not any(package.get(field) for field in ('main','module','bin','scripts','exports')),
                          'declaration-has-runtime-entry')
@@ -200,6 +213,37 @@ def installed(root):
     return receipt | {'installed_packages':len(packages), 'status':'ENGINE_FREE_DEPENDENCIES'}
 
 
+def run_install_stage(label, argv, root, env, timeout, version=False):
+    # No raw npm output, command arguments, registry or config paths leave
+    # this helper. Version capture is limited to fixed local CLI probes.
+    try:
+        result = subprocess.run(argv,cwd=root,env=env,check=False,timeout=timeout,
+                                stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE if version else subprocess.DEVNULL,
+                                stderr=subprocess.PIPE if version else subprocess.DEVNULL,
+                                text=True)
+    except subprocess.TimeoutExpired as error:
+        raise DependencyError(label+'-timeout') from error
+    except OSError as error:
+        raise DependencyError(label+'-spawn-failed') from error
+    need(type(result.returncode) is int, label+'-exit-unknown')
+    if result.returncode != 0:
+        raise DependencyError(label+'-exit-'+str(result.returncode))
+    return result
+
+
+def empty_config(path):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        need(stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode)==0o600 and
+             info.st_uid==os.getuid() and info.st_nlink==1 and info.st_size==0,
+             'npm-config-identity')
+    finally:
+        os.close(fd)
+    return info.st_dev, info.st_ino
+
+
 def prepare(root, temporary):
     rows, before = manifest(root)
     del rows
@@ -214,21 +258,26 @@ def prepare(root, temporary):
         base = Path(private)
         for name in ('home','cache'):
             (base/name).mkdir(mode=0o700)
+        user_config, global_config = base/'user.npmrc', base/'global.npmrc'
+        need(empty_config(user_config) != empty_config(global_config), 'npm-config-not-distinct')
+        # npm rejects a single path loaded under both user and global config
+        # roles, even /dev/null. Use separate exclusively owned empty files.
         env = {'PATH':str(node.parent)+':/usr/bin:/bin','HOME':str(base/'home'),
-               'NPM_CONFIG_USERCONFIG':'/dev/null','NPM_CONFIG_GLOBALCONFIG':'/dev/null',
+               'NPM_CONFIG_USERCONFIG':str(user_config),'NPM_CONFIG_GLOBALCONFIG':str(global_config),
                'LC_ALL':'C','CI':'true','NODE_OPTIONS':'--no-experimental-sqlite'}
-        version = subprocess.run([str(node),'--version'],cwd=root,env=env,check=True,
-                                 timeout=10,stdin=subprocess.DEVNULL,capture_output=True,text=True)
+        version = run_install_stage('node-version',[str(node),'--version'],root,env,10,version=True)
         need(version.stdout == 'v24.22.3\n' and not version.stderr, 'prepared-node-version')
+        npm_version = run_install_stage('npm-config',[str(npm),'--version'],root,env,10,version=True)
+        need(not npm_version.stderr and re.fullmatch(r'[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\n',npm_version.stdout),
+             'prepared-npm-version')
         command = [str(npm),'ci','--ignore-scripts','--no-audit','--no-fund',
                    '--registry=https://registry.npmjs.org/',
                    '--replace-registry-host=registry.npmmirror.com',
                    '--cache',str(base/'cache')]
-        subprocess.run(command,cwd=root,env=env,check=True,timeout=360,
-                       stdin=subprocess.DEVNULL)
+        run_install_stage('npm-ci',command,root,env,360)
         after = installed(root)
         need(all(after[k]==v for k,v in before.items()), 'install-manifest-changed')
-    return after | {'node_version':'v24.22.3','lifecycle_scripts':'disabled',
+    return after | {'node_version':'v24.22.3','npm_version':npm_version.stdout.strip(),'lifecycle_scripts':'disabled',
                     'cache':'fresh-private-destroyed'}
 
 
