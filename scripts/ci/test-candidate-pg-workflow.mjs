@@ -17,7 +17,7 @@ const pg = jobs['candidate-pg'];
 const scope = jobs['candidate-scope'];
 const variants = ['maintenance-pg-regressions', 'maintenance-ready-readonly'];
 
-test('候选 PG 入口仅手动显式选择固定 preset，不改变常规默认值', () => {
+test('候选 PG 入口仅手动显式选择固定 preset，历史全量默认退役', () => {
   assert.equal(inputs.candidate_mode.type, 'boolean');
   assert.equal(inputs.candidate_mode.default, false);
   assert.deepEqual(inputs.candidate_preset.options, variants);
@@ -28,25 +28,26 @@ test('候选 PG 入口仅手动显式选择固定 preset，不改变常规默认
   }
   assert.deepEqual(Object.keys(wf.on).sort(), ['issues', 'workflow_dispatch']);
   assert.deepEqual(wf.on.issues.types, ['closed']);
-  assert.equal(inputs.full_matrix.default, true);
+  assert.equal(inputs.full_matrix.default, false);
   assert.equal(inputs.browser_preview.default, false);
   assert.equal(inputs.macos_native.default, false);
 });
 
-test('候选入口不启动主线或浏览器预览矩阵，不改 #390 授权并保留冲突拒绝入口', () => {
-  assert.match(jobs['dispatch-scope'].if, /github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true/);
-  assert.match(wf.concurrency.group, /inputs.browser_preview != true && inputs.candidate_mode != true/);
-  for (const gate of [wf.concurrency.group, jobs['dispatch-scope'].if]) {
-    assert.match(gate, /github.event.issue.number == 390/);
-    assert.match(gate, /7078908726/);
-    assert.match(gate, /github.event.sender.id == 137158171/);
+test('候选入口经过显式准入，不启动已退役历史矩阵或浏览器预览', () => {
+  assert.match(jobs['dispatch-scope'].if, /github.event_name == 'workflow_dispatch' && inputs.mb1_isolation != true/);
+  assert.match(jobs['dispatch-scope'].if, /github.event.issue.number == 390/);
+  assert.match(jobs['dispatch-scope'].if, /7078908726/);
+  assert.match(jobs['dispatch-scope'].if, /github.event.sender.id == 137158171/);
+  assert.match(jobs['dispatch-scope'].steps[0].run, /RETIRED\/NOT_RUN: #390/);
+  assert.doesNotMatch(wf.concurrency.group, /boardroom-manual-ci-main|github.event_name == 'issues'/);
+  for (const job of ['smoke','database-partitions','database-integration','database-tests','macos-native','docker-native']) {
+    assert.equal(jobs[job].if, '${{ false }}');
   }
   for (const job of ['browser-preview-scope', 'browser-preview-producer', 'browser-preview-consumer', 'browser-preview-aggregate']) {
     assert.match(jobs[job].if, /inputs.browser_preview == true && inputs.candidate_mode != true/);
   }
-  assert.equal(jobs['macos-native'].needs, 'dispatch-scope');
-  assert.match(scope.if, /github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true/);
-  assert.doesNotMatch(scope.if, /browser_preview|macos_native/);
+  assert.equal(scope.needs, 'dispatch-scope');
+  assert.match(scope.if, /needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true/);
   assert.equal(pg.needs, 'candidate-scope');
   assert.deepEqual(Object.keys(jobs).filter(s => s.startsWith('candidate-')).sort(), ['candidate-pg', 'candidate-scope']);
   assert.equal(pg.strategy, undefined);

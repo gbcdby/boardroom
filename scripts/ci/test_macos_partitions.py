@@ -10,11 +10,12 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true"
-BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)"
+BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true"
 BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
-FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} && inputs.postgres_regressions != true }}}}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_IF = "${{ false }}"
+FULL_MATRIX_AGGREGATE_IF = "${{ false }}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
+
 
 
 class MacosPartitionContracts(unittest.TestCase):
@@ -35,13 +36,13 @@ class MacosPartitionContracts(unittest.TestCase):
         cls.matrix = [{'partition': f'{index}/8', 'script': f'test:ci:macos:{index}of8'}
                       for index in range(1, 9)]
 
-    def test_cloud_macos_is_explicit_preflight_only(self):
+    def test_cloud_macos_history_is_retired(self):
         if self.workflow is not None:
             jobs = self.workflow['jobs']
             self.assertNotIn('macos-partitions', jobs)
             self.assertNotIn('macos-tests', jobs)
             self.assertEqual([key for key, job in jobs.items() if job.get('runs-on') == 'macos-26'], ['macos-native'])
-            self.assertEqual(jobs['macos-native']['if'], "${{ github.event_name == 'workflow_dispatch' && inputs.macos_native && inputs.postgres_web_only != true && inputs.postgres_regressions != true }}")
+            self.assertEqual(jobs['macos-native']['if'], "${{ false }}")
             self.assertTrue(any(step.get('run') == 'npm run ci:local' for step in jobs['macos-native']['steps']))
             self.assertEqual(jobs['browser-dependencies']['if'], BROWSER_MATRIX_IF)
             self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
