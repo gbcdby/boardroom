@@ -24,12 +24,49 @@ import tarfile
 import tempfile
 import time
 
+CANDIDATE_REGRESSION = 'maintenance-pg-regressions'
+CANDIDATE_C3 = 'maintenance-ready-readonly'
+CANDIDATE_ENTRIES = (CANDIDATE_REGRESSION, CANDIDATE_C3)
+CANDIDATE_TESTS = {
+    CANDIDATE_REGRESSION: {
+        'tests/maintenance-backup-lifecycle-postgres.test.ts': 17,
+        'tests/maintenance-control-sql-postgres.test.ts': 28,
+        'tests/maintenance-controller-history-postgres.test.ts': 9,
+        'tests/maintenance-mutex-heartbeat-postgres.test.ts': 7,
+        'tests/maintenance-source-facts-postgres.test.ts': 23,
+        'tests/maintenance-mutex-lifecycle-postgres.test.ts': 22,
+        'tests/maintenance-source-audit-postgres.test.ts': 11,
+        'tests/maintenance-source-lock-lifecycle-postgres.test.ts': 19,
+    },
+    CANDIDATE_C3: {'tests/maintenance-ready-revalidation-postgres.acceptance.ts': 1},
+}
+# Test-scope allowlists, not PR numbers. Dependency/build and product source
+# must remain the trusted main tree. The last three regression consumers run
+# as unchanged dependents of the first five wrappers and two shared fixtures.
+CANDIDATE_DIFF_ALLOWLIST = {
+    CANDIDATE_REGRESSION: frozenset([
+        'tests/maintenance-backup-lifecycle-postgres.test.ts',
+        'tests/maintenance-control-sql-postgres.test.ts',
+        'tests/maintenance-controller-history-postgres.test.ts',
+        'tests/maintenance-mutex-heartbeat-postgres.test.ts',
+        'tests/maintenance-source-facts-postgres.test.ts',
+        'tests/fixtures/maintenance-backup-lifecycle.ts',
+        'tests/fixtures/maintenance-source-audit-postgres.ts',
+    ]),
+    CANDIDATE_C3: frozenset([*CANDIDATE_TESTS[CANDIDATE_C3],
+                            'tests/fixtures/maintenance-controller-history.ts',
+                            'tests/fixtures/postgres-catalog-guard-cluster.ts']),
+}
 ENTRY_HOSTED_JOBS = {
     'sqlite': 'database-integration',
     'full-suite': 'database-partitions',
     'pg-native': 'database-integration',
+    CANDIDATE_REGRESSION: 'candidate-pg',
+    CANDIDATE_C3: 'candidate-pg',
 }
 ENTRIES = tuple(ENTRY_HOSTED_JOBS)
+PRIVATE_PG_ENTRIES = ('pg-native', *CANDIDATE_ENTRIES)
+LEGACY_ENTRIES = tuple(entry for entry in ENTRIES if entry not in CANDIDATE_ENTRIES)
 FULL_SUITE_PARTITIONS = tuple(f'{index}/16' for index in range(1, 17))
 # CI231 reached 2041 passing top-level tests before the old outer 900s limit.
 # Keep the full-suite budget separate from supervisor setup and final receipts.
@@ -89,6 +126,13 @@ def command_for(entry, partition=None):
                 "tests/maintenance-postgres-cap01-qualification.test.ts "
                 "tests/work-event-wl10-wl11-native.acceptance.ts "
                 "2>&1 | tee .agent-output/maintenance-pg-restart/native-restart.log")
+    if entry in CANDIDATE_ENTRIES:
+        output = f'.agent-output/linux-ci-isolation/{entry}/candidate-tap'
+        # One file per invocation, no shell/user-supplied path or regex. The
+        # outer supervisor validates each raw terminal TAP after reaping.
+        return '\n'.join([f'mkdir -p {output}', *(
+            f'node --test --test-concurrency=1 --test-reporter=tap {path} '
+            f'2>&1 | tee {output}/{Path(path).name}.tap' for path in CANDIDATE_TESTS[entry])])
     raise IsolationError('Unknown fixed CI entry')
 
 
@@ -112,9 +156,16 @@ def child_environment(request, stage):
         env['NODE_OPTIONS'] = ('--test-reporter=tap --test-reporter-destination=stdout '
             f'--test-reporter={observer / "test-execution-reporter.mjs"} --test-reporter-destination=stdout '
             f'--import={observer / "test-process-observer.mjs"}')
+    elif request['entry'] == CANDIDATE_REGRESSION:
+        if request.get('pg_url') != PG_URL:
+            raise IsolationError('Candidate regression requires the temporary CI PostgreSQL service URL')
+        env['AGENT_STUDIO_PG_TEST_URL'] = PG_URL
     elif request.get('pg_url') is not None:
-        raise IsolationError('Only the full suite may acquire the temporary CI PostgreSQL service URL')
-    if request['entry'] == 'pg-native':
+        raise IsolationError('Only fixed service-backed PG entries may acquire the temporary CI PostgreSQL service URL')
+    if request['entry'] in CANDIDATE_ENTRIES:
+        env.update(BOARDROOM_CI_CONTROLLER_SHA=request['candidate_admission']['controller_sha'],
+                   BOARDROOM_CI_SUBJECT_SHA=request['head'], BOARDROOM_CI_SUBJECT_TREE=request['tree'])
+    if request['entry'] in PRIVATE_PG_ENTRIES:
         binary = str(stage / WORKSPACE / PG_TOOLS / PG_BIN)
         env['AGENT_STUDIO_PG_RESTART_BIN'] = binary
         env['PATH'] = request['node_dir'] + ':' + binary + ':' + SYSTEM_PATH
@@ -308,7 +359,7 @@ def bootstrap_targets(request, stage):
         targets['npm'] = (Path(request['node_dir']) / 'npm', os.R_OK | os.X_OK)
         for name in ('pg_dump', 'pg_restore', 'psql'):
             targets[name] = (Path('/usr/lib/postgresql/16/bin') / name, os.R_OK | os.X_OK)
-    if request['entry'] == 'pg-native':
+    if request['entry'] in PRIVATE_PG_ENTRIES:
         root = stage / WORKSPACE / PG_TOOLS
         for name in PG_PROGRAMS:
             targets[name] = (root / PG_BIN / name, os.R_OK | os.X_OK)
@@ -364,7 +415,7 @@ def verify_child_bootstrap(request, stage):
         selected = shutil.which('node', path=environment['PATH'])
         if not selected or Path(selected).resolve() != node or digest(node) != request['node_sha256']:
             errors.append('prepared_node_identity_changed')
-    if not errors and request['entry'] == 'pg-native':
+    if not errors and request['entry'] in PRIVATE_PG_ENTRIES:
         try:
             report['private_pg_tools'] = verify_pg_tools(stage / WORKSPACE / PG_TOOLS, request['pg_tools'], os.getuid())
         except (OSError, IsolationError) as error:
@@ -372,7 +423,7 @@ def verify_child_bootstrap(request, stage):
     if not errors:
         # Exercise loaders and npm's env-node shebang under the real child identity.
         native = "const D=require('better-sqlite3');const db=new D(':memory:');db.close();console.log('native dependency loaded')"
-        if request['entry'] in ('full-suite', 'pg-native'):
+        if request['entry'] in ('full-suite', *PRIVATE_PG_ENTRIES):
             # Keep the staged addon ABI check without constructing a SQLite database.
             # The locked driver's resolver handles both shipped prebuilds and local builds.
             native = (
@@ -387,7 +438,7 @@ def verify_child_bootstrap(request, stage):
         probes = [('node-version', [str(node), '--version']), ('native-dependency', [str(node), '-e', native])]
         if request['entry'] == 'full-suite':
             probes += [(name, [report['paths'][name]['path'], '--version']) for name in ('npm', 'pg_dump', 'pg_restore', 'psql')]
-        if request['entry'] == 'pg-native':
+        if request['entry'] in PRIVATE_PG_ENTRIES:
             probes += [(name, [report['paths'][name]['path'], '--version']) for name in PG_PROGRAMS]
         for label, argv in probes:
             item = {'label': label, 'argv': argv}
@@ -397,7 +448,7 @@ def verify_child_bootstrap(request, stage):
                 item.update(exit_code=completed.returncode, stdout=completed.stdout[-2048:], stderr=completed.stderr[-2048:])
                 if completed.returncode:
                     errors.append('probe_failed:' + label)
-                if request['entry'] == 'pg-native' and label in PG_PROGRAMS and not re.search(r'\(PostgreSQL\) 16\.15(?:\s|$)', completed.stdout):
+                if request['entry'] in PRIVATE_PG_ENTRIES and label in PG_PROGRAMS and not re.search(r'\(PostgreSQL\) 16\.15(?:\s|$)', completed.stdout):
                     errors.append('private_pg_version_changed:' + label)
             except (OSError, subprocess.TimeoutExpired) as error:
                 item.update(error=type(error).__name__, errno=getattr(error, 'errno', None))
@@ -805,6 +856,9 @@ def child(stage):
                   cwd=str(workspace), complete_proc=True, supervisor_visible=True,
                   node=request['node'], node_sha256=request['node_sha256'],
                   kernel=os.uname().release, architecture=os.uname().machine)
+    if request['entry'] in CANDIDATE_ENTRIES:
+        actual.update(controller_sha=request['candidate_admission']['controller_sha'],
+                      subject_sha=request['head'], subject_tree=request['tree'])
     write_json(workspace / '.agent-output/linux-ci-isolation' / request['entry'] / 'child-identity.json', actual)
     bootstrap = verify_child_bootstrap(request, stage)
     write_json(workspace / '.agent-output/linux-ci-isolation' / request['entry'] / 'bootstrap-access.json', bootstrap)
@@ -851,11 +905,22 @@ def supervise(stage, cleanup_only=False):
               'source_snapshot': request.get('source_snapshot'),
               'private_pg_tools': request.get('pg_tools'),
               'cleanup_only': cleanup_only, 'setup_complete': False, 'product_entry_status': 'NOT_RUN'}
+    if request['entry'] in CANDIDATE_ENTRIES:
+        report['candidate_admission'] = request.get('candidate_admission')
+        report['candidate_diff_paths'] = request.get('candidate_diff_paths')
     if (stage / 'result.json').exists():
         report = read_json(stage / 'result.json')
     try:
         if not cleanup_only:
-            expected_archives = {'source.tar', 'dependencies.tar'} | ({'pg-tools.tar'} if request['entry'] == 'pg-native' else set())
+            if request['entry'] in CANDIDATE_ENTRIES:
+                admission = request.get('candidate_admission')
+                paths = request.get('candidate_diff_paths')
+                if not isinstance(admission, dict) or admission.get('preset') != request['entry'] or \
+                   admission.get('subject_sha') != request['head'] or admission.get('subject_tree') != request['tree'] or \
+                   admission.get('run_id') != int(request['run_id']) or admission.get('run_attempt') != int(request['attempt']) or \
+                   not isinstance(paths, list) or not paths or not set(paths) <= CANDIDATE_DIFF_ALLOWLIST[request['entry']]:
+                    raise IsolationError('Candidate transport admission/provenance mismatch')
+            expected_archives = {'source.tar', 'dependencies.tar'} | ({'pg-tools.tar'} if request['entry'] in PRIVATE_PG_ENTRIES else set())
             if set(request['archives']) != expected_archives or \
                set(request['protected_sha256']) != set(PROTECTED):
                 raise IsolationError('Only the exact source/dependency archives and candidate fingerprints are allowed')
@@ -960,6 +1025,11 @@ def supervise(stage, cleanup_only=False):
             if (stage / WORKSPACE).exists() and 'uid' in state:
                 if process_rows(state['uid']):
                     raise IsolationError('Do not collect mutable artifacts while owned processes remain')
+                if request['entry'] in CANDIDATE_ENTRIES and not cleanup_only:
+                    try:
+                        report['candidate_tap'] = candidate_tap_receipts(stage / WORKSPACE, request['entry'], state['uid'])
+                    except Exception as error:
+                        report['errors'].append('candidate TAP: ' + str(error))
                 report['artifacts'] = archive_artifacts(stage / WORKSPACE, stage / 'artifacts.tar', state['uid'])
         except Exception as error:
             report['errors'].append('artifact collection: ' + str(error))
@@ -988,6 +1058,221 @@ def job_name(run_id, attempt, entry):
     return 'brci' + hashlib.sha256(f'{run_id}/{attempt}/database-tests/{entry}'.encode()).hexdigest()[:16]
 
 
+def candidate_diff_paths(entry, raw):
+    if entry not in CANDIDATE_ENTRIES or not raw or not raw.endswith('\0'):
+        raise IsolationError('Candidate requires a nonempty exact test-only raw diff')
+    pieces = raw[:-1].split('\0')
+    if len(pieces) % 2:
+        raise IsolationError('Unexpected raw candidate diff records')
+    paths = []
+    for metadata, path in zip(pieces[::2], pieces[1::2]):
+        match = re.fullmatch(r':([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AM])', metadata)
+        if not match or path not in CANDIDATE_DIFF_ALLOWLIST[entry] or path in paths:
+            raise IsolationError('Candidate diff is outside its fixed test-only scope')
+        old_mode, new_mode, old_blob, new_blob, status = match.groups()
+        if new_mode != '100644' or new_blob == '0' * 40 or (
+                status == 'M' and (old_mode != '100644' or old_blob == '0' * 40 or old_blob == new_blob)) or (
+                status == 'A' and (old_mode != '000000' or old_blob != '0' * 40)):
+            raise IsolationError('Candidate diff must add/modify ordinary non-executable files only')
+        paths.append(path)
+    return sorted(paths)
+
+
+def candidate_tap_summary(text, minimum):
+    """Validate Node's actual nested TAP records against its terminal totals.
+
+    This is a completeness check for the fixed owner-reviewed test command,
+    not a malicious test-code sandbox or a claim that forged TAP is impossible.
+    Node counts suites separately; nested t.test parents are tests themselves.
+    """
+    pattern = (r'^# tests ([0-9]+)\n# suites ([0-9]+)\n# pass ([0-9]+)\n# fail ([0-9]+)\n'
+               r'# cancelled ([0-9]+)\n# skipped ([0-9]+)\n# todo ([0-9]+)\n'
+               r'# duration_ms [0-9]+(?:\.[0-9]+)?\n?\Z')
+    match = re.search(pattern, text, re.M)
+    header = 'TAP version 13\n'
+    if not text.startswith(header) or text.count('\n# tests ') != 1 or not match:
+        raise IsolationError('Missing or ambiguous terminal TAP summary')
+    counts = dict(zip(('tests', 'suites', 'pass', 'fail', 'cancelled', 'skipped', 'todo'),
+                      map(int, match.groups())))
+    if counts['tests'] < minimum or counts['pass'] != counts['tests'] or any(
+            counts[key] for key in ('fail', 'cancelled', 'skipped', 'todo')):
+        raise IsolationError('Candidate TAP requires complete nonzero passes without failure/skip/todo')
+    body = text[len(header):match.start()]
+    if not body.endswith('\n'):
+        raise IsolationError('Missing TAP result body')
+    lines = body[:-1].split('\n')
+
+    def reject():
+        raise IsolationError('Missing, failed, inconsistent or malformed actual TAP result records')
+
+    def group(index, depth):
+        if depth > 128:
+            reject()
+        indent = '    ' * depth
+        diagnostic = indent + '  '
+        ordinal, tests, suites = 0, 0, 0
+        while index < len(lines):
+            line = lines[index]
+            plan = re.fullmatch(re.escape(indent) + r'1\.\.([1-9][0-9]*)', line)
+            if plan:
+                if ordinal != int(plan[1]):
+                    reject()
+                return index + 1, tests, suites
+            marker = indent + '# Subtest: '
+            if line.startswith(marker):
+                title = line[len(marker):]
+                if not title or re.search(r'\s+#\s*(?:skip|todo)\b', title, re.I):
+                    reject()
+                index += 1
+                # A nested group, when emitted, has its own positive plan.
+                if index < len(lines) and lines[index].startswith(indent + '    '):
+                    index, nested_tests, nested_suites = group(index, depth + 1)
+                    tests += nested_tests
+                    suites += nested_suites
+                ordinal += 1
+                # Reject not-ok, skip/todo directives, duplicate/gapped result
+                # numbers and result-less Subtest markers. The reporter escapes
+                # literal '#' in titles, so exact equality preserves such names.
+                if index >= len(lines) or lines[index] != f'{indent}ok {ordinal} - {title}':
+                    reject()
+                index += 1
+                if index >= len(lines) or lines[index] != diagnostic + '---':
+                    reject()
+                index += 1
+                kind, duration = None, False
+                while index < len(lines) and lines[index] != diagnostic + '...':
+                    field = lines[index]
+                    if not duration and re.fullmatch(re.escape(diagnostic) +
+                                                         r'duration_ms: [0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?', field):
+                        duration = True
+                    elif kind is None and field in (diagnostic + "type: 'test'", diagnostic + "type: 'suite'"):
+                        kind = field.split("'")[1]
+                    else:
+                        reject()
+                    index += 1
+                if index >= len(lines) or not duration:
+                    reject()
+                index += 1
+                if kind == 'suite':
+                    suites += 1
+                else:
+                    tests += 1
+            elif line.startswith(indent + '# ') or line == indent + '#':
+                # Reporter comments/diagnostics are not test results. Malformed
+                # Subtest markers are not silently treated as ordinary comments.
+                if line.startswith(indent + '# Subtest:'):
+                    reject()
+                index += 1
+            else:
+                reject()
+        reject()
+
+    consumed, tests, suites = group(0, 0)
+    if consumed != len(lines) or tests != counts['tests'] or suites != counts['suites']:
+        reject()
+    return counts
+
+
+def candidate_tap_receipts(workspace, entry, uid):
+    output = workspace / '.agent-output/linux-ci-isolation' / entry / 'candidate-tap'
+    for directory in (workspace / '.agent-output', output.parents[1], output.parent, output):
+        real_directory(directory)
+        if directory.stat().st_uid != uid:
+            raise IsolationError('Candidate TAP directory is not child-owned')
+    rows = {}
+    for path, minimum in CANDIDATE_TESTS[entry].items():
+        log = output / (Path(path).name + '.tap')
+        fd = os.open(log, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != uid or info.st_size > 32 * 1024 * 1024:
+                raise IsolationError('Candidate TAP file is not an independent bounded child-owned file')
+            with os.fdopen(fd, 'rb', closefd=False) as stream:
+                payload = stream.read(32 * 1024 * 1024 + 1)
+            if len(payload) != info.st_size:
+                raise IsolationError('Candidate TAP byte count changed')
+            rows[path] = candidate_tap_summary(payload.decode('utf-8'), minimum) | {
+                'sha256': hashlib.sha256(payload).hexdigest(), 'bytes': len(payload)}
+        finally:
+            os.close(fd)
+    return rows
+
+
+def candidate_controller(workspace, cleanup=False):
+    controller = real_directory(workspace / 'ci-controller')
+    launcher = controller / 'scripts/ci/linux_isolation.py'
+    if Path(__file__).resolve(strict=True) != launcher or launcher.resolve(strict=True) != launcher:
+        raise IsolationError('Only the trusted main controller launcher may run this candidate job')
+    real_directory(controller / '.git')
+    sha = os.environ.get('GITHUB_SHA', '')
+    if not re.fullmatch(r'[0-9a-f]{40}', sha) or tool(['git', 'rev-parse', '--show-toplevel'], controller) != str(controller) or \
+       tool(['git', 'rev-parse', 'HEAD'], controller) != sha:
+        raise IsolationError('Controller checkout must be exactly platform GITHUB_SHA')
+    if cleanup:
+        # Do not let unrelated setup damage strand an owned UID. The trusted
+        # supervisor's tracked launcher itself still has to match HEAD.
+        tool(['git', 'ls-files', '--error-unmatch', '--', 'scripts/ci/linux_isolation.py'], controller)
+        tool(['git', 'diff', '--quiet', '--no-ext-diff', '--no-textconv', 'HEAD', '--',
+              'scripts/ci/linux_isolation.py'], controller)
+    elif tool(['git', 'status', '--porcelain', '--untracked-files=no'], controller):
+        raise IsolationError('Controller checkout must be clean before candidate admission')
+    return controller
+
+
+def candidate_receipt(entry, source, temporary, run_id, attempt):
+    controller = candidate_controller(real_directory(Path(os.environ['GITHUB_WORKSPACE'])))
+    if source != real_directory(controller.parent / 'ci-candidate'):
+        raise IsolationError('Candidate checkout must be the fixed real sibling')
+    real_directory(source / '.git')
+    path = temporary / 'boardroom-candidate-admission.json'
+    if path.resolve(strict=True) != path or path.stat().st_uid != os.getuid():
+        raise IsolationError('Candidate admission receipt must be a real runner-owned file')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid() or info.st_size > 65536:
+            raise IsolationError('Invalid runner-owned candidate admission receipt')
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            raw_receipt = stream.read(65537)
+        receipt = json.loads(raw_receipt)
+        canonical = (json.dumps(receipt, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
+        if raw_receipt != canonical:
+            raise IsolationError('Candidate admission receipt is not the exact canonical record')
+    finally:
+        os.close(fd)
+    expected = {'schema_version': 1, 'repository_id': 1428690613, 'repository': 'gbcdby/boardroom',
+                'actor_id': 137158171, 'actor': 'gbcdby', 'run_id': int(run_id), 'run_attempt': int(attempt),
+                'preset': entry, 'controller_sha': os.environ['GITHUB_SHA'], 'base_sha': os.environ['GITHUB_SHA']}
+    if not isinstance(receipt, dict) or set(receipt) != set(expected) | {'subject_sha', 'subject_tree', 'pr'} or any(
+            type(receipt[key]) is not type(value) or receipt[key] != value for key, value in expected.items()) or \
+       type(receipt['pr']) is not int or receipt['pr'] <= 0 or any(
+            not isinstance(receipt[key], str) or not re.fullmatch(r'[0-9a-f]{40}', receipt[key])
+            for key in ('subject_sha', 'subject_tree')):
+        raise IsolationError('Candidate admission receipt identity/schema does not match this hosted job')
+    for key, value in {'GITHUB_REPOSITORY': expected['repository'], 'GITHUB_REPOSITORY_ID': str(expected['repository_id']),
+                       'GITHUB_ACTOR_ID': str(expected['actor_id']), 'GITHUB_ACTOR': expected['actor'],
+                       'GITHUB_TRIGGERING_ACTOR': expected['actor'], 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+                       'GITHUB_REF': 'refs/heads/main'}.items():
+        if os.environ.get(key) != value:
+            raise IsolationError('Candidate execution requires the exact owner/main platform context')
+    if receipt['subject_sha'] == receipt['base_sha'] or \
+       tool(['git', 'rev-parse', '--show-toplevel'], source) != str(source) or \
+       tool(['git', 'rev-parse', 'HEAD'], source) != receipt['subject_sha'] or \
+       tool(['git', 'rev-parse', 'HEAD^{tree}'], source) != receipt['subject_tree'] or \
+       tool(['git', 'status', '--porcelain', '--untracked-files=no'], source):
+        raise IsolationError('Selected immutable candidate checkout does not match admission')
+    tool(['git', 'merge-base', '--is-ancestor', receipt['base_sha'], receipt['subject_sha']], source)
+    raw = tool(['git', 'diff', '--raw', '-z', '--abbrev=40', '--no-renames', '--no-ext-diff',
+                '--no-textconv', receipt['base_sha'], receipt['subject_sha'], '--'], source)
+    paths = candidate_diff_paths(entry, raw)
+    # Production, lock and launcher bytes are already protected by Git diff;
+    # explicitly bind the three key execution inputs to the controller too.
+    for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py'):
+        if (source / name).resolve(strict=True) != source / name or digest(source / name) != digest(controller / name):
+            raise IsolationError('Candidate execution inputs differ from the trusted controller')
+    return receipt, paths
+
+
 def hosted_context(entry):
     job = os.environ.get('GITHUB_JOB')
     # Only the job that owns an entry may launch it. Both runner jobs need
@@ -1002,6 +1287,11 @@ def hosted_context(entry):
         raise IsolationError('Missing exact hosted run identity')
     source = real_directory(Path(os.environ['GITHUB_WORKSPACE']))
     temporary = real_directory(Path(os.environ['RUNNER_TEMP']))
+    if job == 'candidate-pg':
+        controller = candidate_controller(source, cleanup=entry == 'cleanup')
+        # Recovery must not depend on candidate-path/admission integrity. In
+        # the candidate job, recover residual transport to trusted controller.
+        source = controller if entry == 'cleanup' else real_directory(source / 'ci-candidate')
     return source, temporary, run_id, attempt
 
 
@@ -1024,7 +1314,8 @@ def frontend(entry):
     validate_stage_parent()
     if entry == 'cleanup':
         errors = []
-        for name in ENTRIES:
+        cleanup_entries = CANDIDATE_ENTRIES if os.environ.get('GITHUB_JOB') == 'candidate-pg' else LEGACY_ENTRIES
+        for name in cleanup_entries:
             stage = stage_directory(run_id, attempt, name)
             try:
                 if stage.exists():
@@ -1038,7 +1329,7 @@ def frontend(entry):
             except Exception as error:
                 errors.append({'entry': name, 'reason': str(error)})
         write_json(source / '.agent-output/linux-ci-isolation/final-cleanup.json',
-                   {'run_id': run_id, 'attempt': attempt, 'checked_entries': list(ENTRIES),
+                   {'run_id': run_id, 'attempt': attempt, 'checked_entries': list(cleanup_entries),
                     'errors': errors, 'status': 'FAIL' if errors else 'PASS'})
         return int(bool(errors))
     partition = validated_partition(entry, os.environ.get('BOARDROOM_CI_TEST_PARTITION'))
@@ -1047,7 +1338,10 @@ def frontend(entry):
         raise IsolationError('Hosted account initialization requires existing passwordless sudo')
     head = tool(['git', 'rev-parse', 'HEAD'], source)
     tree = tool(['git', 'rev-parse', 'HEAD^{tree}'], source)
-    if head != os.environ.get('GITHUB_SHA') or not re.fullmatch(r'[0-9a-f]{40}', head) or \
+    admission, changed_paths = (candidate_receipt(entry, source, temporary, run_id, attempt)
+                                if entry in CANDIDATE_ENTRIES else (None, None))
+    expected_head = admission['subject_sha'] if admission is not None else os.environ.get('GITHUB_SHA')
+    if head != expected_head or not re.fullmatch(r'[0-9a-f]{40}', head) or \
        tool(['git', 'status', '--porcelain', '--untracked-files=no'], source):
         raise IsolationError('Source must be the clean exact GITHUB_SHA candidate')
     node = Path(shutil.which('node') or '').resolve(strict=True)
@@ -1063,6 +1357,10 @@ def frontend(entry):
                'node': str(node), 'node_dir': str(node.parent), 'node_sha256': digest(node),
                'pg_url': os.environ.get('AGENT_STUDIO_PG_TEST_URL'), 'partition': partition,
                'archives': {}, 'protected_sha256': {}}
+    if admission is not None:
+        request['candidate_admission'] = admission
+        request['candidate_diff_paths'] = changed_paths
+    # Validate PG scope before creating transport or privileged resources.
     write_json(stage / 'request.json', request)
     child_environment(request, stage)  # Reject wrong PG scope before privileged initialization.
     try:
@@ -1074,7 +1372,7 @@ def frontend(entry):
         transport_deadline = time.monotonic() + 90
         tool(['tar', '-cf', str(stage / 'dependencies.tar'), '-C', str(source), *extras], timeout=90)
         archives = ['source.tar', 'dependencies.tar']
-        if entry == 'pg-native':
+        if entry in PRIVATE_PG_ENTRIES:
             request['pg_tools'] = archive_pg_tools(Path(os.environ.get('AGENT_STUDIO_PG_RESTART_BIN', '')), temporary,
                                                    stage / 'pg-tools.tar', transport_deadline)
             archives.append('pg-tools.tar')
@@ -1102,12 +1400,20 @@ def frontend(entry):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('entry', nargs='?', choices=(*ENTRIES, 'cleanup'))
+    parser.add_argument('--verify-candidate', action='store_true')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--supervise', type=Path)
     modes.add_argument('--cleanup-root', type=Path)
     modes.add_argument('--child', type=Path)
     args = parser.parse_args()
     try:
+        if args.verify_candidate:
+            if args.entry not in CANDIDATE_ENTRIES or args.supervise or args.cleanup_root or args.child:
+                raise IsolationError('Only a fixed candidate entry has a verification-only preflight')
+            source, temporary, run_id, attempt = hosted_context(args.entry)
+            admission, paths = candidate_receipt(args.entry, source, temporary, run_id, attempt)
+            print(json.dumps({'admission': admission, 'changed_paths': paths}, sort_keys=True))
+            return 0
         if args.child:
             child(args.child)
         if args.supervise or args.cleanup_root:
