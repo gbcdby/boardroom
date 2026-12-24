@@ -1,6 +1,6 @@
 # 历史直系祖先分支归档清理（独立入口）
 
-**状态：候选源码已绑定独立 owner 控制 Issue #540（7255975928），未经托管实测。** 保持 #523 已合并保留命名空间清理入口及权限原样。仅该固定 owner Issue 的 closed/completed 第一次执行触发，workflow 与 Python 双重核对其精确 number/id、原始创建人、事件 sender 和执行 actor。Issue 标题、正文、标签、输入均不决定任何 ref。禁止手动参数入口、PAT、管理员绕过和临时工作流。
+**状态：v1 已执行一次，退休候选禁止再触发。** 独立 owner 控制 Issue #540（7255975928，owner gbcdby/137158171）通过 run 51666838102 在 2026-12-24 完成唯一批准执行。workflow 现以 literal false 和零占位 Issue number/id 硬关闭，Python 同时将 active control number/id 设为空；精确旧事件的 replay 在 manifest/网络/归档前即拒绝。保持 #523 的独立已合并保留命名空间入口与权限原样。未来必须另行审查新清单版本和固定控制绑定，既有 v1 原始清单和摘要不变。Issue 标题、正文、标签、输入均不决定任何 ref。禁止手动参数入口、PAT、管理员绕过和临时工作流。
 
 ## 固定批准对象
 
@@ -19,4 +19,4 @@ v1 数据单独存于 scripts/ci/historical-branch-cleanup-manifest-v1.json，�
 - 本流程只观察当前无保护、无 open 引用及服务端 ref lease；GitHub 未提供将 PR/规则状态与 Git ref 删除合并成同一原子 CAS 的已证明接口。保护由 GitHub 服务端继续执行，禁止使用具有额外绕过能力的凭据。不能保证恶意并发外部 actor 在最后 API 查询与 push 间不操作 PR/规则；若需要此绝对保证则不得执行。
 - 操作规则：同一经批准 manifest 只允许 owner 明确启动一次；结束后核对每条原始归档、独立严格恢复、正向远端缺席，再通过普通审查变更退休该版本。未完成项必须通过新缩小的审查版本重试。固定 owner Issue 不提供技术上的全局一次性 ledger；不自动重触发、不将重新出现的同名 ref 视为待清理旧对象。
 - 正向清理计数须由独立核查实际上传的原始归档、恢复 exact tip/tree、确认远端缺席后增加，不能以工作流整体 success、跳过、或缺席本身替代。
-- 实际 GitHub Token/API/归档、并行执行、保护/拒绝和 partial runtime 均 NOT_RUN。仅隔离本地合成 Git 与 pure tests。
+- v1 [实际 run 51666838102](https://github.com/gbcdby/boardroom/actions/runs/51666838102)：10/10 batch jobs 和 30/30 prepare/upload/delete 步骤成功，10 个归档产物。2026-12-24（UTC）独立逐归档恢复、严格 fsck、原始 ref/tip 核对及远端缺席验证 **50/50** 通过。终态重新读取远端正向确认原批准 50 条全部不存在、共剩 54 条（53 条原排除分支及 main，main=fa5435b25de2d82aaabe9a1e1373c0086bb75939，保留命名空间剩 0），累计独立确认删除 266 条。此数不将工作流 success、跳过或单独日志计作删除。本退休候选仅源码测试，未执行第二次历史清理。

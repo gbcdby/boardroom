@@ -52,10 +52,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(len({r['tip'] for p in parts for r in p}),50)
         for x in (-1,10,True,1.0):
             with self.assertRaises(c.Denied):h.batch_rows(MAN,x)
-    def test_fixed_historical_control_is_distinct(self):
-        self.assertEqual((h.CONTROL_NUMBER,h.CONTROL_ID),(540,7255975928))
-        self.assertNotEqual(h.CONTROL_NUMBER,c.CONTROL_NUMBER)
-        self.assertNotEqual(h.CONTROL_ID,c.CONTROL_ID)
+    def test_retired_control_has_no_active_issue(self):
+        self.assertEqual((h.CONTROL_NUMBER,h.CONTROL_ID),(None,None))
         with self.assertRaises(c.Denied):h.event_identity({}, {})
     def test_archive_before_delete_and_exact_batch(self):
         rows=h.batch_rows(MAN,0)
@@ -186,17 +184,17 @@ class Tests(unittest.TestCase):
         b.remote_ref=lambda _:row['tip']
         with self.assertRaisesRegex(c.Denied,'delete_unverified'):b.delete_tip(row)
 
-    def test_workflow_fixed_owner_matrix_no_issue_inputs_archive_first(self):
+    def test_workflow_retired_matrix_no_issue_inputs_archive_first(self):
         path=Path(__file__).resolve().parents[2]/'.github/workflows/historical-branch-cleanup.yml'
         text=path.read_text()
-        self.assertNotIn('false &&',text)
+        self.assertIn('false && github.repository_id',text)
         for predicate in ("github.repository_id == '1428690613'","github.repository == 'gbcdby/boardroom'",
                           "github.ref == 'refs/heads/main'","github.actor == 'gbcdby'","github.actor_id == '137158171'",
                           "github.triggering_actor == 'gbcdby'","github.run_attempt == '1'",
                           "github.event.sender.id == 137158171","github.event.sender.login == 'gbcdby'",
                           "github.event.action == 'closed'","github.event.issue.state == 'closed'",
-                          "github.event.issue.state_reason == 'completed'","github.event.issue.number == 540",
-                          "format('{0}', github.event.issue.id) == '7255975928'",
+                          "github.event.issue.state_reason == 'completed'","github.event.issue.number == 0",
+                          "format('{0}', github.event.issue.id) == '0'",
                           "github.event.issue.user.id == 137158171","github.event.issue.user.login == 'gbcdby'"):
             self.assertIn(predicate,text)
         self.assertNotIn('github.event.issue.number == 523',text)
@@ -213,16 +211,17 @@ class Tests(unittest.TestCase):
         env={'GITHUB_EVENT_NAME':'issues','GITHUB_REPOSITORY':c.REPO,'GITHUB_REPOSITORY_ID':str(c.REPO_ID),'GITHUB_REF':'refs/heads/main',
              'GITHUB_ACTOR':c.OWNER,'GITHUB_ACTOR_ID':str(c.OWNER_ID),'GITHUB_TRIGGERING_ACTOR':c.OWNER,
              'GITHUB_RUN_ATTEMPT':'1','GITHUB_SHA':MAN['baseline_main'],'GITHUB_RUN_ID':'12345'}
-        self.assertEqual(h.event_identity(event,env),CONTROL)
-        for key in ('GITHUB_EVENT_NAME','GITHUB_ACTOR','GITHUB_ACTOR_ID','GITHUB_TRIGGERING_ACTOR','GITHUB_REPOSITORY','GITHUB_REPOSITORY_ID','GITHUB_REF','GITHUB_RUN_ATTEMPT','GITHUB_SHA','GITHUB_RUN_ID'):
-            with self.subTest(key=key),self.assertRaises(c.Denied):h.event_identity(event,{**env,key:'wrong'})
-        for key,value in (('number',523),('id',7248434175),('number',540.0),('id',7255975928.0),
-                          ('state','open'),('state_reason','not_planned'),('pull_request',{}),
-                          ('user',None),('user',{'id':1,'login':c.OWNER}),('user',{'id':c.OWNER_ID,'login':'other'})):
-            e=copy.deepcopy(event);e['issue'][key]=value
-            with self.subTest(key=key,value=value),self.assertRaises(c.Denied):h.event_identity(e,env)
-        for key,value in (('action','opened'),('sender',{'id':c.OWNER_ID,'login':'other'}),('sender',{'id':1,'login':c.OWNER}),('repository',{'id':c.REPO_ID,'full_name':'other/repo','owner':owner})):
-            with self.subTest(key=key),self.assertRaises(c.Denied):h.event_identity({**event,key:value},env)
+        with patch.object(h,'CONTROL_NUMBER',540),patch.object(h,'CONTROL_ID',7255975928):
+            self.assertEqual(h.event_identity(event,env),CONTROL)
+            for key in ('GITHUB_EVENT_NAME','GITHUB_ACTOR','GITHUB_ACTOR_ID','GITHUB_TRIGGERING_ACTOR','GITHUB_REPOSITORY','GITHUB_REPOSITORY_ID','GITHUB_REF','GITHUB_RUN_ATTEMPT','GITHUB_SHA','GITHUB_RUN_ID'):
+                with self.subTest(key=key),self.assertRaises(c.Denied):h.event_identity(event,{**env,key:'wrong'})
+            for key,value in (('number',523),('id',7248434175),('number',540.0),('id',7255975928.0),
+                              ('state','open'),('state_reason','not_planned'),('pull_request',{}),
+                              ('user',None),('user',{'id':1,'login':c.OWNER}),('user',{'id':c.OWNER_ID,'login':'other'})):
+                e=copy.deepcopy(event);e['issue'][key]=value
+                with self.subTest(key=key,value=value),self.assertRaises(c.Denied):h.event_identity(e,env)
+            for key,value in (('action','opened'),('sender',{'id':c.OWNER_ID,'login':'other'}),('sender',{'id':1,'login':c.OWNER}),('repository',{'id':c.REPO_ID,'full_name':'other/repo','owner':owner})):
+                with self.subTest(key=key),self.assertRaises(c.Denied):h.event_identity({**event,key:value},env)
 
     def test_manifest_tampering_and_excluded_refs(self):
         for ref in ('refs/heads/main','refs/heads/dot/auto-cleanup/'+'a'*32,'refs/heads/a/../b','refs/heads/a.lock','refs/heads/a//b','refs/tags/x','refs/heads/-bad','refs/heads/a*'):
@@ -243,5 +242,18 @@ class Tests(unittest.TestCase):
                 raw=json.dumps(altered).encode();p.write_bytes(raw)
                 with patch.object(h,'HERE',Path(d)),patch.object(h,'MANIFEST_SHA',hashlib.sha256(raw).hexdigest()):
                     with self.assertRaises(c.Denied):h.load_manifest()
+
+
+    def test_retired_exact_old_replay_denied_before_resources(self):
+        owner={'id':c.OWNER_ID,'login':c.OWNER};repo={'id':c.REPO_ID,'full_name':c.REPO,'owner':owner}
+        event={'repository':repo,'action':'closed','sender':owner,'issue':{'number':540,'id':7255975928,'user':owner,'state':'closed','state_reason':'completed'}}
+        env={'GITHUB_EVENT_NAME':'issues','GITHUB_REPOSITORY':c.REPO,'GITHUB_REPOSITORY_ID':str(c.REPO_ID),'GITHUB_REF':'refs/heads/main',
+             'GITHUB_ACTOR':c.OWNER,'GITHUB_ACTOR_ID':str(c.OWNER_ID),'GITHUB_TRIGGERING_ACTOR':c.OWNER,
+             'GITHUB_RUN_ATTEMPT':'1','GITHUB_SHA':MAN['baseline_main'],'GITHUB_RUN_ID':'51666838102','GITHUB_EVENT_PATH':'/virtual/event',
+             'HISTORICAL_BATCH':'0','RUNNER_TEMP':'/virtual','GH_TOKEN':'synthetic-unused'}
+        for action in ('prepare','delete'):
+            with self.subTest(action=action),patch.dict(h.os.environ,env,clear=True),patch.object(h.sys,'argv',['script',action]),patch.object(c,'read_json',return_value=event),patch.object(h,'load_manifest',side_effect=AssertionError('crossed retired gate')) as manifest,patch.object(h,'Backend') as backend,patch.object(h.Path,'mkdir') as mkdir:
+                with self.assertRaises(c.Denied):h.main()
+                manifest.assert_not_called();backend.assert_not_called();mkdir.assert_not_called()
 
 if __name__=='__main__':unittest.main(verbosity=2)
