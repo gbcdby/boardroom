@@ -122,9 +122,9 @@ const selectedGroupId = ref<string | null>(null);
 const {
   scope: inspectorState, messages: inspectorMessages,
   loading: inspectorLoading, error: inspectorError,
-  select: selectInspector, clear: clearInspector,
-} = useGroupConversationInspector(async (scope) => {
-  const { messages } = await api.listMessages(scope.groupId);
+  select: selectInspector, refresh: refreshInspector, clear: clearInspector,
+} = useGroupConversationInspector(async (scope, signal) => {
+  const { messages } = await api.listMessages(scope.groupId, signal);
   return messages.map(toInspectorMessage);
 });
 const selectedGroup = computed(() => graphCanvasData.value.groups.find(group =>
@@ -145,6 +145,14 @@ const activeInspectorScope = computed<InspectorScope | null>(() => {
   };
 });
 watch(activeInspectorScope, (next) => { if (document.visibilityState !== "hidden") void selectInspector(next); }, { immediate: true });
+const inspectorCanRefresh = computed(() => {
+  const current = activeInspectorScope.value, inspected = inspectorState.value;
+  return graphProjectId.value !== null && !graphLoading.value && !graphError.value && !inspectorLoading.value
+    && current !== null && inspected !== null && current.groupId === inspected.groupId && current.memberId === inspected.memberId;
+});
+function refreshCurrentInspector(): void {
+  if (!disposed && document.visibilityState !== "hidden" && inspectorCanRefresh.value) void refreshInspector();
+}
 watch(graphCanvasData, (data) => {
   if (selectedGroupId.value && !data.groups.some(group => group.id === selectedGroupId.value)) selectedGroupId.value = null;
 });
@@ -467,7 +475,9 @@ onUnmounted(() => { disposed = true; mounted = false; document.removeEventListen
             <div class="side-heading"><h2 id="conversation-title">群内检查器<span class="real-chip">仅 Boardroom 消息</span></h2><button type="button" class="inspector-close" aria-label="关闭会话检查器" @click="closeConversation"><AppIcon name="close" :size="16" /></button></div>
             <div class="conv-person"><span class="avatar conv-avatar" :class="[`avatar-${selectedNode?.avatar ?? 0}`, { 'connection-ok': selectedNode?.connectionHealthy }]">{{ selectedNode?.initials ?? '群' }}</span><span class="conv-person-copy"><strong>{{ inspectorState?.memberName ?? inspectorState?.groupName ?? '未选择' }}</strong><small>{{ inspectorState?.memberName ? `${inspectorState?.groupName} · ` : '' }}真实群绑定 · 未接入宿主完整会话</small><small v-if="selectedNode">{{ selectedNode.connectionLabel ?? "连接未观测" }}</small></span><span v-if="selectedNode" class="status-badge" :class="selectedNode.tone">{{ selectedNode.status }}</span></div>
             <button type="button" class="conv-task" aria-disabled="true" title="阶段 2 未接通" @click="explainUnavailable('当前任务')"><span class="conv-task-icon"><AppIcon name="layers" :size="16" /></span><span>当前任务：未接入（阶段 2）</span><AppIcon name="chevron" :size="14" /></button>
-            <p class="conv-sync muted small">仅展示已持久保存且允许读取的 Boardroom 群消息：发送者、正文、来源消息 ID 与时间。UI 阅读标记不代表业务送达、领取或完成。</p>
+            <div class="conv-sync"><p class="muted small">仅展示已持久保存且允许读取的 Boardroom 群消息：发送者、正文、来源消息 ID 与时间。UI 阅读标记不代表业务送达、领取或完成。</p>
+              <button type="button" class="text-button conv-refresh" data-testid="p02-inspector-refresh" :aria-disabled="!inspectorCanRefresh" @click="refreshCurrentInspector">{{ inspectorLoading ? '读取中…' : inspectorError ? '重试读取' : '刷新本群消息' }}</button>
+            </div>
             <div class="conv-tabs" role="tablist" aria-label="群内检查器内容"><button type="button" role="tab" aria-selected="true">会话</button><button type="button" role="tab" aria-selected="false" aria-disabled="true" @click="explainUnavailable('活动')">活动（未接通）</button><button type="button" role="tab" aria-selected="false" aria-disabled="true" @click="explainUnavailable('产物')">产物（未接通）</button></div>
             <p v-if="inspectorLoading" class="muted small" role="status" data-testid="p02-inspector-loading">正在读取该群已保存的 Boardroom 消息…</p>
             <p v-else-if="inspectorError" class="error small" role="alert" data-testid="p02-inspector-error">该群消息暂不可读：{{ inspectorError }}（不跨群取用其他内容）</p>
@@ -577,7 +587,7 @@ onUnmounted(() => { disposed = true; mounted = false; document.removeEventListen
 .task-facts { margin: 0; }.task-facts > div { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: .82rem; }.task-facts dt { display: flex; align-items: center; gap: 7px; width: 96px; flex: none; color: var(--muted); }.task-facts dd { margin: 0; font-weight: 500; }
 .task-section { margin-top: 18px; }.task-section h3 { margin: 0 0 10px; font-size: .88rem; }.checklist { list-style: none; margin: 0; padding: 0; }.checklist li { display: flex; align-items: flex-start; gap: 9px; padding: 6px 0; font-size: .82rem; overflow-wrap: anywhere; }.checkbox { width: 15px; height: 15px; border: 1px solid var(--control-border); border-radius: 4px; flex: none; }
 .conv-person { display: flex; align-items: center; gap: 9px; margin: 16px 0 12px; flex-wrap: wrap; }.conv-avatar { width: 40px; height: 40px; font-size: 1rem; }.conv-person-copy { flex: 1; min-width: 0; }.conv-person-copy strong { display: block; font-size: .96rem; }.conv-person-copy small { display: block; font-size: .74rem; color: var(--muted); margin-top: 3px; }.conv-online { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; color: var(--ok); }
-.conv-task { width: 100%; display: flex; align-items: center; gap: 9px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--card-bg); color: var(--fg); font-size: .8rem; text-align: left; }.conv-task-icon { color: var(--muted); }.conv-task > span:nth-child(2) { flex: 1; }.conv-sync { margin: 8px 0 0; }
+.conv-task { width: 100%; display: flex; align-items: center; gap: 9px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--card-bg); color: var(--fg); font-size: .8rem; text-align: left; }.conv-task-icon { color: var(--muted); }.conv-task > span:nth-child(2) { flex: 1; }.conv-sync { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; margin: 8px 0 0; }.conv-sync > p { margin: 0; flex: 1 1 180px; }.conv-refresh { white-space: nowrap; font-size: .78rem; padding-inline: .35rem; }.conv-refresh[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
 .conv-tabs { display: flex; gap: 22px; margin-top: 14px; border-bottom: 1px solid var(--border); }.conv-tabs button { border: 0; border-radius: 0; background: transparent; padding: 8px 0; font-size: .84rem; color: var(--muted); min-height: 0; }.conv-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
 .conv-day { text-align: center; font-size: .72rem; color: var(--muted); margin: 16px 0; position: relative; }.conv-day::before, .conv-day::after { content: ""; position: absolute; top: 50%; width: 28%; height: 1px; background: var(--border); }.conv-day::before { left: 0; }.conv-day::after { right: 0; }
 .conv-messages { display: flex; flex-direction: column; gap: 16px; }.conv-msg { display: flex; align-items: flex-start; gap: 9px; }.conv-msg.mine { justify-content: flex-end; }.conv-msg-body { flex: 1; min-width: 0; max-width: 85%; }.conv-msg.mine .conv-msg-body { flex: none; }.conv-msg-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: .8rem; }.conv-msg-meta.right { justify-content: flex-end; }.conv-tag { font-size: .68rem; color: var(--muted); background: var(--surface-subtle); padding: 1px 6px; border-radius: 4px; }.conv-bubble { display: inline-block; margin: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-bg); font-size: .82rem; line-height: 1.5; overflow-wrap: anywhere; }.conv-bubble.mine { background: var(--accent-soft); border-color: transparent; }.conv-source { display: block; margin-top: 6px; font-size: .7rem; color: var(--muted); overflow-wrap: anywhere; }.conv-locate { border: 0; background: transparent; padding: 0; cursor: pointer; }.conv-locate[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
