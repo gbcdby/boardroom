@@ -31,7 +31,7 @@ _EXPECT = {
 _REQUIRED = frozenset(("candidate_mode", "candidate_pr", "candidate_head",
                        "candidate_base", "candidate_tree", "candidate_preset"))
 _OPTIONAL = frozenset(("browser_preview", "browser_preview_candidate",
-                       "full_matrix", "macos_native", "postgres_web_only", "postgres_regressions", "mb1_isolation"))
+                       "full_matrix", "macos_native", "postgres_web_only", "postgres_regressions", "postgres_regression_preset", "mb1_isolation"))
 _SHA = re.compile(r"[0-9a-f]{40}")
 _ID = re.compile(r"[1-9][0-9]{0,15}")
 _TOKEN = re.compile(r"ghs_[A-Za-z0-9_.-]{20,4092}")
@@ -188,6 +188,7 @@ def _inputs(event, controller):
              and inputs.get("macos_native", "false") == "false"
              and inputs.get("postgres_web_only", "false") == "false"
              and inputs.get("postgres_regressions", "false") == "false"
+             and inputs.get("postgres_regression_preset", "c1-private") == "c1-private"
              and inputs.get("mb1_isolation", "false") == "false"
              and inputs.get("full_matrix", "false") == "false", "conflicting_inputs")
     # The retired historical full matrix cannot be selected with a candidate.

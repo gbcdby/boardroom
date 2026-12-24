@@ -46,7 +46,7 @@ test("every non-MB1 executable job is behind the explicit dispatch gate, with ex
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...retired, "mb1-isolation", "dispatch-scope",
     "candidate-scope", "candidate-pg", "browser-preview-scope", "browser-preview-producer",
     "browser-preview-consumer", "browser-preview-aggregate", "browser-dependencies",
-    "managed-web-browser", "postgres-regressions"].sort());
+    "managed-web-browser", "postgres-regressions", "postgres-memory-data"].sort());
   for (const id of Object.keys(workflow.jobs)) {
     if ([...retired, "dispatch-scope", "mb1-isolation"].includes(id)) continue;
     assert.ok(ancestry(id).has("dispatch-scope"), id);
@@ -80,12 +80,51 @@ test("C1 private regression retains exact three groups and owned PostgreSQL serv
   assert.equal(c1.services.postgres.env.POSTGRES_DB, "boardroom_c1");
 });
 
+test("fixed memory data mode is disjoint from default C1 and runs only trusted exact owner main", () => {
+  const inputs = workflow.on.workflow_dispatch.inputs;
+  assert.deepEqual(inputs.postgres_regression_preset.options, ["c1-private","memory-data"]);
+  assert.equal(inputs.postgres_regression_preset.default, "c1-private");
+  const c1 = workflow.jobs["postgres-regressions"];
+  assert.match(c1.if, /inputs.postgres_regression_preset == 'c1-private' \|\| inputs.postgres_regression_preset == ''/);
+  const job = workflow.jobs["postgres-memory-data"];
+  assert.equal(job.needs, "dispatch-scope");
+  assert.match(job.if, /inputs.postgres_regression_preset == 'memory-data' && github.run_attempt == '1'/);
+  assert.deepEqual(job.permissions, { contents: "read" });
+  assert.equal(job["cache-mode"], "none");
+  assert.equal(job.strategy, undefined);
+  assert.deepEqual(job.services.postgres.ports, ["127.0.0.1:55432:5432"]);
+  assert.equal(job.services.postgres.env.POSTGRES_DB, "boardroom_memory_pg");
+  assert.equal(job.steps[0].with.ref, "${{ github.sha }}");
+  assert.equal(job.steps[0].with["persist-credentials"], false);
+  assert.equal(job.steps[1].uses, "./.github/actions/assert-cache-mode");
+  assert.equal(job.steps[2].with["package-manager-cache"], false);
+  assert.equal(job.steps.find((s: any) => s.id === "memory_run").run,
+    "python3 -I -B scripts/ci/linux_isolation.py memory-data");
+  assert.doesNotMatch(JSON.stringify(job), /npm run build|prepare-ci-pg16-tools|candidate_head|AGENT_STUDIO_PG_CONNECTION_STRING/);
+});
+
 const owner = {
   GITHUB_REPOSITORY: "gbcdby/boardroom", GITHUB_REPOSITORY_ID: "1428690613", GITHUB_REF: "refs/heads/main",
   GITHUB_ACTOR_ID: "137158171", GITHUB_ACTOR: "gbcdby", GITHUB_TRIGGERING_ACTOR: "gbcdby",
-  GITHUB_SHA: "a".repeat(40), GITHUB_RUN_ID: "100", GITHUB_EVENT_NAME: "workflow_dispatch",
+  GITHUB_SHA: "a".repeat(40), GITHUB_RUN_ID: "100", GITHUB_RUN_ATTEMPT: "1", GITHUB_EVENT_NAME: "workflow_dispatch",
 };
 const payloadBase = { repository: { id: 1428690613 }, sender: { id: 137158171, login: "gbcdby" } };
+
+test("actual MB1 raw gate accepts omitted/default regression preset only, rejects memory-data conflict", () => {
+  const root = mkdtempSync(join(tmpdir(), "boardroom-ci-mb1-default-"));
+  const file = join(root, "event.json");
+  try {
+    for (const [extra, expected] of [[{}, true], [{postgres_regression_preset: "c1-private"}, true],
+      [{postgres_regression_preset: "memory-data"}, false], [{postgres_regression_preset: ""}, false],
+      [{postgres_regression_preset: null}, false]] as const) {
+      writeFileSync(file, JSON.stringify({...payloadBase, inputs: {mb1_isolation: "true", full_matrix: "false", ...extra}}));
+      const result = spawnSync("bash", ["-c", workflow.jobs["mb1-isolation"].steps[0].run],
+        { env: {...process.env, ...owner, GITHUB_EVENT_PATH: file}, encoding: "utf8", timeout: 5000 });
+      assert.ifError(result.error);
+      assert.equal(result.status === 0, expected, result.stderr);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test("actual #390 gate fails RETIRED/NOT_RUN only for the exact authorized historical closure", () => {
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-retired-"));
@@ -126,6 +165,7 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
     const result = spawnSync("bash", ["-c", gate.steps[0].run], { env: { ...process.env, ...owner,
       GITHUB_EVENT_PATH: path, PG_WEB_ONLY: String(inputs.postgres_web_only ?? "false"),
       PG_REGRESSIONS: String(inputs.postgres_regressions ?? "false"),
+      PG_REGRESSION_PRESET: String((inputs as Record<string, unknown>).postgres_regression_preset ?? "c1-private"),
       BROWSER_PREVIEW: String(inputs.browser_preview ?? "false"), CANDIDATE_MODE: String(inputs.candidate_mode ?? "false"), ...overrides },
       encoding: "utf8", timeout: 5000 });
     assert.ifError(result.error);
@@ -149,6 +189,25 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
     }
     const candidate = { candidate_mode: "true", candidate_pr: "42", candidate_head: "b".repeat(40),
       candidate_base: "a".repeat(40), candidate_tree: "c".repeat(40) };
+    const memory = { postgres_regressions: "true", postgres_regression_preset: "memory-data" };
+    const memoryResult = run(memory);
+    assert.equal(memoryResult.status, 0, memoryResult.stderr);
+    assert.match(memoryResult.stdout, /scope=memory-data/);
+    assert.match(run({ postgres_regressions: "true" }).stdout, /scope=PARTIAL_PG/);
+    assert.match(run({ postgres_regressions: "true", postgres_regression_preset: "c1-private" }).stdout, /scope=PARTIAL_PG/);
+    for (const bad of [
+      { postgres_regression_preset: "other" }, { postgres_regression_preset: "" },
+      { postgres_regression_preset: null }, { postgres_regression_preset: false },
+      { postgres_regressions: "false" }, { postgres_web_only: "true" },
+      { mb1_isolation: "true" }, { browser_preview: "true", browser_preview_candidate: "approved-candidate" },
+      candidate,
+    ]) assert.notEqual(run({ ...memory, ...bad }).status, 0);
+    for (const bad of [{ GITHUB_RUN_ATTEMPT: "2" }, { PG_REGRESSION_PRESET: "c1-private" },
+      { GITHUB_TRIGGERING_ACTOR: "other" }, { GITHUB_ACTOR_ID: "1" }, { GITHUB_REF: "refs/heads/dev" }])
+      assert.notEqual(run(memory, bad).status, 0);
+    assert.notEqual(run({ ...candidate, postgres_regression_preset: "memory-data" }).status, 0);
+    assert.notEqual(run({ postgres_web_only: "true", postgres_regression_preset: "memory-data" }).status, 0);
+    assert.notEqual(run({ browser_preview: "true", browser_preview_candidate: "approved-candidate", postgres_regression_preset: "memory-data" }).status, 0);
     const c3 = run({ ...candidate, candidate_preset: "maintenance-ready-readonly" });
     assert.equal(c3.status, 0, c3.stderr);
     assert.match(c3.stdout, /scope=candidate-pg/);
