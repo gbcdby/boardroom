@@ -24,10 +24,12 @@ spec = importlib.util.spec_from_file_location('linux_isolation', Path(__file__).
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix)"
+FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true"
+BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)"
+BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} }}}}"
 FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} }}}}"
 FULL_MATRIX_AGGREGATE_IF = f"${{{{ always() && ({FULL_MATRIX}) }}}}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({FULL_MATRIX}) }}}}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) }}}}"
 
 
 class WholeSuiteBudgetContracts(unittest.TestCase):
@@ -574,7 +576,7 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         self.assertEqual(integration['if'], FULL_MATRIX_IF)
         self.assertEqual(integration['needs'], 'dispatch-scope')
         self.assertEqual(partitions['services']['postgres'], integration['services']['postgres'])
-        self.assertEqual(workflow['jobs']['browser-dependencies']['if'], FULL_MATRIX_IF)
+        self.assertEqual(workflow['jobs']['browser-dependencies']['if'], BROWSER_MATRIX_IF)
         self.assertEqual(workflow['jobs']['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)
         self.assertEqual(aggregate['name'], 'Node 24 · SQLite / PostgreSQL')
         self.assertEqual(aggregate['needs'], ['dispatch-scope', 'database-partitions', 'database-integration'])

@@ -42,8 +42,9 @@ npm run ci:local:linux -- tests/maintenance-source-file-native.test.ts --test-na
 
 | 选择 | 覆盖 |
 | --- | --- |
-| 基础检查（每次） | 类型、Web 构建、本地预检的 Linux 可运行部分，以及固定 Node Docker 镜像中的一项原生回归；Docker 成功启动不代表测试成功，必须有一项实际通过、零失败、零跳过。 |
+| 基础检查（常规主线） | 类型、Web 构建、本地预检的 Linux 可运行部分，以及固定 Node Docker 镜像中的一项原生回归；Docker 成功启动不代表测试成功，必须有一项实际通过、零失败、零跳过。 |
 | `full_matrix`（默认开启） | Linux 16 分片（最多 8 个并行）；固定 PostgreSQL 16.16 服务、独立私有 16.15 工具与恢复检查；SQLite/PG 下的 SDK、任务、记忆、安装与重启；真实 Chromium 的 UI、交互与负载，浏览器取同一次运行的确切依赖产物。 |
+| `postgres_web_only`（默认关闭） | 仅所有者在 `main` 手动勾选，同时关闭 `full_matrix`、`macos_native`、`browser_preview`、`candidate_mode`，不填写候选标识。只跑准入门及现有依赖准备、PostgreSQL Chromium 验收（含清理和确切产物绑定），不跑基础 smoke/Docker、混合数据库分片或 macOS。冲突拒绝，不代表其余矩阵通过；该入口使用独立主线并发组。 |
 | `macos_native`（按需勾选） | macOS 原生构建和本地 preflight（含进程审计）；不是本机八分片全量验收。 |
 
 SDK 任务、记忆、安装的 JSON 回执必须和同一命令 stderr 的 `SDK fixture run:` 标记核对 `runId`，并确认命令退出 0、回执状态为 `PASS`。没有本轮标记、回执发布失败、标记不匹配或仍为 `RUNNING` 都不算通过；不得使用上次的 JSON 回执补证。

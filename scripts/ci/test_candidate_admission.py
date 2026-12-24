@@ -49,6 +49,7 @@ EVENT = {
         "browser_preview_candidate": "",
         "full_matrix": "true",
         "macos_native": "false",
+        "postgres_web_only": "false",
     },
 }
 PR = {
@@ -149,6 +150,7 @@ class AdmissionContracts(unittest.TestCase):
             ("candidate_preset", "../../scripts"),
             ("browser_preview", "true"), ("browser_preview_candidate", "other"),
             ("macos_native", "true"), ("full_matrix", "no"),
+            ("postgres_web_only", "true"), ("postgres_web_only", False),
             ("arbitrary_command", "echo hi"),
         ):
             with self.subTest(key=key, value=value):

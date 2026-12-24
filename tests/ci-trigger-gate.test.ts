@@ -8,8 +8,8 @@ import YAML from "yaml";
 
 const workflow = YAML.parse(readFileSync(new URL("../.github/workflows/database-ci.yml", import.meta.url), "utf8"));
 const gate = workflow.jobs["dispatch-scope"];
-const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true }}";
-const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && needs.candidate-scope.result == 'success' }}";
+const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true }}";
+const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && needs.candidate-scope.result == 'success' }}";
 
 test("only the designated owner close event can allocate a runner through the Issue entry", () => {
   assert.deepEqual(Object.keys(workflow.on).sort(), ["issues", "workflow_dispatch"]);
@@ -105,8 +105,8 @@ test("scope script accepts the explicit owner request and rejects altered platfo
 test("candidate selection requires typed manual mode and a successful independent scope", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.type, "boolean");
   assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.default, false);
-  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) \}\}$/.exec(workflow.jobs["candidate-scope"].if);
-  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
+  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true \}\}$/.exec(workflow.jobs["candidate-scope"].if);
+  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
   assert.ok(scope && pg);
   for (const [event, mode, result, allowScope, allowPg] of [
     ["workflow_dispatch", true, "success", true, true],
@@ -156,4 +156,67 @@ test("actual candidate scope identity shell rejects wrong owner, repository, ref
     assert.ifError(result.error);
     assert.equal(result.status === 0, accepted, JSON.stringify({ changes, stderr: result.stderr }));
   }
+});
+
+test("PostgreSQL-only web mode is explicit, mutually exclusive and owner/main bound", () => {
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.postgres_web_only, {
+    description: '仅所有者手动运行主线 PostgreSQL Chromium（关闭 full_matrix）',
+    type: 'boolean', required: false, default: false,
+  });
+  assert.match(gate.if, /github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true/);
+  for (const id of ["smoke", "docker-native", "database-partitions", "database-integration", "database-tests", "macos-native", "candidate-scope", "candidate-pg", "browser-preview-scope", "browser-preview-producer", "browser-preview-consumer", "browser-preview-aggregate"]) {
+    assert.match(workflow.jobs[id].if, /inputs.postgres_web_only != true/, id);
+  }
+  for (const id of ["browser-dependencies", "managed-web-browser"]) {
+    assert.match(workflow.jobs[id].if, /github.event_name == 'issues' \|\| inputs.full_matrix \|\| inputs.postgres_web_only/, id);
+  }
+  assert.match(workflow.concurrency.group, /boardroom-postgres-web-main/);
+  assert.match(workflow.concurrency.group, /inputs.postgres_web_only != true/);
+  const root = mkdtempSync(join(tmpdir(), "boardroom-ci-pg-web-"));
+  const validEnv = {
+    ...process.env, PG_WEB_ONLY: "true", GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REPOSITORY: "gbcdby/boardroom", GITHUB_REPOSITORY_ID: "1428690613",
+    GITHUB_REF: "refs/heads/main", GITHUB_ACTOR_ID: "137158171", GITHUB_ACTOR: "gbcdby",
+    GITHUB_TRIGGERING_ACTOR: "gbcdby", GITHUB_SHA: "a".repeat(40), GITHUB_RUN_ID: "100",
+    GITHUB_EVENT_PATH: join(root, "event.json"),
+  };
+  const validInputs = { postgres_web_only: "true", full_matrix: "false", macos_native: "false",
+    browser_preview: "false", candidate_mode: "false" };
+  const cases = [
+    [{}, {}, true],
+    [{ GITHUB_REPOSITORY: "other/boardroom" }, {}, false],
+    [{ GITHUB_REPOSITORY_ID: "1" }, {}, false],
+    [{ GITHUB_EVENT_NAME: "issues" }, {}, false],
+    [{ GITHUB_REF: "refs/heads/other" }, {}, false],
+    [{ GITHUB_ACTOR_ID: "1" }, {}, false],
+    [{ GITHUB_ACTOR: "other" }, {}, false],
+    [{ GITHUB_TRIGGERING_ACTOR: "other" }, {}, false],
+    [{ GITHUB_SHA: "main" }, {}, false],
+    [{ GITHUB_SHA: "a".repeat(39) + "\n" }, {}, false],
+    [{}, { full_matrix: "true" }, false],
+    [{}, { macos_native: "true" }, false],
+    [{}, { browser_preview: "true" }, false],
+    [{}, { candidate_mode: "true" }, false],
+    [{}, { browser_preview_candidate: "foo" }, false],
+    [{}, { candidate_pr: "1" }, false],
+    [{}, { full_matrix: true }, false],
+    [{}, { full_matrix: undefined }, false],
+    [{}, { macos_native: false }, false],
+    [{}, { candidate_head: "a".repeat(40) }, false],
+    [{}, { candidate_preset: "maintenance-ready-readonly" }, false],
+    [{}, { arbitrary_command: "echo hi" }, false],
+  ] as const;
+  try {
+    for (const [overrides, fields, accepted] of cases) {
+      writeFileSync(validEnv.GITHUB_EVENT_PATH, JSON.stringify({
+        repository: { id: 1428690613 }, sender: { id: 137158171, login: "gbcdby" },
+        inputs: { ...validInputs, ...fields },
+      }));
+      const result = spawnSync("bash", ["-c", gate.steps[0].run], {
+        env: { ...validEnv, ...overrides }, encoding: "utf8", timeout: 5000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status === 0, accepted, JSON.stringify({ overrides, fields, stderr: result.stderr }));
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
