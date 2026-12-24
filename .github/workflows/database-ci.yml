@@ -1647,7 +1647,7 @@ jobs:
           retention-days: 7
 
   postgres-memory-data:
-    name: PostgreSQL Memory Data · 22 fixed assertions
+    name: PostgreSQL Memory Data · 38 fixed assertions
     needs: dispatch-scope
     if: ${{ needs.dispatch-scope.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.postgres_regressions == true && inputs.postgres_regression_preset == 'memory-data' && github.run_attempt == '1' }}
     permissions:

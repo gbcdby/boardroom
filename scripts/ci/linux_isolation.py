@@ -26,10 +26,17 @@ import tempfile
 import time
 
 MEMORY_ENTRY = 'memory-data'
-MEMORY_TESTS = {
-    'tests/memory-repository-postgres.test.ts': 16,
-    'tests/memory-durable-head-commit-postgres.test.ts': 6,
+# Fixed serial roots, exact counts and service phase labels (not an input).
+# Original hosted Memory22 remains unchanged. Domain/HTTP add 16 assertions
+# using injected/unconfigured readers; actual reader/runtime subprocess lanes
+# remain excluded. Each file still requires its own complete raw guard and TAP.
+MEMORY_GROUPS = {
+    'repo': ('tests/memory-repository-postgres.test.ts', 16),
+    'durable': ('tests/memory-durable-head-commit-postgres.test.ts', 6),
+    'domain': ('tests/memory-domain-postgres.test.ts', 14),
+    'http': ('tests/memory-http-postgres.test.ts', 2),
 }
+MEMORY_TESTS = {path: count for path, count in MEMORY_GROUPS.values()}
 MEMORY_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:55432/boardroom_memory_pg'
 MEMORY_GUARD = 'scripts/ci/memory-pg-no-engine.cjs'
 MEMORY_PREP = 'scripts/ci/verify-memory-private-service.mjs'
@@ -214,7 +221,7 @@ def command_for(entry, partition=None):
             commands += [f'install -m 0600 /dev/null {log}', 'set +e',
                          f'BOARDROOM_MEMORY_GUARD_LOG="$PWD/{log}" NODE_OPTIONS="{options}" node -e "{expression}"',
                          'canary_rc=$?', 'set -e', 'test "$canary_rc" -eq 97']
-        for label, path in zip(('repo', 'durable'), MEMORY_TESTS):
+        for label, (path, _) in MEMORY_GROUPS.items():
             base = Path(path).name
             log = f'{guard}/{base}.log'
             commands += [
@@ -1539,7 +1546,7 @@ def memory_data_receipts(workspace, request, uid):
 
     canaries = {label: guard('canary-' + label + '.log', True) for label in ('cjs', 'esm', 'native', 'child')}
     tests, readback = {}, {}
-    for label, (path, count) in zip(('repo', 'durable'), MEMORY_TESTS.items()):
+    for label, (path, count) in MEMORY_GROUPS.items():
         base = Path(path).name
         payload, fingerprint = bounded(taps, base + '.tap', 1024 * 1024)
         result = candidate_tap_summary(payload.decode('utf-8'), count)
@@ -1612,7 +1619,7 @@ def verify_memory_result():
         report.get('pg_dependency_audit') != pg_dependency_receipt(source) or
         report.get('memory_data') != memory_data_receipts(source, request, os.getuid())):
         raise IsolationError('Memory final receipt/source/dependencies changed')
-    print('memory-data: fixed 22 actual PG assertions; not full suite/production qualification')
+    print('memory-data: fixed 38 actual PG assertions; not full suite/production qualification')
     return 0
 
 
