@@ -113,6 +113,8 @@ PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py
              'scripts/ci/identity-pg-denied-export.cjs', 'scripts/ci/c1-pg-private.mjs',
              'scripts/ci/verify-c1-private-service.mjs', 'tests/fixtures/maintenance-capture-c1-failures.ts', 'tests/fixtures/maintenance-enter.ts',
              'tests/fixtures/maintenance-capture.ts', 'tests/fixtures/maintenance-source-files.ts',
+             'tests/fixtures/maintenance-module-copy.ts', 'scripts/ci/maintenance-copy-import.test.mjs',
+             'src/server/storage/maintenance/controller-owner.ts', 'src/server/config-error.ts',
              *(path for path, _ in C1_TESTS.values()))
 
 

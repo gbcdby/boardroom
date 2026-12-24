@@ -1519,7 +1519,7 @@ jobs:
         run: |
           python3 -B scripts/ci/test_pg_dependency_guard.py -v
           python3 -B scripts/ci/test_c1_private_route.py -v
-          node --test scripts/ci/c1-no-sqlite.test.mjs
+          node --test scripts/ci/c1-no-sqlite.test.mjs scripts/ci/maintenance-copy-import.test.mjs
 
       - name: 核对独立 C1 PostgreSQL 服务和端口
         env:
