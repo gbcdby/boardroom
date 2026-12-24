@@ -1,3 +1,4 @@
+import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "../helpers/decisions-test-postgres-url.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
@@ -14,13 +15,13 @@ import { createPreviewGraph, planMigration, persistMigrationPlan } from "./maint
 import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
 import { registerStorageSourceClient } from "../../src/server/storage/source-client.ts";
 import type { OperationMutex } from "../../src/server/storage/maintenance/types.ts";
-const testUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
 const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
 
 /** Real private database and ordinary registration. The fixture alone creates its v2 enter anchor. */
 export async function postgresAuditFixture(encoding: "UTF8" | "LATIN1" | "SQL_ASCII" = "UTF8",
   options?: { clientCount?: number; beforeRegister?: (descriptor: { kind: "postgres"; connectionString: string }) => Promise<void>;
     configSource?: "file" | "none" }) {
+  const testUrl = maintenanceTestPostgresUrl();
   if (!testUrl) throw new Error("explicit private PostgreSQL URL required");
   const database = `br_a12b_${randomUUID().replaceAll("-", "")}`;
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "br-source-audit-pg-")));

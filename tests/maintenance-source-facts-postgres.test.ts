@@ -17,7 +17,8 @@ import { ArtifactStore } from "../src/server/storage/maintenance/objects.ts";
 import { registerStorageSourceClient, storageReceiptDigest } from "../src/server/storage/source-client.ts";
 import type { JournalRecordV2, OperationMutex, SourceClientFactsWindow } from "../src/server/storage/maintenance/types.ts";
 
-const testUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
+import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "./helpers/decisions-test-postgres-url.ts";
+const testUrl = maintenanceTestPostgresUrl();
 const pgTest = testUrl ? test : test.skip;
 const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
 
