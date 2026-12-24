@@ -446,3 +446,16 @@ export function toGraphCanvasData(graph: CollabGraph): GraphCanvasData {
     collaborations: [],
   };
 }
+
+
+/** #178：仅缩小当前授权快照的画布视图，保持群和节点原身份。 */
+export function filterGraphCanvasGroup(data: GraphCanvasData, groupId: string | null): GraphCanvasData {
+  if (groupId === null) return data;
+  const groups = data.groups.filter(group => group.id === groupId);
+  const memberIds = new Set(groups.flatMap(group => group.members.map(member => member.id)));
+  return {
+    ...data,
+    groups,
+    collaborations: (data.collaborations ?? []).filter(edge => memberIds.has(edge.fromId) && memberIds.has(edge.toId)),
+  };
+}

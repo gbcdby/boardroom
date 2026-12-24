@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hitTestMember, hitTestGroup, layoutGraph, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
+import { hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
 
 const data: GraphCanvasData = {
   root: { name: "总管", role: "协调中枢", avatar: 0, initials: "总" },
@@ -132,4 +132,21 @@ test("群入口命中真实群 ID，成员区域仍由成员命中优先，不�
   assert.equal(hitTestGroup(layout, group.x + 20, group.y + group.h + 20), null);
   assert.equal(hitTestMember(layout, group.x + 20, group.y + 20), null);
   assert.equal(hitTestGroup(layout, 5, 5), null);
+});
+
+test("筛选单群与不满行保持父节点到真实群中心的连续水平连接", () => {
+  const one = layoutGraph({ ...data, groups: [data.groups[0]!] }, 760);
+  const groupCenter = one.groups[0]!.x + one.groups[0]!.w / 2;
+  const parentCenter = one.lead!.x + one.lead!.w / 2;
+  assert.deepEqual(rowTrunkSpan(one, 0), { left: groupCenter, right: parentCenter });
+  const partial = layoutGraph(data, 600);
+  const lastCenter = partial.groups[2]!.x + partial.groups[2]!.w / 2;
+  assert.deepEqual(rowTrunkSpan(partial, 1), { left: lastCenter, right: 300 });
+  const narrow = layoutGraph({ ...data, groups: [data.groups[0]!] }, 390);
+  assert.deepEqual(rowTrunkSpan(narrow, 0), { left: 195, right: 195 });
+  const rootOnly = layoutGraph({ ...data, lead: null, groups: [data.groups[0]!] }, 760);
+  assert.deepEqual(rowTrunkSpan(rootOnly, 0), { left: groupCenter, right: 380 });
+  const noParent = layoutGraph({ ...data, lead: null, root: null, groups: [data.groups[0]!] }, 760);
+  assert.deepEqual(rowTrunkSpan(noParent, 0), { left: groupCenter, right: groupCenter });
+  assert.equal(rowTrunkSpan(one, 1), null);
 });

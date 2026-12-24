@@ -681,6 +681,65 @@ def exercise_taskflow(page, origin, records, report, output):
     page.emulate_media(color_scheme="light", reduced_motion="no-preference")
     page.set_viewport_size({"width": 1440, "height": 1000})
 
+def exercise_member_filter(page, origin, records, output, report):
+    project_id = records[0]["project"]["id"]
+    group_a, group_b = [g["id"] for g in records[0]["groups"]]
+    group_control = page.get_by_test_id("p01-group-accessible")
+    canvas = page.get_by_test_id("p01-graph-canvas-element")
+    picker = page.get_by_test_id("p01-member-filter")
+    # 通过真实项目路由选定作用域；/ 是全局工作台。
+    page.goto(origin + f"/projects/{project_id}/overview")
+    page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId') === id", arg=project_id)
+    for width, height, theme in [(1440, 1000, "light"), (390, 844, "light"), (1440, 1000, "dark"), (390, 844, "dark")]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(color_scheme=theme, reduced_motion="reduce")
+        page.goto(origin + "/")
+        expect(canvas).to_be_visible()
+        expect(group_control).to_have_count(2)
+        expect(picker).to_be_enabled()
+        expect(picker.locator("option")).to_have_count(3)
+        settle_viewport(page, width, height)
+        original_height = canvas.evaluate("el => el.height")
+        requests = []
+        def collect(req):
+            path = urlsplit(req.url).path
+            # 独立 15 秒健康轮询不是成员筛选产生的请求；所有其它 API
+            # 读取及全部写入（含 health 的非 GET）都不能被过滤掉。
+            if "/api/" in path and (req.method, path) != ("GET", "/api/health"):
+                requests.append((req.method, path))
+        page.on("request", collect)
+        try:
+            picker.focus()
+            page.keyboard.press("Shift+Tab")
+            page.keyboard.press("Tab")
+            expect(picker).to_be_focused()
+            picker.select_option(group_b)
+            expect(picker).to_have_value(group_b)
+            expect(picker).to_be_focused()
+            expect(group_control).to_have_count(1)
+            expect(group_control).to_have_attribute("data-group-id", group_b)
+            expect(page.get_by_test_id("p01-filter-status")).to_contain_text("隐藏 2 个群成员")
+            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
+            expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text("当前显示 1 条标记 · 项目共 2 条")
+            key = f"member-filter-{width}-{theme}"
+            report["layouts"].append(layout(page, key, strict=True))
+            page.screenshot(path=str(output / f"{key}.png"), full_page=True, animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+            picker.select_option(index=0)
+            expect(picker).to_be_focused()
+            expect(group_control).to_have_count(2)
+            expect(page.get_by_test_id("p01-filter-status")).to_have_count(0)
+            expect(page.get_by_test_id("p01-message-accessible")).to_have_count(2)
+            expect(page.get_by_test_id("p01-message-layer-status")).to_contain_text("当前显示 2 条标记 · 项目共 2 条")
+            settle_viewport(page, width, height)
+            assert canvas.evaluate("el => el.height") == original_height, "清空筛选未恢复原画布布局"
+            assert requests == [], f"仅筛选不应产生业务 API 请求: {requests}"
+        finally:
+            page.remove_listener("request", collect)
+    report["checks"].append("P01-#178:真实群筛选、Tab 焦点、还原布局、过滤后方向来源及零筛选相关 API 请求")
+    page.emulate_media(color_scheme="light", reduced_motion="no-preference")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+
 def exercise(page, origin, records, output, report, capture_only, workdir):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -711,6 +770,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
     if capture_only:
         report["status"] = "CAPTURED_BASELINE"
         return
+    exercise_member_filter(page, origin, records, output, report)
     report["checks"].append("UI-01/02: 8个路由×4种视口/主题，标题与页面无横向溢出")
 
     page.set_viewport_size({"width": 390, "height": 844})

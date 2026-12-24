@@ -6,8 +6,9 @@ import CollabGraphCanvas from "../components/CollabGraphCanvas.vue";
 import TaskFlowBoard from "../components/TaskFlowBoard.vue";
 import type { GraphCanvasData } from "../components/collabGraphLayout.ts";
 import { api } from "../api/client.ts";
+import { visibleMessageCounts } from "../composables/messageDirectionLayer.ts";
 import { useCollabGraph } from "../composables/useCollabGraph.ts";
-import { buildTaskFlowBoard, toGraphCanvasData } from "../composables/collabGraphProjection.ts";
+import { buildTaskFlowBoard, toGraphCanvasData, filterGraphCanvasGroup } from "../composables/collabGraphProjection.ts";
 import {
   toInspectorMessage, useGroupConversationInspector, type InspectorScope,
 } from "../composables/groupConversationInspector.ts";
@@ -25,11 +26,23 @@ const context = useCurrentProject();
 const graphProjectId = computed(() => context.currentProjectId.value);
 const { graph, loading: graphLoading, error: graphError, load: loadGraph } = useCollabGraph(graphProjectId);
 const graphCanvasData = computed<GraphCanvasData>(() => toGraphCanvasData(graph.value));
+const memberGroupFilter = ref<string | null>(null);
+const filteredCanvasData = computed(() => filterGraphCanvasGroup(graphCanvasData.value, memberGroupFilter.value));
+const visibleMemberCount = computed(() => filteredCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0));
+const hiddenMemberCount = computed(() => graphCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0) - visibleMemberCount.value);
+watch(graphProjectId, () => { memberGroupFilter.value = null; }, { flush: "sync" });
+watch([graphCanvasData, graphLoading, graphError], ([data, loading, error]) => {
+  // 中途加载不清除同项目筛选，真正成功的快照移除不可读群后清除旧 ID。
+  if (!loading && !error && memberGroupFilter.value !== null && !data.groups.some(group => group.id === memberGroupFilter.value)) {
+    memberGroupFilter.value = null;
+  }
+});
 const messageLayerStatus = computed(() => {
   const layer = graph.value.messageDirection;
   if (!messageLayerVisible.value) return `消息层已关闭，${layer.totalCount} 条真实消息仍照常更新`;
-  const overflow = layer.overflowCount ? ` · 聚合 ${layer.overflowCount} 条` : "";
-  return `消息层：${layer.markers.length} 条标记${overflow} · 共 ${layer.totalCount} 条`;
+  const counts = visibleMessageCounts(layer, new Set(filteredCanvasData.value.groups.map(group => group.id)));
+  const overflow = counts.aggregated ? ` · 聚合 ${counts.aggregated} 条` : "";
+  return `消息层：当前显示 ${counts.markers} 条标记${overflow} · 项目共 ${counts.projectTotal} 条`;
 });
 const graphScopeName = computed(() => context.projects.value.find((project) => project.id === graphProjectId.value)?.name ?? "");
 const selectedMemberId = ref<string | null>(null);
@@ -220,7 +233,10 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             @click="animationPaused = !animationPaused"
           >{{ animationPaused ? "继续动态" : "暂停动态" }}</button>
         </div>
-        <button type="button" class="toolbar-control filter-control" aria-disabled="true" title="成员筛选是静态演示控件" @click="explainUnavailable('成员筛选')">全部成员<AppIcon name="chevron" :size="14" /></button>
+        <select v-model="memberGroupFilter" class="toolbar-control filter-control" aria-label="按群筛选成员" :disabled="graphLoading || !!graphError || graph.groups.length === 0" data-testid="p01-member-filter">
+          <option :value="null">全部成员</option>
+          <option v-for="group in graph.groups" :key="group.id" :value="group.id">{{ group.name }}</option>
+        </select>
       </template>
     </section>
     <p v-if="unavailableReason" class="collab-status muted small" role="status" data-testid="p01-unconnected-status">{{ unavailableReason }}</p>
@@ -232,10 +248,11 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
             <p v-if="graphError" class="graph-empty error" role="alert" data-testid="p01-graph-error">关系图读取失败：{{ graphError }} <button type="button" class="text-button" @click="loadGraph()">重试</button></p>
             <p v-else-if="graphLoading" class="graph-empty muted" role="status" data-testid="p01-graph-loading">正在读取当前项目的真实成员与群…</p>
             <p v-else-if="graph.groups.length === 0" class="graph-empty" data-testid="p01-graph-empty">当前范围没有可读取的群与成员，关系图为空。<RouterLink to="/projects">选择或创建项目</RouterLink></p>
+            <p v-if="!graphError && !graphLoading && memberGroupFilter !== null" class="small muted" role="status" data-testid="p01-filter-status">当前显示 {{ visibleMemberCount }} 个群成员 · 隐藏 {{ hiddenMemberCount }} 个群成员。{{ visibleMemberCount === 0 ? "所选群没有可读取的成员，可选择全部成员恢复。" : "" }}</p>
             <!-- 保持画布实例跨刷新存活：新逻辑 ID 才能触发一次流动标记，历史重载不重放。 -->
             <CollabGraphCanvas
               v-show="!graphError && !graphLoading && graph.groups.length > 0"
-              :data="graphCanvasData"
+              :data="filteredCanvasData"
               :selected-id="selectedMemberId"
               :message-direction="graph.messageDirection"
               :relation-layer="relationLayerVisible"
@@ -377,6 +394,7 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
 .scope-control { min-height: 36px; padding: .3rem .7rem; }
 .connected-state { display: inline-flex; align-items: center; gap: 7px; font-size: .82rem; color: var(--muted); white-space: nowrap; }.connected-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--relation); }.connected-state.ok .connected-dot { background: var(--ok); }.connected-state.bad .connected-dot { background: var(--bad); }.connected-state.muted .connected-dot { background: var(--muted); }
 .collab-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: transparent; border: 0; border-radius: 0; padding: 0; margin: 0 0 18px; box-shadow: none; }
+.filter-control { min-height: 36px; max-width: 100%; padding: .3rem .7rem; color: var(--fg); background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; }
 .toolbar-control[aria-disabled="true"], .view-tab[aria-disabled="true"], .graph-controls button[aria-disabled="true"] { cursor: not-allowed; color: var(--muted); }
 .toolbar-views, .toolbar-layers { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 9px; padding: 3px; background: var(--surface-subtle); }
 .view-tab { min-height: 30px; padding: .2rem .8rem; font-size: .85rem; border-color: transparent; background: transparent; }.view-tab[aria-pressed="true"] { color: var(--fg); background: var(--card-bg); border-color: var(--border); }

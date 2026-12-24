@@ -146,3 +146,12 @@ export function hitTestGroup(layout: GraphLayout, x: number, y: number): string 
   }
   return null;
 }
+
+/** 行水平干线必须与真实父节点竖线相接；无父节点时只连接该行真实群。 */
+export function rowTrunkSpan(layout: GraphLayout, row: number): { left: number; right: number } | null {
+  const centers = layout.groups.filter(group => group.row === row).map(group => group.x + group.w / 2);
+  if (!centers.length) return null;
+  const parent = layout.lead ?? layout.root;
+  if (parent) centers.push(parent.x + parent.w / 2);
+  return { left: Math.min(...centers), right: Math.max(...centers) };
+}
