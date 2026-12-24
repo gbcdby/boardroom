@@ -59,6 +59,49 @@ class Tests(unittest.TestCase):
                 r=subprocess.run(["bash","-c",JOB["steps"][0]["run"]],env=env,capture_output=True)
                 self.assertEqual(r.returncode==0,ok,(changes,fields,r.stderr))
 
+    def test_safe_optional_omission_and_closed_diagnostics(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"event.json"
+            env=dict(os.environ,**ENV,GITHUB_EVENT_PATH=str(path))
+            mandatory={"mb1_isolation":"true","full_matrix":"false"}
+            base={"repository":{"id":1428690613},"sender":{"id":137158171,"login":"gbcdby"}}
+            def probe(inputs, category=None, overrides=None, raw=None):
+                payload=dict(base,inputs=inputs)
+                if overrides:payload.update(overrides)
+                path.write_text(json.dumps(payload) if raw is None else raw)
+                r=subprocess.run(["bash","-c",JOB["steps"][0]["run"]],env=env,capture_output=True,text=True)
+                if category:
+                    self.assertEqual(r.returncode,1)
+                    self.assertEqual(r.stdout,"")
+                    self.assertEqual(r.stderr,"MB1 admission denied: "+category+"\n")
+                else:
+                    self.assertEqual(r.returncode,0,r.stderr)
+                    self.assertEqual(r.stdout,"MB1 admission accepted\n")
+                    self.assertEqual(r.stderr,"")
+            probe(mandatory)
+            probe(INPUTS)
+            for key in INPUTS.keys()-mandatory.keys():
+                probe({k:v for k,v in INPUTS.items() if k!=key})
+                probe(dict(mandatory,**{key:None}),"input-schema")
+                probe(dict(mandatory,**{key:"unexpected-secret-canary"}),"input-conflict")
+            for inputs in ({},{"mb1_isolation":"true"},{"full_matrix":"false"},dict(mandatory,full_matrix="true"),
+                           dict(mandatory,mb1_isolation="false")):
+                probe(inputs,"input-conflict")
+            for inputs in (None,[],True,1,"string",dict(mandatory,extra="secret"),
+                           dict(mandatory,full_matrix=False),dict(mandatory,mb1_isolation=True)):
+                probe(inputs,"input-schema")
+            probe(mandatory,"event-identity",{"sender":{"id":1,"login":"gbcdby"}})
+            probe(mandatory,"event-identity",{"repository":{"id":1}})
+            probe(mandatory,"event-payload",raw="not-json-secret")
+            probe(mandatory,"event-payload",raw=json.dumps(dict(base,inputs=mandatory))*2)
+            probe(mandatory,"event-payload",raw="[]")
+            duplicate=json.dumps(dict(base,inputs=mandatory)).replace(
+                '"mb1_isolation": "true"','"mb1_isolation": "false", "mb1_isolation": "true"')
+            probe(mandatory,"event-payload",raw=duplicate)
+            probe(mandatory,"event-payload",raw=json.dumps(dict(base,inputs=mandatory,extra=float("nan"))))
+            probe(mandatory,"event-payload",raw=" " * 1048577)
+            probe(mandatory,"event-identity",{"sender":{"id":137158171.0,"login":"gbcdby"}})
+
     def test_existing_scope_remains_compatible_and_conflict_refused(self):
         gate=PLAN["jobs"]["dispatch-scope"]["steps"][0]["run"]
         with tempfile.TemporaryDirectory() as d:

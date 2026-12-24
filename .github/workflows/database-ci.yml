@@ -121,20 +121,74 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = gbcdby/boardroom
-          test "$GITHUB_REPOSITORY_ID" = 1428690613
-          test "$GITHUB_EVENT_NAME" = workflow_dispatch
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_ACTOR_ID" = 137158171
-          test "$GITHUB_ACTOR" = gbcdby
-          test "$GITHUB_TRIGGERING_ACTOR" = gbcdby
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          jq -e '.repository.id == 1428690613 and .sender.id == 137158171 and .sender.login == "gbcdby" and
-            (.inputs == {"mb1_isolation":"true","postgres_regressions":"false","postgres_web_only":"false",
-              "browser_preview":"false","browser_preview_candidate":"","full_matrix":"false","macos_native":"false",
-              "candidate_mode":"false","candidate_preset":"maintenance-pg-regressions","candidate_pr":"",
-              "candidate_head":"","candidate_base":"","candidate_tree":""})' "$GITHUB_EVENT_PATH" >/dev/null
+          deny() { printf 'MB1 admission denied: %s\n' "$1" >&2; exit 1; }
+          test "${GITHUB_REPOSITORY-}" = gbcdby/boardroom || deny repository
+          test "${GITHUB_REPOSITORY_ID-}" = 1428690613 || deny repository-id
+          test "${GITHUB_EVENT_NAME-}" = workflow_dispatch || deny event
+          test "${GITHUB_REF-}" = refs/heads/main || deny ref
+          test "${GITHUB_ACTOR_ID-}" = 137158171 || deny actor-id
+          test "${GITHUB_ACTOR-}" = gbcdby || deny actor
+          test "${GITHUB_TRIGGERING_ACTOR-}" = gbcdby || deny triggering-actor
+          test "${GITHUB_RUN_ATTEMPT-}" = 1 || deny run-attempt
+          [[ "${GITHUB_SHA-}" =~ ^[0-9a-f]{40}$ ]] || deny sha
+          # Same safe-default semantics as the C1 gate. The raw event may
+          # omit optional default inputs; never infer the two explicit mode
+          # switches, accept unknown keys, or coerce non-string values.
+          /usr/bin/python3 -I -B - "${GITHUB_EVENT_PATH-}" <<'PY'
+          import json
+          import sys
+
+          def deny(category):
+              print("MB1 admission denied: " + category, file=sys.stderr)
+              raise SystemExit(1)
+
+          def unique_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError("duplicate key")
+                  result[key] = value
+              return result
+
+          def invalid_constant(_):
+              raise ValueError("non-JSON constant")
+
+          try:
+              with open(sys.argv[1], "rb") as event:
+                  raw = event.read(1048577)
+              if len(raw) > 1048576:
+                  deny("event-payload")
+              payload = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                                   parse_constant=invalid_constant)
+          except (OSError, UnicodeError, ValueError, RecursionError):
+              deny("event-payload")
+          if type(payload) is not dict:
+              deny("event-payload")
+          repo, sender = payload.get("repository"), payload.get("sender")
+          if (type(repo) is not dict or type(sender) is not dict or
+              type(repo.get("id")) is not int or repo["id"] != 1428690613 or
+              type(sender.get("id")) is not int or sender["id"] != 137158171 or
+              sender.get("login") != "gbcdby"):
+              deny("event-identity")
+
+          defaults = {
+              "postgres_regressions": "false", "postgres_web_only": "false",
+              "browser_preview": "false", "browser_preview_candidate": "",
+              "macos_native": "false", "candidate_mode": "false",
+              "candidate_preset": "maintenance-pg-regressions",
+              "candidate_pr": "", "candidate_head": "", "candidate_base": "", "candidate_tree": "",
+          }
+          explicit = {"mb1_isolation": "true", "full_matrix": "false"}
+          inputs = payload.get("inputs")
+          if (type(inputs) is not dict or
+              not inputs.keys() <= (defaults.keys() | explicit.keys()) or
+              not all(type(value) is str for value in inputs.values())):
+              deny("input-schema")
+          if (any(inputs.get(key) != value for key, value in explicit.items()) or
+              any(inputs.get(key, value) != value for key, value in defaults.items())):
+              deny("input-conflict")
+          print("MB1 admission accepted")
+          PY
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: gbcdby/boardroom
