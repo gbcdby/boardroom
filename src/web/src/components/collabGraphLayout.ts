@@ -34,7 +34,7 @@ export interface GraphCollaboration {
 }
 
 export interface GraphCanvasData {
-  root: { name: string; role: string; avatar: number; initials: string } | null;
+  root: GraphMemberVM | null;
   lead: GraphMemberVM | null;
   groups: GraphGroupVM[];
   collaborations?: GraphCollaboration[];
@@ -75,7 +75,7 @@ export function layoutGraph(data: GraphCanvasData, requestedWidth: number, colla
   if (available >= MIN_GROUP_WIDTH * 3 + GAP * 2) columns = 3;
   else if (available >= MIN_GROUP_WIDTH * 2 + GAP) columns = 2;
   const groupWidth = (available - GAP * (columns - 1)) / columns;
-  const rootWidth = Math.min(200, available);
+  const rootWidth = Math.min(240, available);
   const leadWidth = Math.min(240, available);
   const hasRoot = data.root !== null;
   const hasLead = data.lead !== null;
@@ -83,7 +83,7 @@ export function layoutGraph(data: GraphCanvasData, requestedWidth: number, colla
   const groupsTop = hasLead ? (hasRoot ? GROUP_TOP : 110) : hasRoot ? 100 : 16;
   const trunkY = hasRoot && hasLead ? 178 : hasLead ? 84 : hasRoot ? 74 : 0;
   const root: Rect | null = hasRoot
-    ? { x: (width - rootWidth) / 2, y: 8, w: rootWidth, h: 48 }
+    ? { x: (width - rootWidth) / 2, y: 8, w: rootWidth, h: 62 }
     : null;
   const lead: Rect | null = hasLead
     ? { x: (width - leadWidth) / 2, y: hasRoot ? 82 : 8, w: leadWidth, h: 62 }

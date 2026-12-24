@@ -53,7 +53,11 @@ let lastScopeKey: string | null | undefined;
 let motionQuery: MediaQueryList | null = null;
 const ariaLabel = computed(() => {
   const groups = props.data.groups.map(group => group.name).join("、");
-  const lead = props.data.root?.name ? `项目负责人${props.data.root.name}` : "未配置项目负责人";
+  const headerLabel = (member: GraphCanvasData["root"]) => member
+    ? `${member.role ?? ""} ${member.name}；成员状态：${member.status}；连接：${member.connectionLabel ?? "连接未观测"}`
+    : "";
+  const lead = [props.data.root ? headerLabel(props.data.root) : "未配置项目负责人",
+    headerLabel(props.data.lead)].filter(Boolean).join("；");
   const counts = visibleMessageCounts(direction.value, visibleGroupIds.value);
   const folded = layout.value.groups.filter(group => group.hiddenMemberCount > 0)
     .map(group => `${group.group.name}已折叠 ${group.hiddenMemberCount} 名成员${group.group.members.some(member => member.id === props.selectedId) ? "（含所选成员）" : ""}`);
@@ -280,34 +284,28 @@ function drawEdges(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout
   }
 }
 function drawNodes(ctx: CanvasRenderingContext2D, p: Palette, graph: GraphLayout): void {
-  if (graph.root) {
-    fillCard(ctx, graph.root, p, 10);
-    const rootIconX = graph.root.x + 26;
-    const rootIconY = graph.root.y + graph.root.h / 2;
-    ctx.strokeStyle = p.fg;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(rootIconX, rootIconY - 2, 12, 9, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(rootIconX - 6, rootIconY + 6);
-    ctx.lineTo(rootIconX - 10, rootIconY + 12);
-    ctx.lineTo(rootIconX - 1, rootIconY + 7);
-    ctx.stroke();
-    drawText(ctx, props.data.root!.name, graph.root.x + 52, rootIconY - 7, "600 16px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
-    if (props.data.root!.role) {
-      drawText(ctx, props.data.root!.role, graph.root.x + 52, rootIconY + 12, "11px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
-    }
-  }
-
-  if (graph.lead && props.data.lead) {
-    fillCard(ctx, graph.lead, p, 10);
-    drawAvatar(ctx, props.data.lead.avatar, props.data.lead.initials, graph.lead.x + 28, graph.lead.y + graph.lead.h / 2, p, 18, props.data.lead.connectionHealthy === true);
-    drawText(ctx, props.data.lead.name, graph.lead.x + 58, graph.lead.y + 15, "600 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
-    drawText(ctx, props.data.lead.role ?? "协调中", graph.lead.x + 58, graph.lead.y + 31, "12px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
-    drawText(ctx, `${props.data.lead.status} · ${props.data.lead.connectionLabel ?? "连接未观测"}`, graph.lead.x + 58, graph.lead.y + 49,
+  // Aggregate header cards show the same independently observed connection and
+  // state as member rows, without claiming a group-instance inspector.
+  const drawHeader = (rect: Rect, member: NonNullable<GraphCanvasData["root"]>) => {
+    fillCard(ctx, rect, p, 10);
+    drawAvatar(ctx, member.avatar, member.initials, rect.x + 28, rect.y + rect.h / 2, p, 18, member.connectionHealthy === true);
+    const line = (text: string, y: number, font: string, color: string) => {
+      ctx.font = font;
+      const available = rect.w - 66;
+      const chars = Array.from(text);
+      if (ctx.measureText(text).width > available) {
+        do { chars.pop(); } while (chars.length && ctx.measureText(chars.join("") + "…").width > available);
+        text = chars.join("") + "…";
+      }
+      drawText(ctx, text, rect.x + 58, rect.y + y, font, color);
+    };
+    line(member.name, 15, "600 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.fg);
+    line(member.role ?? "", 31, "11px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
+    line(`${member.status} · ${member.connectionLabel ?? "连接未观测"}`, 49,
       "10px -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif", p.muted);
-  }
+  };
+  if (graph.root && props.data.root) drawHeader(graph.root, props.data.root);
+  if (graph.lead && props.data.lead) drawHeader(graph.lead, props.data.lead);
 
   for (const group of graph.groups) {
     const selectedHidden = group.hiddenMemberCount > 0 && group.group.members.some(member => member.id === props.selectedId);

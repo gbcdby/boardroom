@@ -3,7 +3,7 @@ import test from "node:test";
 import { hitTestMember, hitTestGroup, layoutGraph, rowTrunkSpan, nextGraphZoom, graphDisplaySize, graphPointFromClient, toggleCollapsedGroup, pruneCollapsedGroups, expandGroupForMember, type GraphCanvasData } from "../src/web/src/components/collabGraphLayout.ts";
 
 const data: GraphCanvasData = {
-  root: { name: "总管", role: "协调中枢", avatar: 0, initials: "总" },
+  root: { id: "root", name: "总管", role: "协调中枢", avatar: 0, initials: "总", status: "状态未观测", tone: "idle" },
   lead: { id: "lead", name: "项目负责人", initials: "负", role: "协调中", status: "协调中", tone: "active", avatar: 6 },
   groups: [
     {

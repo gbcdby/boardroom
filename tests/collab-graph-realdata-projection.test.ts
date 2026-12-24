@@ -113,6 +113,29 @@ test("同名 Agent 在不同群保留两个真实节点，不按姓名合并", (
   assert.deepEqual(canvas, before);
 });
 
+test("负责人和顶级主管状态在去重、独立岗位与缺失观察时均保留", () => {
+  const manager = member("manager", "负责人");
+  const lead = member("lead", "顶级主管");
+  const project: ProjectDto = { id: "p1", name: "项目", createdAt: "", updatedAt: "", archivedAt: null, manager };
+  const base = { project, groups: [], members: [manager, lead],
+    participantsByGroup: new Map(), messagesByGroup: new Map(), tasks: [], runtimeViews: [],
+    memberStatuses: [status(manager.id), { ...status(lead.id), connection: "none" as const, state: "offline" as const }] };
+  const same = toGraphCanvasData(buildCollabGraphSnapshot({ ...base, org: { nodes: [orgNode("n", manager.id)], roles: [] } }));
+  assert.equal(same.root?.status, "执行中");
+  assert.equal(same.root?.connectionLabel, "连接正常");
+  assert.equal(same.root?.connectionHealthy, true);
+  assert.equal(same.lead, null);
+  const distinct = toGraphCanvasData(buildCollabGraphSnapshot({ ...base, org: { nodes: [orgNode("n", lead.id)], roles: [] } }));
+  assert.equal(distinct.root?.status, "执行中");
+  assert.equal(distinct.lead?.status, "离线");
+  assert.equal(distinct.lead?.connectionLabel, "未连接");
+  assert.equal(distinct.lead?.connectionHealthy, false);
+  const unobserved = toGraphCanvasData(buildCollabGraphSnapshot({ ...base, memberStatuses: [], org: { nodes: [], roles: [] } }));
+  assert.equal(unobserved.root?.status, "状态未观测");
+  assert.equal(unobserved.root?.connectionLabel, "连接未观测");
+  assert.equal(unobserved.root?.connectionHealthy, false);
+});
+
 test("消息边保留真实逻辑 ID、时间与 sender→群方向，不生成私聊边", () => {
   const sender = member("m1", "真实发送者");
   const other = member("m2", "另一位成员");

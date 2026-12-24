@@ -199,8 +199,8 @@
     {
       "path": "tests/collab-graph-canvas-layout.test.ts",
       "scope": "neutral",
-      "blob": "fec71a8d81ec35c5af92fbd8cfae876310d198cf",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 直接 canvas layout/hit-test（collabGraphLayout.ts blob 5d6a6731f46bc6466319ad0f51712b893ce08e6a），L48–97 合成画布节点/宽度/命中、L154–172 有界缩放/适应宽度及带滚动偏移实际显示矩形逆变换、L174–201 按真实群折叠/恢复、身份/命中、空群/撤权及显式成员恢复纯布局和纯状态，不打开数据库；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "blob": "440fa9aa35368c927c9887238a92e72f79703461",
+      "evidence": "静态引擎范围（NOT_RUN）：L3 直接 canvas layout/hit-test（collabGraphLayout.ts blob 36d1dcbe57db40a1a5b13af7478ea7c9e6292e2c），L48–97 合成画布节点/宽度/命中、L154–172 有界缩放/适应宽度及带滚动偏移实际显示矩形逆变换、L174–201 按真实群折叠/恢复、身份/命中、空群/撤权及显式成员恢复纯布局和纯状态，不打开数据库；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-conversation-inspector.test.ts",
@@ -212,13 +212,13 @@
       "path": "tests/collab-graph-message-direction.test.ts",
       "scope": "neutral",
       "blob": "f6d9797778fa2516276972dbd0435ea7188a14e6",
-      "evidence": "静态引擎范围（NOT_RUN）：L3–6 DTO types及前端 graph projection（collabGraphProjection.ts blob 28f6796b062eafe5a569b17bbeb9393ffaaa509c），L56/75/87 请求以构造消息进行方向/去重；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3–6 DTO types及前端 graph projection（collabGraphProjection.ts blob a6c63ae2c85a6af1b6b950dc1f784d02bd303ad0），L56/75/87 请求以构造消息进行方向/去重；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-realdata-projection.test.ts",
       "scope": "neutral",
-      "blob": "463fb35b0c52e1beb208903abe4d8ea72810c767",
-      "evidence": "静态引擎范围（NOT_RUN）：L3–5 DTO types与 buildCollabGraphSnapshot/toGraphCanvasData/filterGraphCanvasGroup/searchGraphMembers（collabGraphProjection.ts blob 28f6796b062eafe5a569b17bbeb9393ffaaa509c），L38/64/105–113/116 构造真实形态 DTO、组过滤、NFKC 搜索分群/无授权/空值及源 DTO 不变，L154–195 状态/连接分层、断线/陈旧/人工/从未连接无心跳/未观测纯 DTO 投影；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "blob": "91e97a289df7023f020da7e2c3a400e72938885a",
+      "evidence": "静态引擎范围（NOT_RUN）：L3–5 DTO types与 buildCollabGraphSnapshot/toGraphCanvasData/filterGraphCanvasGroup/searchGraphMembers（collabGraphProjection.ts blob a6c63ae2c85a6af1b6b950dc1f784d02bd303ad0），L38/64/105–113/139 构造真实形态 DTO、组过滤、NFKC 搜索分群/无授权/空值及源 DTO 不变，L116–137 负责人/顶级主管同人去重、独立岗位及缺失观察纯 DTO，L177–218 状态/连接分层、断线/陈旧/人工/从未连接无心跳/未观测纯 DTO 投影；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-selection.test.ts",
@@ -230,7 +230,7 @@
       "path": "tests/collab-graph-taskflow.test.ts",
       "scope": "neutral",
       "blob": "5e3c78c967fa316fa42b4ee66e05420c2c2b97c9",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 28f6796b062eafe5a569b17bbeb9393ffaaa509c），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154 仅 readFile HomeView.vue（blob ca538f7d93ddb4bbdfcc61d377b47feb43d80b1f）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob a6c63ae2c85a6af1b6b950dc1f784d02bd303ad0），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154 仅 readFile HomeView.vue（blob ca538f7d93ddb4bbdfcc61d377b47feb43d80b1f）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/config.test.ts",

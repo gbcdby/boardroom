@@ -9,6 +9,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import select
 import subprocess
@@ -1047,6 +1048,18 @@ def exercise_member_status(page, origin, records, output, report, workdir):
     report["memberStatusObservations"]={"agent":{k:agent[k] for k in ("connection","state","stale","disconnected","heartbeatTimedOut","heartbeatStale")} if agent else None,
         "human":{k:human_observation[k] for k in ("connection","state","stale","disconnected","heartbeatTimedOut","heartbeatStale")} if human_observation else None,
         "runner":"stopped"}
+    # 真实项目负责人先无组织根岗位，再与顶级主管为同一实体。
+    # 当前服务指派已有组织根岗位时同步 manager，不人为构造不可能的双负责人。
+    manager=request(page,origin,"PUT",f"/api/projects/{pid}/manager",{"memberId":agent_id})["project"]["manager"]
+    assert manager["id"]==agent_id
+    page.goto(origin+f"/projects/{pid}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+    page.goto(origin+"/")
+    canvas=page.get_by_test_id("p01-graph-canvas-element")
+    header=f"项目负责人 未启动状态助手；成员状态：{agent_state}；连接：{agent_connection}"
+    expect(canvas).to_have_attribute("aria-label",re.compile(re.escape(header)))
+    root_node=request(page,origin,"POST",f"/api/projects/{pid}/org/nodes",{"name":"状态验收统筹","role":"top_manager"})["node"]
+    request(page,origin,"PUT",f"/api/org/nodes/{root_node['id']}/assignee",{"memberId":agent_id})
     page.goto(origin+f"/projects/{pid}/overview")
     page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
     for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
@@ -1056,6 +1069,9 @@ def exercise_member_status(page, origin, records, output, report, workdir):
         controls=page.locator(".graph-accessible-controls")
         agent_button=controls.get_by_role("button",name="查看未启动状态助手（状态观察群）的成员会话")
         human_button=controls.get_by_role("button",name="查看人工状态验收（状态观察群）的成员会话")
+        combined=f"项目负责人 · 顶级主管岗位 未启动状态助手；成员状态：{agent_state}；连接：{agent_connection}"
+        expect(canvas).to_have_attribute("aria-label",re.compile(re.escape(combined)))
+        assert canvas.get_attribute("aria-label").count("顶级主管岗位")==1
         expect(agent_button).to_have_attribute("aria-description",f"成员状态：{agent_state}；连接：{agent_connection}")
         expect(human_button).to_have_attribute("aria-description",f"成员状态：{human_state}；连接：人工无需 MCP")
         expect(page.get_by_test_id("p01-message-accessible")).to_have_count(1)
@@ -1090,7 +1106,7 @@ def exercise_member_status(page, origin, records, output, report, workdir):
     page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=seed_id)
     page.emulate_media(color_scheme="light",reduced_motion="no-preference")
     page.set_viewport_size({"width":1440,"height":1000})
-    report["checks"].append("P01-#178: 真实人工与未启动托管成员，连接/状态分开、无伪健康点，历史消息头像不冒充在线，所属群检查器只读")
+    report["checks"].append("P01-#178: 真实人工与未启动托管成员，连接/状态分开、无伪健康点，历史消息头像不冒充在线，负责人单独/同人去重状态，所属群检查器只读")
 
 
 def exercise(page, origin, records, output, report, capture_only, workdir):
