@@ -54,18 +54,23 @@ export function darwinCurrentProcessIdentity(): Record<string, unknown> {
   return { version: 1, platform: "darwin", pid: observed.pid, verification: "darwin_proc_identity_v1", uid: observed.uid,
     bootSessionUuid: observed.bootSessionUuid, startSeconds: observed.startSeconds, startMicroseconds: observed.startMicroseconds };
 }
-export function assertDarwinMaintenanceAvailable(): void {
+function assertDarwinOwnedComponent(file: string): void {
   try {
     if (process.platform !== "darwin") throw new Error();
-    for (const file of [binary, sqliteBinary]) {
-      const info = lstatSync(file);
-      if (!info.isFile() || info.nlink !== 1 || (info.mode & 0o777) !== 0o700 || info.uid !== process.getuid?.()
-        || realpathSync(file) !== file) throw new Error();
-    }
+    const info = lstatSync(file);
+    if (!info.isFile() || info.nlink !== 1 || (info.mode & 0o777) !== 0o700 || info.uid !== process.getuid?.()
+      || realpathSync(file) !== file) throw new Error();
   } catch { throw new MaintenanceFailure("unsupported_durability"); }
 }
+/** The ordinary PostgreSQL maintenance route requires only the host observer. */
+export function assertDarwinMaintenanceAvailable(): void {
+  assertDarwinOwnedComponent(binary);
+}
 export function bindDarwinSqliteSource(database: Database.Database): void {
+  // Historical source binding retains its independent extension admission.
+  // It is not part of the ordinary PostgreSQL native capability.
   assertDarwinMaintenanceAvailable();
+  assertDarwinOwnedComponent(sqliteBinary);
   try { database.loadExtension(sqliteBinary); assertDarwinSqliteSource(database); }
   catch { throw new MaintenanceFailure("source_changed"); }
 }
