@@ -459,3 +459,13 @@ export function filterGraphCanvasGroup(data: GraphCanvasData, groupId: string | 
     collaborations: (data.collaborations ?? []).filter(edge => memberIds.has(edge.fromId) && memberIds.has(edge.toId)),
   };
 }
+
+
+/** #178：查找已授权画布中的真实群成员，不改变数据、布局或消息来源。 */
+export function searchGraphMembers(data: GraphCanvasData, query: string) {
+  const term = query.normalize("NFKC").trim().toLowerCase();
+  if (!term) return [];
+  return data.groups.flatMap(group => group.members
+    .filter(member => member.name.normalize("NFKC").toLowerCase().includes(term))
+    .map(member => ({ id: member.id, name: member.name, groupName: group.name })));
+}

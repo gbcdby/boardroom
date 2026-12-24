@@ -207,9 +207,11 @@ def contrast(page, name, report):
           closedDetails:closed?{id:closed.id||null,testid:closed.dataset.testid||null}:null};
         if(text)result.push({target:String(id),node,kind:'text',ratio:ratio(fg,b),minimum:parseFloat(s.fontSize)>=24||(parseFloat(s.fontSize)>=18.66&&parseInt(s.fontWeight)>=700)?3:4.5,fg,background:b});
         if(el.matches('.toast > .app-icon'))result.push({target:'toast-status-icon',node,kind:'icon',ratio:ratio(fg,b),minimum:3,fg,background:b});
-        if(el.matches('input:not([type=checkbox]):not([type=radio]),select,textarea')&&parseFloat(s.borderTopWidth)>0) {
+        const memberSearchButton=el.matches('[data-testid=p01-member-search-clear],[data-testid=p01-member-search-result]');
+        if(memberSearchButton||(el.matches('input:not([type=checkbox]):not([type=radio]),select,textarea')&&parseFloat(s.borderTopWidth)>0)) {
           const outside=background(el.parentElement),border=blend(rgba(s.borderTopColor),outside);
-          result.push({target:String(id),node,kind:'control-boundary',ratio:ratio(border,outside),minimum:3,fg:border,background:outside});
+          // 搜索结果及清空按钮有明确可操作边界，不能以移除边框逃避检查。
+          result.push({target:String(id),node,kind:'control-boundary',ratio:parseFloat(s.borderTopWidth)>0?ratio(border,outside):1,minimum:3,fg:border,background:outside});
         }
       }
       return result;
@@ -463,6 +465,15 @@ def exercise(browser, origin, workdir, output, report):
                     if name == "chat":
                         chat_entry_latest(page, label, report)
                     capture(page, output, report, label); contrast(page, label, report)
+                    if name == "overview":
+                        # 实际项目种子内同名成员分布两个群；打开搜索后检查新增可操作边界。
+                        expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+                        search = page.get_by_test_id("p01-member-search")
+                        search.fill("林可")
+                        expect(page.get_by_test_id("p01-member-search-result")).to_have_count(2)
+                        capture(page, output, report, f"{label}-member-search")
+                        contrast(page, f"{label}-member-search", report)
+                        page.get_by_test_id("p01-member-search-clear").click()
                     if name == "chat":
                         chat_entry_held_history(page, origin, path, gid, f"{label}-held-history", output, report)
         report["checks"].append("现有概览/项目/聊天/任务/知识/状态/组织/托管/设置，1440与390双主题真实截图及渲染对比度")

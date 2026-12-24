@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { GroupDto, MemberDto, MemberStatusDto, MessageDto, OrgNodeDto, ProjectDto } from "../src/web/src/api/client.ts";
 import type { RuntimeViewDto } from "../src/web/src/api/runtimes.ts";
-import { buildCollabGraphSnapshot, toGraphCanvasData, filterGraphCanvasGroup } from "../src/web/src/composables/collabGraphProjection.ts";
+import { buildCollabGraphSnapshot, toGraphCanvasData, filterGraphCanvasGroup, searchGraphMembers } from "../src/web/src/composables/collabGraphProjection.ts";
 
 function member(id: string, name: string, projectId = "p1"): MemberDto {
   return {
@@ -63,8 +63,8 @@ test("空项目/空群/无消息得到空图，不注入示例节点", () => {
 
 test("同名 Agent 在不同群保留两个真实节点，不按姓名合并", () => {
   const manager = member("manager-1", "项目负责人");
-  const agentA = member("agent-same", "同名代理");
-  const agentB = member("agent-other", "同名代理");
+  const agentA = member("agent-same", "同名代理 Agent");
+  const agentB = member("agent-other", "同名代理 Agent");
   const project: ProjectDto = {
     id: "p1", name: "项目一", createdAt: "2026-11-22T01:00:00.000Z", updatedAt: "2026-11-22T01:00:00.000Z",
     archivedAt: null, manager,
@@ -101,6 +101,15 @@ test("同名 Agent 在不同群保留两个真实节点，不按姓名合并", (
   assert.strictEqual(filtered.groups[0], canvas.groups[1]);
   assert.deepEqual(filterGraphCanvasGroup(canvas, "not-authorized").groups, []);
   assert.strictEqual(filterGraphCanvasGroup(canvas, null), canvas);
+  assert.deepEqual(canvas, before);
+  const found = searchGraphMembers(canvas, "  ＡＧＥＮＴ ");
+  assert.deepEqual(found.map(item => [item.id, item.groupName]), [
+    ["g1:agent-same", "甲群"], ["g2:agent-other", "乙群"],
+  ]);
+  assert.deepEqual(searchGraphMembers(filtered, "同名").map(item => item.id), ["g2:agent-other"]);
+  assert.deepEqual(searchGraphMembers(filterGraphCanvasGroup(canvas, "not-authorized"), "同名"), []);
+  assert.deepEqual(searchGraphMembers(canvas, "无权可见"), []);
+  assert.deepEqual(searchGraphMembers(canvas, "  "), []);
   assert.deepEqual(canvas, before);
 });
 
