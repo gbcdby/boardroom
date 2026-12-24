@@ -148,8 +148,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: { accept: "application/json" } };
+export async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, headers: { accept: "application/json" }, ...(signal ? { signal } : {}) };
   if (body !== undefined) {
     init.headers = { ...(init.headers ?? {}), "content-type": "application/json" };
     init.body = JSON.stringify(body);
@@ -317,15 +317,15 @@ async function purgeRequest<C>(pathname: string, token?: string): Promise<PurgeO
 }
 
 export const api = {
-  listProjects(options?: { includeArchived?: boolean }): Promise<{ projects: ProjectDto[] }> {
+  listProjects(options?: { includeArchived?: boolean }, signal?: AbortSignal): Promise<{ projects: ProjectDto[] }> {
     const suffix = options?.includeArchived ? "?includeArchived=true" : "";
-    return request("GET", `/api/projects${suffix}`);
+    return request("GET", `/api/projects${suffix}`, undefined, signal);
   },
   createProject(name: string): Promise<{ project: ProjectDto }> {
     return request("POST", "/api/projects", { name });
   },
-  listMembers(projectId: string): Promise<{ members: MemberDto[] }> {
-    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/members`);
+  listMembers(projectId: string, signal?: AbortSignal): Promise<{ members: MemberDto[] }> {
+    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/members`, undefined, signal);
   },
   addHumanMember(projectId: string, displayName: string): Promise<{ member: MemberDto }> {
     return request("POST", `/api/projects/${encodeURIComponent(projectId)}/members`, {
@@ -368,9 +368,9 @@ export const api = {
   setManager(projectId: string, memberId: string): Promise<{ project: ProjectDto }> {
     return request("PUT", `/api/projects/${encodeURIComponent(projectId)}/manager`, { memberId });
   },
-  listGroups(projectId: string, options?: { includeArchived?: boolean }): Promise<{ groups: GroupDto[] }> {
+  listGroups(projectId: string, options?: { includeArchived?: boolean }, signal?: AbortSignal): Promise<{ groups: GroupDto[] }> {
     const suffix = options?.includeArchived ? "?includeArchived=true" : "";
-    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/groups${suffix}`);
+    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/groups${suffix}`, undefined, signal);
   },
   createGroup(projectId: string, name: string, participantMemberIds: string[]): Promise<{ group: GroupDto }> {
     return request("POST", `/api/projects/${encodeURIComponent(projectId)}/groups`, {
@@ -378,14 +378,14 @@ export const api = {
       participantMemberIds,
     });
   },
-  listParticipants(groupId: string): Promise<{ participants: MemberDto[] }> {
-    return request("GET", `/api/groups/${encodeURIComponent(groupId)}/participants`);
+  listParticipants(groupId: string, signal?: AbortSignal): Promise<{ participants: MemberDto[] }> {
+    return request("GET", `/api/groups/${encodeURIComponent(groupId)}/participants`, undefined, signal);
   },
-  listMemberStatuses(projectId: string): Promise<{ memberStatuses: MemberStatusDto[] }> {
-    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/member-statuses`);
+  listMemberStatuses(projectId: string, signal?: AbortSignal): Promise<{ memberStatuses: MemberStatusDto[] }> {
+    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/member-statuses`, undefined, signal);
   },
-  listMessages(groupId: string): Promise<{ messages: MessageDto[] }> {
-    return request("GET", `/api/groups/${encodeURIComponent(groupId)}/messages`);
+  listMessages(groupId: string, signal?: AbortSignal): Promise<{ messages: MessageDto[] }> {
+    return request("GET", `/api/groups/${encodeURIComponent(groupId)}/messages`, undefined, signal);
   },
   sendMessage(groupId: string, senderMemberId: string, text: string, mentions?: string[]): Promise<{ message: MessageDto }> {
     return request("POST", `/api/groups/${encodeURIComponent(groupId)}/messages`, {
@@ -419,8 +419,8 @@ export const api = {
 
   // --- T2 #49：组织树与角色（WebUI 最小可用）--------------------------------
 
-  getOrg(projectId: string): Promise<OrgSnapshot> {
-    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/org`);
+  getOrg(projectId: string, signal?: AbortSignal): Promise<OrgSnapshot> {
+    return request("GET", `/api/projects/${encodeURIComponent(projectId)}/org`, undefined, signal);
   },
   createOrgNode(
     projectId: string,

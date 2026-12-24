@@ -82,7 +82,7 @@ export interface RuntimeObservationDto {
 }
 
 export const runtimeApi = {
-  list(): Promise<{ runtimes: RuntimeViewDto[] }> { return request("GET", "/api/runtimes"); },
+  list(signal?: AbortSignal): Promise<{ runtimes: RuntimeViewDto[] }> { return request("GET", "/api/runtimes", undefined, signal); },
   create(body: { name: string; backend: RuntimeBackend; defaults: RuntimeConfigDto; bindings: { projectId: string; groupId: string }[] }): Promise<{ runtime: RuntimeViewDto }> {
     return request("POST", "/api/runtimes", body);
   },
