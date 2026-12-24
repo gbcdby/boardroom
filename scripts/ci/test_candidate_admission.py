@@ -153,6 +153,7 @@ class AdmissionContracts(unittest.TestCase):
             ("macos_native", "true"), ("full_matrix", "no"),
             ("postgres_web_only", "true"), ("postgres_web_only", False),
             ("postgres_regressions", "true"), ("postgres_regressions", False),
+            ("mb1_isolation", "true"), ("mb1_isolation", False),
             ("arbitrary_command", "echo hi"),
         ):
             with self.subTest(key=key, value=value):

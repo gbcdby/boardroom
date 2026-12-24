@@ -8,8 +8,8 @@ import YAML from "yaml";
 
 const workflow = YAML.parse(readFileSync(new URL("../.github/workflows/database-ci.yml", import.meta.url), "utf8"));
 const gate = workflow.jobs["dispatch-scope"];
-const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true }}";
-const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && needs.candidate-scope.result == 'success' }}";
+const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true }}";
+const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true && needs.candidate-scope.result == 'success' }}";
 
 test("only the designated owner close event can allocate a runner through the Issue entry", () => {
   assert.deepEqual(Object.keys(workflow.on).sort(), ["issues", "workflow_dispatch"]);
@@ -32,6 +32,11 @@ test("only the designated owner close event can allocate a runner through the Is
   ]) assert.ok(gate.if.includes(requirement), requirement);
   for (const [id, job] of Object.entries(workflow.jobs) as [string, { needs?: string | string[]; if?: string }][]) {
     if (id === "dispatch-scope") continue;
+    if (id === "mb1-isolation") {
+      assert.equal(job.needs, undefined);
+      assert.equal(job.if, "${{ github.event_name == 'workflow_dispatch' && inputs.mb1_isolation == true }}");
+      continue;
+    }
     if (id === "browser-preview-scope" || id === "browser-preview-producer" || id === "browser-preview-consumer" || id === "browser-preview-aggregate") continue;
     // The independent PG candidate lane is not an Issue path. Allow only these
     // exact two jobs with fixed manual-mode conditions; no generic exception.
@@ -105,8 +110,8 @@ test("scope script accepts the explicit owner request and rejects altered platfo
 test("candidate selection requires typed manual mode and a successful independent scope", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.type, "boolean");
   assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.default, false);
-  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && inputs\.postgres_regressions != true \}\}$/.exec(workflow.jobs["candidate-scope"].if);
-  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && inputs\.postgres_regressions != true && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
+  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && inputs\.postgres_regressions != true && inputs\.mb1_isolation != true \}\}$/.exec(workflow.jobs["candidate-scope"].if);
+  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && inputs\.postgres_regressions != true && inputs\.mb1_isolation != true && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
   assert.ok(scope && pg);
   for (const [event, mode, result, allowScope, allowPg] of [
     ["workflow_dispatch", true, "success", true, true],
@@ -231,7 +236,7 @@ test("C1 private regression mode is exclusive and fail-closed before any other j
   assert.deepEqual(job.services.postgres.ports, ["55432:5432"]);
   assert.equal(job.services.postgres.env.POSTGRES_DB, "boardroom_c1");
   for (const [id, row] of Object.entries(workflow.jobs) as [string, { if?: string }][]) {
-    if (!["dispatch-scope", "postgres-regressions"].includes(id))
+    if (!["dispatch-scope", "postgres-regressions", "mb1-isolation"].includes(id))
       assert.match(row.if ?? "", /inputs.postgres_regressions != true/, id);
   }
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-c1-gate-"));
@@ -246,6 +251,7 @@ test("C1 private regression mode is exclusive and fail-closed before any other j
       [{ GITHUB_EVENT_NAME: "issues" }, {}, false], [{}, { postgres_web_only: "true" }, false],
       [{}, { full_matrix: "true" }, false], [{}, { candidate_mode: "true" }, false],
       [{}, { browser_preview: "true" }, false], [{}, { macos_native: "true" }, false],
+      [{}, { mb1_isolation: "true" }, false],
       [{}, { candidate_head: "a".repeat(40) }, false], [{}, { command: "arbitrary" }, false],
       [{}, { postgres_regressions: false }, false], [{ PG_WEB_ONLY: "true" }, { postgres_web_only: "true" }, false],
     ] as const) {

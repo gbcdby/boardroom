@@ -3,6 +3,11 @@ name: 数据库与 SDK 集成验证
 on:
   workflow_dispatch:
     inputs:
+      mb1_isolation:
+        description: '仅所有者手动运行 MB1 外部隔离合成验收（不启动数据库/guest）'
+        type: boolean
+        required: false
+        default: false
       postgres_regressions:
         description: '仅所有者手动运行主线 C1 PostgreSQL 私有专项（PARTIAL_PG）'
         type: boolean
@@ -77,14 +82,21 @@ concurrency:
   # Unrelated Issue closures must not replace the queued authorized run.
   group: >-
     ${{ github.repository_id == '1428690613' && github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' && github.actor_id == '137158171' && github.actor == 'gbcdby' &&
+        github.triggering_actor == 'gbcdby' && github.run_attempt == '1' && inputs.mb1_isolation == true &&
+        inputs.postgres_regressions == false && inputs.postgres_web_only == false && inputs.full_matrix == false &&
+        inputs.macos_native == false && inputs.browser_preview == false && inputs.candidate_mode == false &&
+        inputs.browser_preview_candidate == '' && inputs.candidate_pr == '' && inputs.candidate_head == '' &&
+        inputs.candidate_base == '' && inputs.candidate_tree == '' && inputs.candidate_preset == 'maintenance-pg-regressions' &&
+        'boardroom-mb1-isolation-main' || github.repository_id == '1428690613' && github.event_name == 'workflow_dispatch' &&
         github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
         github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
-        inputs.postgres_regressions != true && inputs.postgres_web_only == true && inputs.full_matrix == false &&
+        inputs.mb1_isolation != true && inputs.postgres_regressions != true && inputs.postgres_web_only == true && inputs.full_matrix == false &&
         inputs.macos_native != true && inputs.browser_preview != true && inputs.candidate_mode != true &&
         inputs.browser_preview_candidate == '' && inputs.candidate_pr == '' && inputs.candidate_head == '' &&
         inputs.candidate_base == '' && inputs.candidate_tree == '' && inputs.candidate_preset == 'maintenance-pg-regressions' &&
         'boardroom-postgres-web-main' || github.repository_id == '1428690613' &&
-        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true) ||
+        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true) ||
         (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
         github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
         github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -94,10 +106,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  mb1-isolation:
+    name: MB1 外部隔离 · 仅合成进程验收
+    # Any explicit conflicting request reaches this exclusive gate and fails;
+    # no existing database, browser, native or candidate jobs may allocate.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mb1_isolation == true }}
+    permissions:
+      contents: read
+    cache-mode: none
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 固定所有者、平台和完全互斥输入
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gbcdby/boardroom
+          test "$GITHUB_REPOSITORY_ID" = 1428690613
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR_ID" = 137158171
+          test "$GITHUB_ACTOR" = gbcdby
+          test "$GITHUB_TRIGGERING_ACTOR" = gbcdby
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          jq -e '.repository.id == 1428690613 and .sender.id == 137158171 and .sender.login == "gbcdby" and
+            (.inputs == {"mb1_isolation":"true","postgres_regressions":"false","postgres_web_only":"false",
+              "browser_preview":"false","browser_preview_candidate":"","full_matrix":"false","macos_native":"false",
+              "candidate_mode":"false","candidate_preset":"maintenance-pg-regressions","candidate_pr":"",
+              "candidate_head":"","candidate_base":"","candidate_tree":""})' "$GITHUB_EVENT_PATH" >/dev/null
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: 核对有效缓存隔离
+        uses: ./.github/actions/assert-cache-mode
+      - name: 运行固定合成探针（不获取目标包、不安装数据库）
+        id: probe
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          /usr/bin/python3 -I -B scripts/ci/mb1_isolation.py "$RUNNER_TEMP/mb1-isolation-receipt.json"
+      - name: 保留实际验收回执
+        if: ${{ always() && (steps.probe.outcome == 'success' || steps.probe.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mb1-isolation-synthetic-${{ github.run_id }}
+          path: ${{ runner.temp }}/mb1-isolation-receipt.json
+          if-no-files-found: error
+          retention-days: 7
+
   candidate-scope:
     name: 候选 PostgreSQL · 核对所有者与不可变 PR
     # 冲突/错误输入必须失败而非把其它 job 跳过后得到假绿。
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true }}
     permissions:
       contents: read
       pull-requests: read
@@ -161,7 +227,7 @@ jobs:
   candidate-pg:
     name: 候选 PostgreSQL · 专属 UID 固定专项
     needs: candidate-scope
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && needs.candidate-scope.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true && needs.candidate-scope.result == 'success' }}
     permissions:
       contents: read
       pull-requests: read
@@ -456,9 +522,9 @@ jobs:
     name: 核对触发身份与候选分支
     # 不可信 Issue 的事件在 job 调度前跳过，不分配 runner。所有其它 job 依赖本门。
     if: >-
-      ${{ (github.event_name == 'workflow_dispatch' && (inputs.postgres_web_only == true || inputs.postgres_regressions == true)) ||
+      ${{ (github.event_name == 'workflow_dispatch' && (inputs.postgres_web_only == true || inputs.postgres_regressions == true) && inputs.mb1_isolation != true) ||
           (github.repository_id == '1428690613' &&
-          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true) ||
+          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true) ||
            (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
             github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
             github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -486,11 +552,11 @@ jobs:
             jq -e --arg web "${PG_WEB_ONLY:-false}" --arg regressions "${PG_REGRESSIONS:-false}" '.repository.id == 1428690613 and .sender.id == 137158171 and .sender.login == "gbcdby" and
               (.inputs | type == "object" and all(.[]; type == "string") and
                 (. | keys - ["postgres_regressions","postgres_web_only","full_matrix","macos_native","browser_preview","browser_preview_candidate",
-                  "candidate_mode","candidate_preset","candidate_pr","candidate_head","candidate_base","candidate_tree"] | length == 0) and
+                  "candidate_mode","candidate_preset","candidate_pr","candidate_head","candidate_base","candidate_tree","mb1_isolation"] | length == 0) and
                 (.postgres_web_only // "false") == $web and (.postgres_regressions // "false") == $regressions and
                 (($web == "true" and $regressions == "false") or ($web == "false" and $regressions == "true")) and .full_matrix == "false" and
                 (.macos_native // "false") == "false" and (.browser_preview // "false") == "false" and
-                (.candidate_mode // "false") == "false" and (.browser_preview_candidate // "") == "" and
+                (.candidate_mode // "false") == "false" and (.mb1_isolation // "false") == "false" and (.browser_preview_candidate // "") == "" and
                 (.candidate_preset // "maintenance-pg-regressions") == "maintenance-pg-regressions" and
                 (.candidate_pr // "") == "" and (.candidate_head // "") == "" and
                 (.candidate_base // "") == "" and (.candidate_tree // "") == "")' "$GITHUB_EVENT_PATH" >/dev/null
@@ -516,7 +582,7 @@ jobs:
     name: 核对浏览器预览入口
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true }}
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -563,7 +629,7 @@ jobs:
     name: 浏览器预览 · 依赖准备
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
           needs.browser-preview-scope.result == 'success' }}
@@ -737,7 +803,7 @@ jobs:
     name: 浏览器预览 · PostgreSQL Chromium
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
           needs.browser-preview-scope.result == 'success' && needs.browser-preview-producer.result == 'success' }}
@@ -1058,7 +1124,7 @@ jobs:
     name: 浏览器预览 · 本轮结果
     if: >-
       ${{ !cancelled() && github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && inputs.mb1_isolation != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' }}
     needs: [browser-preview-scope, browser-preview-producer, browser-preview-consumer]
