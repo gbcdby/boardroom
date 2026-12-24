@@ -1116,7 +1116,7 @@ result=module.run_command([sys.executable,'-c',code,str(base/'ready')],base,{'PA
         run = subprocess.run([sys.executable, str(Path(__file__).with_name('linux_isolation.py')), 'sqlite'],
                              env=env, text=True, capture_output=True, timeout=3)
         self.assertNotEqual(run.returncode, 0)
-        self.assertIn('GitHub Actions', run.stderr)
+        self.assertIn('RETIRED/NOT_RUN:', run.stderr)
 
     def test_owned_stage_bootstrap_avoids_unsearchable_runner_ancestor(self):
         # Actual ordinary-UID permission failure/success; no account or privilege fixture.

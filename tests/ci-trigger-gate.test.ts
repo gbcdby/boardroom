@@ -113,7 +113,7 @@ test("actual #390 gate fails RETIRED/NOT_RUN only for the exact authorized histo
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("actual dispatch gate truth table rejects no mode, conflicting modes and every retired flag, accepts only fixed explicit modes", () => {
+test("actual dispatch gate truth table rejects no mode, conflicting modes and every retired flag, accepts only fixed engine-free preparation modes; candidate pending", () => {
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-mode-"));
   const path = join(root, "event.json");
   const base = { full_matrix: "false", macos_native: "false", mb1_isolation: "false", postgres_web_only: "false",
@@ -137,7 +137,8 @@ test("actual dispatch gate truth table rejects no mode, conflicting modes and ev
       if (fields.browser_preview === "true") fields.browser_preview_candidate = "approved-candidate";
       if (fields.candidate_mode === "true") Object.assign(fields, { candidate_pr: "42", candidate_head: "b".repeat(40), candidate_base: "a".repeat(40), candidate_tree: "c".repeat(40) });
       const result = run(fields);
-      const pass = [1, 2, 4, 8].includes(bits);
+      const pass = [1, 2, 4].includes(bits);
+      if (bits === 8) assert.match(result.stdout, /candidate PG fixture dependency qualification pending/);
       assert.equal(result.status === 0, pass, JSON.stringify({ fields, stderr: result.stderr }));
       if (!pass) assert.match(result.stdout, /NOT_RUN/);
       for (const flag of ["full_matrix", "macos_native"]) {

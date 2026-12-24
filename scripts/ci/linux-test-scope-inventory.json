@@ -187,7 +187,7 @@
     {
       "path": "tests/ci-trigger-gate.test.ts",
       "scope": "neutral",
-      "blob": "2ab0661516da598ded01abd55de7fed2be3ce8fc",
+      "blob": "58057cd860d299667220f85867f99c1ee992763e",
       "evidence": "静态引擎范围（NOT_RUN）：读取 workflow 与合成平台事件；退役全量、#390 及四个 PG 模式真值表，执行受控身份/候选/模式门控 shell，检查 MB1 互斥与固定 C1 服务配置，不启动 job/数据库；仅范围审计，不具备执行资格。"
     },
     {

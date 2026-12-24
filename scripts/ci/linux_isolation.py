@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import runpy
 import secrets
 import shutil
 import signal
@@ -102,13 +103,42 @@ WORKSPACE = Path('work/workspace')  # Existing plan fixtures create siblings of 
 PG_TOOLS = Path('ci-pg16-tools')
 PG_BIN = Path('usr/lib/postgresql/16/bin')
 PG_PROGRAMS = ('postgres', 'initdb', 'pg_ctl', 'pg_dump', 'pg_restore', 'psql')
-PROTECTED = ('package.json', 'package-lock.json', 'src/server/storage/maintenance/sqlite.ts',
-             'tests/maintenance-sqlite.test.ts', 'tests/fixtures/maintenance-linux-inventory-diagnostic.ts',
-             'scripts/ci/linux_isolation.py')
+PROTECTED = ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
+             'scripts/ci/pg_dependency_guard.py', 'scripts/build-maintenance-platform.mjs',
+             'native/maintenance-source-files.c',
+             *(f'native/node-api/v24.22.1/{name}' for name in
+               ('SOURCES.json', 'node_api.h', 'node_api_types.h', 'js_native_api.h', 'js_native_api_types.h', 'LICENSE')),
+             'scripts/ci/c1-no-sqlite.cjs', 'scripts/ci/c1-guard-canary.cjs',
+             'scripts/ci/c1-sqlite-guard-export.cjs', 'scripts/ci/identity-pg-no-sqlite.cjs',
+             'scripts/ci/identity-pg-denied-export.cjs', 'scripts/ci/c1-pg-private.mjs',
+             'scripts/ci/verify-c1-private-service.mjs', 'tests/fixtures/maintenance-capture-c1-failures.ts', 'tests/fixtures/maintenance-enter.ts',
+             'tests/fixtures/maintenance-capture.ts', 'tests/fixtures/maintenance-source-files.ts',
+             *(path for path, _ in C1_TESTS.values()))
 
 
 class IsolationError(RuntimeError):
     pass
+
+
+def require_active_entry(entry):
+    # Preserve historical command/evidence readers and owner-specific cleanup,
+    # but never allocate a new historical mixed or unqualified candidate run.
+    if entry in LEGACY_ENTRIES:
+        raise IsolationError('RETIRED/NOT_RUN: historical mixed/native entry')
+    if entry in CANDIDATE_ENTRIES:
+        raise IsolationError('NOT_RUN: candidate PG fixture dependency qualification pending')
+    if entry not in C1_ENTRIES:
+        raise IsolationError('Unknown active PG entry')
+
+
+def pg_dependency_receipt(source):
+    # The fixed controller module is never imported from a candidate or from
+    # node_modules. It only parses bounded JSON and regular filesystem entries.
+    guard = Path(__file__).resolve().with_name('pg_dependency_guard.py')
+    try:
+        return runpy.run_path(str(guard))['installed'](source)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise IsolationError('Engine-free dependency audit refused') from error
 
 
 def validated_partition(entry, partition):
@@ -152,10 +182,10 @@ def command_for(entry, partition=None):
             f'install -m 0600 /dev/null {output}/canary.log',
             f'install -m 0600 /dev/null {output}/guard.log',
             'set +e',
-            f'BOARDROOM_C1_GUARD_LOG="$PWD/{output}/canary.log" NODE_OPTIONS="--require=$PWD/scripts/ci/c1-no-sqlite.cjs" node scripts/ci/c1-guard-canary.cjs',
+            f'BOARDROOM_C1_GUARD_LOG="$PWD/{output}/canary.log" NODE_OPTIONS="--no-experimental-sqlite --require=$PWD/scripts/ci/c1-no-sqlite.cjs" node scripts/ci/c1-guard-canary.cjs',
             'canary_rc=$?', 'set -e', 'test "$canary_rc" -eq 97',
             f'export BOARDROOM_C1_GUARD_LOG="$PWD/{output}/guard.log"',
-            'export NODE_OPTIONS="--require=$PWD/scripts/ci/c1-no-sqlite.cjs"',
+            'export NODE_OPTIONS="--no-experimental-sqlite --require=$PWD/scripts/ci/c1-no-sqlite.cjs"',
             'set +e',
             f'node --test --test-concurrency=1 --test-reporter=tap {path} 2>&1 | tee {output}/test.tap',
             'test_rc=$?', 'set -e',
@@ -197,6 +227,7 @@ def child_environment(request, stage):
             raise IsolationError('Candidate regression requires the temporary CI PostgreSQL service URL')
         env['AGENT_STUDIO_PG_TEST_URL'] = PG_URL
     elif request['entry'] in C1_ENTRIES:
+        env['NODE_OPTIONS'] = '--no-experimental-sqlite'
         if request.get('pg_url') != C1_PG_URL or not re.fullmatch(r'[0-9]{1,24}', request.get('c1_service_id', '')) or \
            not isinstance(request.get('c1_postmaster_started'), str) or not request['c1_postmaster_started']:
             raise IsolationError('C1 requires the exact owned private service receipt')
@@ -891,6 +922,7 @@ def cleanup_owned(stage, request, state):
 def child(stage):
     context = read_json(stage / 'child.json')
     request, uid, gid = context['request'], context['uid'], context['gid']
+    require_active_entry(request['entry'])
     actual = identity_record()
     assert_identity(actual, uid, gid, request['pid_namespace'])
     if os.stat('/proc/' + str(context['supervisor_pid'])).st_uid != 0:
@@ -927,6 +959,8 @@ def supervise(stage, cleanup_only=False):
     if os.getuid() != 0 or not sys.platform.startswith('linux'):
         raise IsolationError('Only the marked hosted supervisor may initialize/clean an account')
     request = read_json(stage / 'request.json')
+    if not cleanup_only:
+        require_active_entry(request['entry'])
     if request['runner_uid'] <= 0 or request['runner_gid'] <= 0 or request['entry'] not in ENTRIES or \
        not re.fullmatch(r'[0-9a-f]{32}', request['token']) or request['name'] != job_name(request['run_id'], request['attempt'], request['entry']):
         raise IsolationError('Invalid job-owned request')
@@ -1023,8 +1057,9 @@ def supervise(stage, cleanup_only=False):
                     extract_pg_tools(archive, workspace, request['pg_tools'])
                 else:
                     safe_extract(archive, workspace)
-            if request['entry'] in C1_ENTRIES and os.path.lexists(workspace / 'node_modules/better-sqlite3'):
-                raise IsolationError('C1 staged real SQLite package forbidden')
+            report['pg_dependency_audit'] = pg_dependency_receipt(workspace)
+            if report['pg_dependency_audit'] != request.get('pg_dependency_audit'):
+                raise IsolationError('Staged dependency identity changed')
             for directory, dirs, files in os.walk(workspace, followlinks=False):
                 for name in dirs + files:
                     os.chown(Path(directory) / name, uid, uid, follow_symlinks=False)
@@ -1385,7 +1420,8 @@ def candidate_receipt(entry, source, temporary, run_id, attempt):
     paths = candidate_diff_paths(entry, raw)
     # Production, lock and launcher bytes are already protected by Git diff;
     # explicitly bind the three key execution inputs to the controller too.
-    for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py'):
+    for name in ('package.json', 'package-lock.json', 'scripts/ci/linux_isolation.py',
+                 'scripts/ci/pg_dependency_guard.py'):
         if (source / name).resolve(strict=True) != source / name or digest(source / name) != digest(controller / name):
             raise IsolationError('Candidate execution inputs differ from the trusted controller')
     return receipt, paths
@@ -1434,6 +1470,8 @@ def import_result(stage, source, entry):
 
 
 def frontend(entry):
+    if entry != 'cleanup':
+        require_active_entry(entry)
     source, temporary, run_id, attempt = hosted_context(entry)
     validate_stage_parent()
     if entry == 'cleanup':
@@ -1499,6 +1537,7 @@ def frontend(entry):
         request.update(c1_boot_id=boot_id, c1_service_id=service_id, c1_postmaster_started=started)
         # No directory/account/DB mutation before every C1 preflight passes.
         child_environment(request, stage)
+    request['pg_dependency_audit'] = pg_dependency_receipt(source)
     if admission is not None:
         request['candidate_admission'] = admission
         request['candidate_diff_paths'] = changed_paths
@@ -1515,8 +1554,8 @@ def frontend(entry):
             raise IsolationError('Use this job\'s real npm ci dependency tree, not a shared symlink')
         extras = ['node_modules'] + [name for name in ('dist', 'build') if (source / name).is_dir()]
         transport_deadline = time.monotonic() + 90
-        excludes = ['--exclude=node_modules/better-sqlite3', '--exclude=*/node_modules/better-sqlite3'] if entry in C1_ENTRIES else []
-        tool(['tar', *excludes, '-cf', str(stage / 'dependencies.tar'), '-C', str(source), *extras], timeout=90)
+        # Reject a real engine before packaging; never hide it by filtering.
+        tool(['tar', '-cf', str(stage / 'dependencies.tar'), '-C', str(source), *extras], timeout=90)
         archives = ['source.tar', 'dependencies.tar']
         if entry in PRIVATE_PG_ENTRIES:
             request['pg_tools'] = archive_pg_tools(Path(os.environ.get('AGENT_STUDIO_PG_RESTART_BIN', '')), temporary,
