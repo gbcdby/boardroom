@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 480,
-  "digest": "a40918d42ca29b9e597110930c304b8ff6559d57a2051701e68e36e031486927",
+  "count": 481,
+  "digest": "634db3130233f6fa3179491fd9dca837545197eb3de644dcdcbb582b5e39c123",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -2092,6 +2092,12 @@
       "scope": "neutral",
       "blob": "4f37cdf275ee0f8a2c52265a2ec4559b5ea1ce10",
       "evidence": "静态引擎范围（NOT_RUN，非执行资格）：Node 标准库/Zod/C 纯值规范编解码，合成型失响应/原前驱重试/当前锚点读回分类；正向缺失观测严格绑定当前观测窗口及原请求/操作/上下文/引用/摘要，不能跨请求复用；无数据库、驱动、锁、真实 artifact 或权限。所有建议 executable:false/authority:not-issued，真实 PG/O2/Q/A/K/持久化 NOT_RUN。固定源码依赖 blobs：src/server/storage/maintenance/pg-takeover-reconcile.ts=7772985e0e6c56e57a00e882a9ed0a765e1a11ee；src/server/identity/pg-takeover-contract.ts=15348b5dd3acebe777c1292f0ae858831c7cec06；src/server/identity/pg-takeover-artifacts.ts=ed7e38a3db771d6aebe9c25733f158f8b5ad8673；src/server/storage/maintenance/canonical.ts=0e5b0e1daa34e4535f924cc04477ba757cf075c6；src/server/storage/maintenance/error.ts=d777c95d3eaae1248f76415c45f8ba0bb21ef065；src/server/identity/internal/m2-p0-artifacts-frame.ts=e1b04ed97df029c249d070208af5cfb4cf8b60ed。"
+    },
+    {
+      "path": "tests/pg-takeover-role-observer.test.ts",
+      "scope": "neutral",
+      "blob": "a10a2e1915cd52e29c7731d40043eeef11dbb3bf",
+      "evidence": "静态引擎范围（NOT_RUN，非执行资格）：Node 标准库、Zod、固定 mock 目录查询和纯角色路径/ACL fact 验证；不会连接或执行 SQL，独立 PG16 隔离观察证据另存。固定源码 blobs：src/server/storage/maintenance/pg-takeover-role-observe.ts=4755b17ae0ec2268a57c59a5c014982185d00387；src/server/storage/maintenance/pg-takeover-observe.ts=dbaa553fa7e9965db0a2b50259418ea185690c18。"
     },
     {
       "path": "tests/phase5-concurrency-matrix.test.ts",
