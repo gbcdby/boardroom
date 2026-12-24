@@ -1,0 +1,211 @@
+{
+  "audit_sha256": "dd1a80ae8ce76be3488631a27ff040ed2a9352e59d3e38db7a72bc613b129fc0",
+  "baseline_main": "446cdcd3d7418d61e79b6382ea73d163aedc4343",
+  "batch_size": 5,
+  "contract": "BoardroomHistoricalDirectAncestorManifest/r1",
+  "entries": [
+    {
+      "ref": "refs/heads/auto/152-ig1-complete-kimi-20261120",
+      "tip": "357101655a2b1a1f659005f2cceda33b2034fbc2"
+    },
+    {
+      "ref": "refs/heads/auto/152-mb1-summary-stability-20261120",
+      "tip": "d8673f7671fdeaf473f2a49fc94d28ad70bb7f2c"
+    },
+    {
+      "ref": "refs/heads/auto/153-ab-commit-20261203",
+      "tip": "3a4841305cb47d7ba8b65bd6a18cb261eebee22a"
+    },
+    {
+      "ref": "refs/heads/auto/153-ab-takeover-20261203",
+      "tip": "4493236415871fb006d369b95bfd6128cdca91cc"
+    },
+    {
+      "ref": "refs/heads/auto/153-ci-apt-resilience-20261127",
+      "tip": "243859662f3f4fc34b931f4abff7a65b024ad9ce"
+    },
+    {
+      "ref": "refs/heads/auto/153-ci-budget-rebase-20261202",
+      "tip": "94a11b8e2eb6058cd3306abac7cd01174190473a"
+    },
+    {
+      "ref": "refs/heads/auto/153-config-takeover-r2-20261202",
+      "tip": "238d0c13c072b1575a7a5bb1e37d8d7ab5c088b6"
+    },
+    {
+      "ref": "refs/heads/auto/153-ddl-materialize-20261210",
+      "tip": "46c59f4b136e307465b47d61fc3f01141077c3c1"
+    },
+    {
+      "ref": "refs/heads/auto/153-full-switch-20261203",
+      "tip": "a9138416dfd31a37698a0177b754e60a55c757f5"
+    },
+    {
+      "ref": "refs/heads/auto/153-prod-write-switch-20261202",
+      "tip": "c0a626d049d86a001bfe88a943d341ad87550eca"
+    },
+    {
+      "ref": "refs/heads/auto/153-producer-20261212",
+      "tip": "2078ffb7c606b62472cbc6a8240e705c015f2060"
+    },
+    {
+      "ref": "refs/heads/auto/153-protocol-activate-20261205",
+      "tip": "d898016ff9e46018abc34c4f2251ce123b8d499a"
+    },
+    {
+      "ref": "refs/heads/auto/153-restore-format-v1v2-20261205",
+      "tip": "e0bc9b576422d19ff73390d521886a969e56ba37"
+    },
+    {
+      "ref": "refs/heads/auto/153-slice3a-20261205",
+      "tip": "543a5b3aa606dbf11aa9c4babd81c44d32fc067a"
+    },
+    {
+      "ref": "refs/heads/auto/153-slice3b-20261205",
+      "tip": "3c6202613a66484419edeea050c94cc17e229534"
+    },
+    {
+      "ref": "refs/heads/auto/153-slice3c-20261208",
+      "tip": "ca12b33a883579600fca07350ff86162ec3c1dc6"
+    },
+    {
+      "ref": "refs/heads/auto/153-slice3d-20261208",
+      "tip": "7c99ff1a5027c3033b737c40c8e1a4bf2df1897d"
+    },
+    {
+      "ref": "refs/heads/auto/153-takeover-service-20261205",
+      "tip": "8ae648d2e9812f3aca0a17f10c09266dd9cbb46e"
+    },
+    {
+      "ref": "refs/heads/auto/153-v25-e2e-20261212",
+      "tip": "dbc24010f500f9fcc1393e728ec8d190ebd5e083"
+    },
+    {
+      "ref": "refs/heads/auto/161-publication-plan-20261123",
+      "tip": "9db76f52683cb299f22c8ac5dd50a58721009a43"
+    },
+    {
+      "ref": "refs/heads/auto/161-read-projection-20261123",
+      "tip": "0101ef9839596ffab1354d9ac159c3a79973b06f"
+    },
+    {
+      "ref": "refs/heads/auto/161-unreferenced-report-20261123",
+      "tip": "880822fe4232ec99707b4662af7a28e10de47d01"
+    },
+    {
+      "ref": "refs/heads/auto/161-v23-maintenance-20261127",
+      "tip": "d4be1afae03cc2a9661821ff68e4e2bd731215c7"
+    },
+    {
+      "ref": "refs/heads/auto/161-v23-object-refs-20261127",
+      "tip": "896a5437482569dfbc366939e4f819f812a8a438"
+    },
+    {
+      "ref": "refs/heads/auto/161-v23-write-path-rebase-20261202",
+      "tip": "4a49184316a8ab546d9f40ee3d19840de2dd62e1"
+    },
+    {
+      "ref": "refs/heads/auto/161-version-authority-20261123",
+      "tip": "59a4b9b806fe4413ae8a8b9e6180ab40e279f4d5"
+    },
+    {
+      "ref": "refs/heads/auto/177-realdata-stage1-20261122",
+      "tip": "d19961f06e6d064469ff9a9e7eff8fdebb6f78d7"
+    },
+    {
+      "ref": "refs/heads/auto/178-relationship-canvas-20261122",
+      "tip": "18445e89c53ba4527a1a9e118bef106f1e3004ae"
+    },
+    {
+      "ref": "refs/heads/auto/179-inspector-stage1-20261122",
+      "tip": "a5446cdad45b1effc3ff32cf0c147fed86c12e45"
+    },
+    {
+      "ref": "refs/heads/auto/180-taskflow-stage1-20261122",
+      "tip": "4c54c9b70cb48aeb45492ca23cd76386c7c5e6dd"
+    },
+    {
+      "ref": "refs/heads/auto/314-tla-model-20261124-v2",
+      "tip": "0d3fc636e77be00e4d409d6fe05982bc7b6d7410"
+    },
+    {
+      "ref": "refs/heads/auto/314-tla-r4-20261124",
+      "tip": "f1c94db26ff089c162c8dc9ad2e7614b8178b05d"
+    },
+    {
+      "ref": "refs/heads/auto/368-tev1-contracts-20261212",
+      "tip": "517ae06082fcc28d28b38462588d195d43957e1e"
+    },
+    {
+      "ref": "refs/heads/auto/368-tev1-r2-schema-20261212",
+      "tip": "12007ccfc75658ce0eda71db1c3db207d0e09641"
+    },
+    {
+      "ref": "refs/heads/auto/368-tev1-r3-guard-20261212",
+      "tip": "8cc00d6f03143302386f9e06c9adfce6011c0d0d"
+    },
+    {
+      "ref": "refs/heads/auto/368-tev1-r4-contracts-20261212",
+      "tip": "d7b31f502c3d3dafdb1c3c309df324da9b1f382e"
+    },
+    {
+      "ref": "refs/heads/auto/369-tev2-control-20261212",
+      "tip": "56373d3b512b9cd8da5b7b580b69babd3efea7ee"
+    },
+    {
+      "ref": "refs/heads/auto/369-tev2-r2-20261212",
+      "tip": "247d7be431ff51440aad10336681692aaf2284a3"
+    },
+    {
+      "ref": "refs/heads/auto/370-tev3-plan-20261212",
+      "tip": "9393baf20816ba4e51873530781b79544ebbb529"
+    },
+    {
+      "ref": "refs/heads/auto/371-tev4-after-digest-20261212",
+      "tip": "aa8947f736f2f226e9509c6c46fcd9bb6fecfe5b"
+    },
+    {
+      "ref": "refs/heads/auto/383-tev6-create-index-20261212",
+      "tip": "ba143f9024c637266d0abe0a415f641aaa39fe51"
+    },
+    {
+      "ref": "refs/heads/auto/383-tev6b-completion-r2-20261212",
+      "tip": "77ef7332f69b93fb01ca8f77f24733a04c5fc89a"
+    },
+    {
+      "ref": "refs/heads/auto/local-ci-20261120",
+      "tip": "d4816c61ca8d48f30eed756a951b1f7d0c944e94"
+    },
+    {
+      "ref": "refs/heads/auto/local-linux-docker-20261121",
+      "tip": "c7c0e495f4688d9e0740808a350ea95f69f39f98"
+    },
+    {
+      "ref": "refs/heads/auto/p01-collab-realdata-20261122",
+      "tip": "0c6f11b628d3a3ee5acbb80681513c258d4e3e37"
+    },
+    {
+      "ref": "refs/heads/ci/remove-cloud-ci-20261212",
+      "tip": "e370e16f2dfd3ee76764c23f06c19e96a0799707"
+    },
+    {
+      "ref": "refs/heads/ci/remove-macos-runner-20261202",
+      "tip": "e55deed1effae7c3f4572ab3aba7ca48e9fe6f0f"
+    },
+    {
+      "ref": "refs/heads/docs/workflow-local-hy4-20261212",
+      "tip": "39eda5a8d47efd630c4b56326161b3149681808f"
+    },
+    {
+      "ref": "refs/heads/fix/153-takeover-plan-contract-20261212",
+      "tip": "27a220077bba75a5c29a6803946f7cd1fa1c7540"
+    },
+    {
+      "ref": "refs/heads/fix/153-takeover-plan-digest-20261212",
+      "tip": "6aa40b44d6edeefd4d50c89254a93a951acde210"
+    }
+  ],
+  "owner_id": 137158171,
+  "repository": "gbcdby/boardroom",
+  "repository_id": 1428690613
+}

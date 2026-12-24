@@ -1,0 +1,69 @@
+name: Archive and clean approved historical branch batches
+
+on:
+  issues:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    # Independent fixed owner control #540. No issue input determines refs.
+    # Owner triggers each reviewed manifest version once, then retires it.
+    if: >-
+      ${{ github.repository_id == '1428690613' && github.repository == 'gbcdby/boardroom' &&
+          github.ref == 'refs/heads/main' && github.actor == 'gbcdby' &&
+          github.actor_id == '137158171' && github.triggering_actor == 'gbcdby' && github.run_attempt == '1' &&
+          github.event.sender.id == 137158171 && github.event.sender.login == 'gbcdby' &&
+          github.event.action == 'closed' && github.event.issue.state == 'closed' &&
+          github.event.issue.state_reason == 'completed' && github.event.issue.number == 540 &&
+          format('{0}', github.event.issue.id) == '7255975928' &&
+          github.event.issue.user.id == 137158171 && github.event.issue.user.login == 'gbcdby' }}
+    permissions:
+      contents: write
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        batch: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    concurrency:
+      group: historical-branch-cleanup-${{ matrix.batch }}
+      cancel-in-progress: false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      HISTORICAL_BATCH: ${{ matrix.batch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact owner event and recoverable manifest batch
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/ci/historical-branch-cleanup.py prepare
+      - name: Upload verified complete batch archive before deletion
+        id: archive
+        if: ${{ success() && steps.prepare.outputs.eligible == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: historical-branch-batch-${{ github.run_id }}-${{ matrix.batch }}
+          path: ${{ runner.temp }}/boardroom-historical-cleanup/archive/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+      - name: Recheck and independently restore batch before exact lease deletion
+        if: ${{ success() && steps.prepare.outputs.eligible == 'true' && steps.archive.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SELECTION_SHA256: ${{ steps.prepare.outputs.selection_sha256 }}
+          ARCHIVE_ID: ${{ steps.archive.outputs.artifact-id }}
+          ARCHIVE_DIGEST: ${{ steps.archive.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/historical-branch-cleanup.py delete
