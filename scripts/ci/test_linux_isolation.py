@@ -188,7 +188,7 @@ class WholeSuiteBudgetContracts(unittest.TestCase):
 class WholeSuitePartitionContracts(unittest.TestCase):
     root = Path(ci.__file__).resolve().parents[2]
     support_files = ('test-execution-reporter.mjs', 'test-process-observer.mjs', 'test-discovery.mjs',
-                     'linux-test-partitions.mjs', 'linux-test-weights.json', 'run-linux-partition.mjs')
+                     'linux-test-partitions.mjs', 'linux-test-weights.json', 'run-linux-partition.mjs', 'retired-local-ci.mjs')
 
     def workflow(self):
         # 云端 CI 已移除：workflow 不存在时返回 None，调用方据此跳过配置契约断言。
@@ -200,6 +200,19 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         result = subprocess.run(['node', '--input-type=module', '-e', code], cwd=self.root,
                                 capture_output=True, text=True, timeout=10, check=True)
         return json.loads(result.stdout)
+
+    def synthetic_partition_argv(self, root, partition):
+        # Only generated temporary marker fixtures, never the actual repository
+        # suite. The old executable partition route is retired; keep the pure
+        # discovery/observer behavior contract independently of that route.
+        self.assertNotEqual(root.resolve(), self.root.resolve())
+        self.assertIn('boardroom-', str(root))
+        record = json.loads((root / '.agent-output/linux-ci-isolation/full-suite/test-scheduler.json').read_text())
+        self.assertEqual(record['partition'], partition)
+        self.assertTrue(record['selectedEntries'])
+        args = ([f'--test-shard={partition}', 'tests/**/*.test.ts']
+                if record['selectionMode'] == 'native-glob' else record['selectedEntries'])
+        return ['node', '--test', '--test-concurrency=1', *args]
 
     def test_all_balanced_partitions_cover_the_original_glob_once_and_keep_failure(self):
         names = [f'tests/file-{i:02d}.test.ts' for i in range(48)] + ['tests/nested/a.test.ts', 'tests/nested/b.test.ts']
@@ -225,8 +238,12 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                                       cwd=root, env=env, capture_output=True, text=True, timeout=10)
             subprocess.run(['node', 'scripts/ci/test-discovery.mjs'], cwd=root, env=env,
                            capture_output=True, text=True, timeout=10, check=True)
-            actual = subprocess.run(['node', 'scripts/ci/run-linux-partition.mjs', '1/16'], cwd=root, env=env,
+            actual = subprocess.run(self.synthetic_partition_argv(root, '1/16'), cwd=root, env=env,
                                     capture_output=True, text=True, timeout=10)
+            retired = subprocess.run(['node', 'scripts/ci/run-linux-partition.mjs', '1/16'], cwd=root, env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(retired.returncode, 2)
+            self.assertIn('RETIRED/NOT_RUN', retired.stderr)
             for result in (original, actual):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('ERR_INVALID_MODULE_SPECIFIER', result.stdout)
@@ -267,7 +284,7 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                 evidence = root / '.agent-output/linux-ci-isolation/full-suite'
                 discovery = json.loads((evidence / 'test-scheduler.json').read_text())
                 self.assertEqual(discovery['entries'], sorted(names))
-                actual = subprocess.run(['node', 'scripts/ci/run-linux-partition.mjs', f'{index}/16'],
+                actual = subprocess.run(self.synthetic_partition_argv(root, f'{index}/16'),
                     cwd=root, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(actual.returncode, 0, actual.stdout + actual.stderr)
                 entries = actual_log.read_text().splitlines()
@@ -283,8 +300,8 @@ class WholeSuitePartitionContracts(unittest.TestCase):
         import shutil
         package = json.loads((self.root / 'package.json').read_text())
         scripts = package['scripts']
-        self.assertEqual(scripts['test'], 'node --test "tests/**/*.test.ts"')
-        self.assertEqual(scripts['test:ci:linux'], 'node --test --test-concurrency=4 "tests/**/*.test.ts"')
+        self.assertEqual(scripts['test'], 'node scripts/ci/retired-local-ci.mjs')
+        self.assertEqual(scripts['test:ci:linux'], 'node scripts/ci/retired-local-ci.mjs')
         with tempfile.TemporaryDirectory(prefix='boardroom-partition-proof-') as directory:
             selected, codes, receipts = [], [], []
             for index in range(1, 17):
@@ -322,7 +339,8 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                                            capture_output=True, text=True, timeout=10)
                 self.assertEqual(discovery.returncode, 0, discovery.stderr)
                 self.assertEqual(json.loads(discovery.stdout)['discovered'], len(names))
-                result = subprocess.run(shlex.split(script), cwd=root, env=env,
+                synthetic_argv = self.synthetic_partition_argv(root, f'{index}/16')
+                result = subprocess.run(synthetic_argv, cwd=root, env=env,
                                         capture_output=True, text=True, timeout=30)
                 self.assertIn(result.returncode, (0, 1), result.stderr)
                 entries = log.read_text().splitlines()
@@ -381,14 +399,14 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                 self.assertEqual(reporter_events[0]['event'], 'reporter-ready')
                 self.assertEqual(reporter_events[-1]['event'], 'reporter-end')
                 self.assertTrue(reporter_events[-1]['sourceEnded'])
-                receipts.append({'partition': f'{index}/16', 'command': script, 'exit': result.returncode,
+                receipts.append({'partition': f'{index}/16', 'command': synthetic_argv, 'exit': result.returncode,
                                  'entries': entries, 'maxActive': maximum, 'intervals': events})
             self.assertEqual(sorted(codes), [0] * 15 + [1])
             self.assertEqual(set.union(*selected), set(names))
             for left in range(16):
                 for right in range(left + 1, 16):
                     self.assertFalse(selected[left] & selected[right])
-            print(json.dumps({'proof': 'actual-balanced-sixteen-partitions', 'files': len(names), 'receipts': receipts}))
+            print(json.dumps({'proof': 'synthetic-historical-sixteen-partition-selection', 'files': len(names), 'receipts': receipts}))
 
     def test_fixed_partition_input_and_nested_node_scope(self):
         for index in range(1, 17):
@@ -462,12 +480,12 @@ class WholeSuitePartitionContracts(unittest.TestCase):
             env['PATH'] = os.environ['PATH']
             subprocess.run(['node', str(observer / 'test-discovery.mjs')], cwd=root, env=env,
                            capture_output=True, text=True, timeout=10, check=True)
-            result = subprocess.run(shlex.split(scripts['test:ci:linux:1of16']), cwd=root, env=env,
+            result = subprocess.run(self.synthetic_partition_argv(root, '1/16'), cwd=root, env=env,
                                     capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(sorted((root / 'nested.txt').read_text().splitlines()), ['a', 'b'])
 
-    def test_partition_runner_rejects_missing_changed_or_empty_selection_without_running_tests(self):
+    def test_retired_partition_runner_rejects_every_selection_without_running_tests(self):
         import shutil
         with tempfile.TemporaryDirectory(prefix='boardroom-partition-rejection-') as directory:
             for scenario in ('missing', 'added-file', 'omitted-file', 'weights', 'candidate', 'partition', 'empty'):
@@ -500,8 +518,9 @@ class WholeSuitePartitionContracts(unittest.TestCase):
                         env['BOARDROOM_CI_TEST_PARTITION'] = '2/16'
                     result = subprocess.run(['node', 'scripts/ci/run-linux-partition.mjs', partition], cwd=root, env=env,
                                             capture_output=True, text=True, timeout=10)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertFalse(marker.exists(), 'invalid selection must fail before Node runs tests')
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn('RETIRED/NOT_RUN', result.stderr)
+                    self.assertFalse(marker.exists(), 'retired selection must fail before Node runs tests')
 
     def test_hosted_frontend_accepts_only_the_fixed_workflow_job_and_entry_pairs(self):
         workflow = self.workflow()
@@ -929,9 +948,9 @@ class LauncherContracts(unittest.TestCase):
             "node scripts/ci/test-discovery.mjs\n"
             "npm run test:ci:linux 2>&1 | tee .agent-output/linux-ci-isolation/full-suite/full-suite.tap")
         package = json.loads((Path(ci.__file__).resolve().parents[2] / 'package.json').read_text())
-        self.assertEqual(package['scripts']['test'], 'node --test "tests/**/*.test.ts"')
+        self.assertEqual(package['scripts']['test'], 'node scripts/ci/retired-local-ci.mjs')
         self.assertEqual(package['scripts']['test:ci:linux'],
-                         'node --test --test-concurrency=4 "tests/**/*.test.ts"')
+                         'node scripts/ci/retired-local-ci.mjs')
         for entry in ('sqlite', 'full-suite'):
             env = ci.child_environment(self.request(entry), Path('/owned/stage'))
             self.assertEqual(env['GITHUB_WORKSPACE'], '/owned/stage/work/workspace')

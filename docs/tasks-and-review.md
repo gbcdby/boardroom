@@ -68,7 +68,7 @@ v16 为任务追加 `delivery_kind`、`acceptance_text` 和 `acceptance_source`�
 
 ## 验证与真实模型门槛
 
-`npm test` 覆盖状态、权限、隔离、事务、并发及生命周期；配置 `AGENT_STUDIO_PG_TEST_URL` 后执行真实 PostgreSQL 用例。`npm run e2e:tasks` 使用真实 HTTP、MCP SDK、Git 与数据库跑创建→通知→候选→两轴 CAS→裁决→覆盖，以及成员停用/移除后的重开待办→改派→开始。其报告明确为协议夹具，**不计作 AC-REVIEW-04 真实模型评审**。
+历史混合 `npm test` 覆盖状态、权限、隔离、事务、并发及生命周期，现已退役。真实 PostgreSQL 用例按已独立资格验证的固定专项执行，使用本次独占的 `AGENT_STUDIO_PG_TEST_URL`；未执行项 NOT_RUN。`npm run e2e:tasks` 使用真实 HTTP、MCP SDK、Git 与数据库跑创建→通知→候选→两轴 CAS→裁决→覆盖，以及成员停用/移除后的重开待办→改派→开始。其报告明确为协议夹具，**不计作 AC-REVIEW-04 真实模型评审**。
 
 在已登录、可以正常执行模型的 Codex CLI 环境，可将 `read_task` 或 HTTP 详情保存为 JSON，再执行：
 
