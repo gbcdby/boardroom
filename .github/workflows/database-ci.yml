@@ -23,6 +23,40 @@ on:
         required: false
         default: false
 
+      candidate_mode:
+        description: '仅所有者手动运行同仓库测试候选的固定 PostgreSQL 专项'
+        type: boolean
+        required: false
+        default: false
+      candidate_preset:
+        description: '候选 PG 专项（非完整 Linux/Chromium/SDK 矩阵）'
+        type: choice
+        required: false
+        default: maintenance-pg-regressions
+        options:
+          - maintenance-pg-regressions
+          - maintenance-ready-readonly
+      candidate_pr:
+        description: '当前 open PR 编号'
+        type: string
+        required: false
+        default: ''
+      candidate_head:
+        description: '当前 PR 完整 head SHA'
+        type: string
+        required: false
+        default: ''
+      candidate_base:
+        description: '当前可信 main 完整 base SHA'
+        type: string
+        required: false
+        default: ''
+      candidate_tree:
+        description: '候选完整 tree SHA'
+        type: string
+        required: false
+        default: ''
+
   issues:
     types: [closed]
 
@@ -33,7 +67,7 @@ concurrency:
   # Unrelated Issue closures must not replace the queued authorized run.
   group: >-
     ${{ github.repository_id == '1428690613' &&
-        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true) ||
+        ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.browser_preview != true && inputs.candidate_mode != true) ||
         (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
         github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
         github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -43,12 +77,370 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  candidate-scope:
+    name: 候选 PostgreSQL · 核对所有者与不可变 PR
+    # 冲突/错误输入必须失败而非把其它 job 跳过后得到假绿。
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true }}
+    permissions:
+      contents: read
+      pull-requests: read
+    cache-mode: none
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      receipt: ${{ steps.admission.outputs.receipt }}
+      subject_sha: ${{ steps.admission.outputs.subject_sha }}
+      subject_tree: ${{ steps.admission.outputs.subject_tree }}
+      preset: ${{ steps.admission.outputs.preset }}
+    steps:
+      - name: 平台请求身份必须真实有效
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gbcdby/boardroom
+          test "$GITHUB_REPOSITORY_ID" = 1428690613
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR_ID" = 137158171
+          test "$GITHUB_ACTOR" = gbcdby
+          test "$GITHUB_TRIGGERING_ACTOR" = gbcdby
+
+      - name: 仅检出触发时的可信控制器
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          path: ci-controller
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Runner 2.338.2 仅在 Node action 中注入有效 ACTIONS_CACHE_MODE；
+      # controller 代码已固定检出，拒绝缺失或不同的实际值，不使用 shell 伪造。
+      - name: 在准入前验证 runner 有效缓存隔离
+        uses: ./ci-controller/.github/actions/assert-cache-mode
+
+      - name: 核对固定 preset、同仓库 PR 和精确主线/候选身份
+        id: admission
+        timeout-minutes: 2
+        working-directory: ci-controller
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          receipt="$RUNNER_TEMP/boardroom-candidate-admission.json"
+          python3 -I -B scripts/ci/candidate_admission.py > "$receipt"
+          test "$(wc -l < "$receipt")" -eq 1
+          test "$(wc -c < "$receipt")" -le 4096
+          subject_sha=$(jq -er '.subject_sha | strings' "$receipt")
+          subject_tree=$(jq -er '.subject_tree | strings' "$receipt")
+          preset=$(jq -er '.preset | strings' "$receipt")
+          [[ "$subject_sha" =~ ^[0-9a-f]{40}$ && "$subject_tree" =~ ^[0-9a-f]{40}$ ]]
+          case "$preset" in maintenance-pg-regressions|maintenance-ready-readonly) ;; *) exit 1 ;; esac
+          printf 'receipt=%s\nsubject_sha=%s\nsubject_tree=%s\npreset=%s\n' \
+            "$(cat "$receipt")" "$subject_sha" "$subject_tree" "$preset" >> "$GITHUB_OUTPUT"
+
+  candidate-pg:
+    name: 候选 PostgreSQL · 专属 UID 固定专项
+    needs: candidate-scope
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && needs.candidate-scope.result == 'success' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    cache-mode: none
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        # C3 只能使用自身创建的私有 16.15 cluster，不启动此例行 regression 服务。
+        image: ${{ needs.candidate-scope.outputs.preset == 'maintenance-pg-regressions' && 'postgres@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663' || '' }}
+        env:
+          POSTGRES_USER: boardroom
+          POSTGRES_PASSWORD: boardroom-ci-only
+          POSTGRES_DB: boardroom_ci
+          POSTGRES_INITDB_ARGS: --set=autovacuum=off --set=max_prepared_transactions=8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U boardroom -d boardroom_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: 核对真实平台专属 job
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_JOB" = candidate-pg
+
+      - name: 独立检出可信控制器
+        id: controller_checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ github.sha }}
+          path: ci-controller
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 在重新准入和候选检出前验证 runner 有效缓存隔离
+        uses: ./ci-controller/.github/actions/assert-cache-mode
+
+      - name: 重新准入并逐字节核对前置回执
+        id: initial_admission
+        timeout-minutes: 2
+        working-directory: ci-controller
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_ADMISSION: ${{ needs.candidate-scope.outputs.receipt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          receipt="$RUNNER_TEMP/boardroom-candidate-admission.json"
+          expected="$RUNNER_TEMP/boardroom-candidate-expected.json"
+          printf '%s\n' "$EXPECTED_ADMISSION" > "$expected"
+          python3 -I -B scripts/ci/candidate_admission.py > "$receipt"
+          cmp --silent "$expected" "$receipt"
+
+      - name: 只检出已准入的不可变测试候选
+        id: candidate_checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: gbcdby/boardroom
+          ref: ${{ needs.candidate-scope.outputs.subject_sha }}
+          path: ci-candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 候选树、祖先、测试白名单与文件模式须在任何候选活动前通过
+        id: verify_candidate
+        shell: bash
+        env:
+          PRESET: ${{ needs.candidate-scope.outputs.preset }}
+        run: |
+          set -euo pipefail
+          python3 -I -B "$GITHUB_WORKSPACE/ci-controller/scripts/ci/linux_isolation.py" "$PRESET" --verify-candidate
+
+      - name: 准备 Node.js 24（不得使用缓存）
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+
+      - name: 仅从可信控制器构建依赖，复制实际字节而非共享链接
+        id: trusted_build
+        working-directory: ci-controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          node --test scripts/ci/test-candidate-pg-workflow.mjs
+          test -d node_modules
+          test ! -L node_modules
+          for item in node_modules dist build; do
+            test ! -e "../ci-candidate/$item"
+            test ! -L "../ci-candidate/$item"
+            if [ -d "$item" ]; then
+              test ! -L "$item"
+              cp -a -- "$item" "../ci-candidate/$item"
+              test -d "../ci-candidate/$item"
+              test ! -L "../ci-candidate/$item"
+            fi
+          done
+
+      - name: 仅从可信控制器私有解包签名 PostgreSQL 16.15 工具
+        id: pg_restart_tools
+        working-directory: ci-controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pgdg.asc"
+          fingerprint=$(gpg --show-keys --with-colons "$RUNNER_TEMP/pgdg.asc" | awk -F: '$1=="fpr" && !seen++ {print $10}')
+          test "$fingerprint" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /etc/apt/keyrings/boardroom-pgdg.asc
+          echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/boardroom-pgdg.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main' |
+            sudo tee /etc/apt/sources.list.d/boardroom-pgdg-archive.list >/dev/null
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/boardroom-pgdg-archive.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+          bash scripts/prepare-ci-pg16-tools.sh
+
+      - name: 核对 regression 专属 PostgreSQL 16.16 服务
+        if: ${{ needs.candidate-scope.outputs.preset == 'maintenance-pg-regressions' }}
+        working-directory: ci-controller
+        env:
+          BOARDROOM_CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: node scripts/ci/verify-pg-fixture.mjs
+
+      - name: 执行前再次验证 runner 有效缓存隔离
+        uses: ./ci-controller/.github/actions/assert-cache-mode
+
+      - name: 执行前再次从可信控制器验证精确 PR 与主线未改变
+        id: before_launch
+        timeout-minutes: 2
+        working-directory: ci-controller
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fresh="$RUNNER_TEMP/boardroom-candidate-before-launch.json"
+          python3 -I -B scripts/ci/candidate_admission.py > "$fresh"
+          cmp --silent "$RUNNER_TEMP/boardroom-candidate-admission.json" "$fresh"
+
+      - name: 运行固定 PostgreSQL 维护回归专项（仅专用服务）
+        id: regressions
+        if: ${{ needs.candidate-scope.outputs.preset == 'maintenance-pg-regressions' }}
+        shell: bash
+        timeout-minutes: 18
+        env:
+          AGENT_STUDIO_PG_RESTART_BIN: ${{ steps.pg_restart_tools.outputs.bin }}
+          AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:5432/boardroom_ci
+        run: |
+          set -euo pipefail
+          python3 -I -B "$GITHUB_WORKSPACE/ci-controller/scripts/ci/linux_isolation.py" maintenance-pg-regressions
+
+      - name: 运行固定 C3 只读就绪复验（无服务 DSN）
+        id: readonly
+        if: ${{ needs.candidate-scope.outputs.preset == 'maintenance-ready-readonly' }}
+        shell: bash
+        timeout-minutes: 18
+        env:
+          AGENT_STUDIO_PG_RESTART_BIN: ${{ steps.pg_restart_tools.outputs.bin }}
+        run: |
+          set -euo pipefail
+          test -z "${AGENT_STUDIO_PG_TEST_URL+x}"
+          python3 -I -B "$GITHUB_WORKSPACE/ci-controller/scripts/ci/linux_isolation.py" maintenance-ready-readonly
+
+      - name: 无条件使用可信控制器清理本 job 的专属 UID、进程及 staging
+        id: cleanup
+        # 入口未启动时无资源需要此 launcher；已成功检出控制器后必须执行收尾，
+        # 不依赖候选 checkout、有效准入回执或者正向测试结果。
+        if: ${{ always() && steps.controller_checkout.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 3
+        run: python3 -I -B "$GITHUB_WORKSPACE/ci-controller/scripts/ci/linux_isolation.py" cleanup
+
+      - name: 仅在归属资源已清理后重新验证未变化候选，逐字节核对终局回执
+        id: terminal_admission
+        if: ${{ always() && !cancelled() && steps.cleanup.outcome == 'success' && steps.before_launch.outcome == 'success' }}
+        timeout-minutes: 2
+        working-directory: ci-controller
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fresh="$RUNNER_TEMP/boardroom-candidate-terminal.json"
+          python3 -I -B scripts/ci/candidate_admission.py > "$fresh"
+          cmp --silent "$RUNNER_TEMP/boardroom-candidate-admission.json" "$fresh"
+
+      - name: 固定专项必须实际执行且通过，证据和终局均不可缺失
+        id: positive_gate
+        shell: bash
+        env:
+          PRESET: ${{ needs.candidate-scope.outputs.preset }}
+          SUBJECT_SHA: ${{ needs.candidate-scope.outputs.subject_sha }}
+          SUBJECT_TREE: ${{ needs.candidate-scope.outputs.subject_tree }}
+          REGRESSION_RESULT: ${{ steps.regressions.outcome }}
+          READONLY_RESULT: ${{ steps.readonly.outcome }}
+          CLEANUP_RESULT: ${{ steps.cleanup.outcome }}
+          TERMINAL_RESULT: ${{ steps.terminal_admission.outcome }}
+        run: |
+          set -euo pipefail
+          test "$CLEANUP_RESULT" = success
+          test "$TERMINAL_RESULT" = success
+          case "$PRESET" in
+            maintenance-pg-regressions)
+              test "$REGRESSION_RESULT" = success
+              test "$READONLY_RESULT" = skipped
+              files=(maintenance-backup-lifecycle-postgres.test.ts maintenance-control-sql-postgres.test.ts
+                maintenance-controller-history-postgres.test.ts maintenance-mutex-heartbeat-postgres.test.ts
+                maintenance-source-facts-postgres.test.ts maintenance-mutex-lifecycle-postgres.test.ts
+                maintenance-source-audit-postgres.test.ts maintenance-source-lock-lifecycle-postgres.test.ts)
+              ;;
+            maintenance-ready-readonly)
+              test "$READONLY_RESULT" = success
+              test "$REGRESSION_RESULT" = skipped
+              files=(maintenance-ready-revalidation-postgres.acceptance.ts)
+              ;;
+            *) exit 1 ;;
+          esac
+          dir="ci-candidate/.agent-output/linux-ci-isolation/$PRESET"
+          for file in "${files[@]}"; do
+            test -s "$dir/candidate-tap/$file.tap"
+          done
+          expected=$(printf 'tests/%s\n' "${files[@]}" | jq -Rn '[inputs] | sort')
+          jq -e --arg preset "$PRESET" --arg sha "$SUBJECT_SHA" --arg tree "$SUBJECT_TREE" \
+            --slurpfile admitted "$RUNNER_TEMP/boardroom-candidate-admission.json" --argjson expected "$expected" \
+            '.entry == $preset and .candidate == $sha and .tree == $tree and .command_exit == 0 and
+              .exit_code == 0 and .setup_complete == true and .cleanup_complete == true and .errors == [] and
+              (.candidate_admission == $admitted[0]) and (.candidate_tap | type == "object" and keys == $expected)' \
+            "$dir/lifecycle.json"
+          for file in "${files[@]}"; do
+            tap="$dir/candidate-tap/$file.tap"
+            actual_sha=$(sha256sum -- "$tap")
+            actual_sha=${actual_sha%% *}
+            actual_bytes=$(wc -c < "$tap" | tr -d '[:space:]')
+            jq -e --arg path "tests/$file" --arg sha "$actual_sha" --argjson bytes "$actual_bytes" \
+              '.candidate_tap[$path] | .sha256 == $sha and .bytes == $bytes and .tests > 0 and .pass == .tests and
+                .fail == 0 and .cancelled == 0 and .skipped == 0 and .todo == 0' "$dir/lifecycle.json"
+          done
+          jq -e --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '.status == "PASS" and .errors == [] and .run_id == $run and .attempt == $attempt and
+              (.checked_entries | sort) == ["maintenance-pg-regressions","maintenance-ready-readonly"]' \
+            ci-controller/.agent-output/linux-ci-isolation/final-cleanup.json
+
+      - name: 保存已核验候选的有限准入、原生 TAP、生命周期和清理证据
+        # 不从未通过路径白名单或清理失败的候选收集可变文件。
+        if: ${{ always() && steps.verify_candidate.outcome == 'success' && steps.cleanup.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: boardroom-candidate-pg-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/boardroom-candidate-admission.json
+            ${{ runner.temp }}/boardroom-candidate-before-launch.json
+            ${{ runner.temp }}/boardroom-candidate-terminal.json
+            ci-controller/.agent-output/linux-ci-isolation/final-cleanup.json
+            ci-controller/.agent-output/maintenance-native-diagnostics/pg-fixture/receipt.json
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/lifecycle.json
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/launcher-transport.json
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/launcher-error.json
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/child-identity.json
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/bootstrap-access.json
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-backup-lifecycle-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-control-sql-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-controller-history-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-mutex-heartbeat-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-facts-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-mutex-lifecycle-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-audit-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-lock-lifecycle-postgres.test.ts.tap
+            ci-candidate/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-ready-revalidation-postgres.acceptance.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/lifecycle.json
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-backup-lifecycle-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-control-sql-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-controller-history-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-mutex-heartbeat-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-facts-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-mutex-lifecycle-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-audit-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-source-lock-lifecycle-postgres.test.ts.tap
+            ci-controller/.agent-output/linux-ci-isolation/${{ needs.candidate-scope.outputs.preset }}/candidate-tap/maintenance-ready-revalidation-postgres.acceptance.ts.tap
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   dispatch-scope:
     name: 核对触发身份与候选分支
     # 不可信 Issue 的事件在 job 调度前跳过，不分配 runner。所有其它 job 依赖本门。
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true) ||
+          ((github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true) ||
            (github.event_name == 'issues' && github.ref == 'refs/heads/main' &&
             github.event.action == 'closed' && github.event.issue.state_reason == 'completed' &&
             github.event.issue.number == 390 && format('{0}', github.event.issue.id) == '7078908726' &&
@@ -77,7 +469,7 @@ jobs:
     name: 核对浏览器预览入口
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true }}
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -124,7 +516,7 @@ jobs:
     name: 浏览器预览 · 依赖准备
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
           needs.browser-preview-scope.result == 'success' }}
@@ -298,7 +690,7 @@ jobs:
     name: 浏览器预览 · PostgreSQL Chromium
     if: >-
       ${{ github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' &&
           needs.browser-preview-scope.result == 'success' && needs.browser-preview-producer.result == 'success' }}
@@ -619,7 +1011,7 @@ jobs:
     name: 浏览器预览 · 本轮结果
     if: >-
       ${{ !cancelled() && github.repository_id == '1428690613' &&
-          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true &&
+          github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true &&
           github.ref == 'refs/heads/main' && github.actor_id == '137158171' &&
           github.actor == 'gbcdby' && github.triggering_actor == 'gbcdby' }}
     needs: [browser-preview-scope, browser-preview-producer, browser-preview-consumer]

@@ -8,6 +8,9 @@ import YAML from "yaml";
 
 const workflow = YAML.parse(readFileSync(new URL("../.github/workflows/database-ci.yml", import.meta.url), "utf8"));
 const gate = workflow.jobs["dispatch-scope"];
+const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true }}";
+const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && needs.candidate-scope.result == 'success' }}";
+
 test("only the designated owner close event can allocate a runner through the Issue entry", () => {
   assert.deepEqual(Object.keys(workflow.on).sort(), ["issues", "workflow_dispatch"]);
   assert.deepEqual(workflow.on.issues.types, ["closed"]);
@@ -30,6 +33,18 @@ test("only the designated owner close event can allocate a runner through the Is
   for (const [id, job] of Object.entries(workflow.jobs) as [string, { needs?: string | string[]; if?: string }][]) {
     if (id === "dispatch-scope") continue;
     if (id === "browser-preview-scope" || id === "browser-preview-producer" || id === "browser-preview-consumer" || id === "browser-preview-aggregate") continue;
+    // The independent PG candidate lane is not an Issue path. Allow only these
+    // exact two jobs with fixed manual-mode conditions; no generic exception.
+    if (id === "candidate-scope") {
+      assert.equal(job.needs, undefined, id);
+      assert.equal(job.if, candidateScopeIf, id);
+      continue;
+    }
+    if (id === "candidate-pg") {
+      assert.equal(job.needs, "candidate-scope", id);
+      assert.equal(job.if, candidatePgIf, id);
+      continue;
+    }
     assert.ok([job.needs].flat().includes("dispatch-scope"), id);
     if (job.if?.includes("always()") || job.if?.includes("!cancelled()")) {
       assert.ok(job.if.includes("needs.dispatch-scope.result == 'success'"), id);
@@ -40,6 +55,13 @@ test("only the designated owner close event can allocate a runner through the Is
   assert.deepEqual(workflow.jobs["browser-preview-consumer"].needs, ["browser-preview-scope", "browser-preview-producer"]);
   assert.deepEqual(workflow.jobs["browser-preview-aggregate"].needs, ["browser-preview-scope", "browser-preview-producer", "browser-preview-consumer"]);
   assert.match(workflow.jobs["macos-native"].if, /event_name == 'workflow_dispatch'/);
+  assert.ok(workflow.jobs["candidate-scope"]);
+  assert.ok(workflow.jobs["candidate-pg"]);
+  assert.match(gate.if, /github.event_name == 'workflow_dispatch' && inputs.browser_preview != true && inputs.candidate_mode != true/);
+  assert.match(workflow.concurrency.group, /inputs.browser_preview != true && inputs.candidate_mode != true/);
+  for (const id of ["browser-preview-scope", "browser-preview-producer", "browser-preview-consumer", "browser-preview-aggregate"]) {
+    assert.match(workflow.jobs[id].if, /github.event_name == 'workflow_dispatch' && inputs.browser_preview == true && inputs.candidate_mode != true/, id);
+  }
 });
 
 test("scope script accepts the explicit owner request and rejects altered platform events", t => {
@@ -75,5 +97,63 @@ test("scope script accepts the explicit owner request and rejects altered platfo
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// This small truth table describes only the exact, typed predicates fixed above.
+// It is a local workflow contract, not a claim that hosted jobs were allocated.
+test("candidate selection requires typed manual mode and a successful independent scope", () => {
+  assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.type, "boolean");
+  assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.default, false);
+  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) \}\}$/.exec(workflow.jobs["candidate-scope"].if);
+  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
+  assert.ok(scope && pg);
+  for (const [event, mode, result, allowScope, allowPg] of [
+    ["workflow_dispatch", true, "success", true, true],
+    ["workflow_dispatch", true, "failure", true, false],
+    ["workflow_dispatch", true, "skipped", true, false],
+    ["workflow_dispatch", true, "cancelled", true, false],
+    ["workflow_dispatch", false, "success", false, false],
+    ["workflow_dispatch", undefined, "success", false, false],
+    ["issues", true, "success", false, false],
+    ["issues", undefined, "success", false, false],
+    ["issue_comment", true, "success", false, false],
+  ] as const) {
+    assert.equal(event === scope[1] && mode === (scope[2] === "true"), allowScope);
+    assert.equal(event === pg[1] && mode === (pg[2] === "true") && result === pg[3], allowPg);
+  }
+});
+
+test("actual candidate scope identity shell rejects wrong owner, repository, ref or event before cache observation", () => {
+  const valid = {
+    GITHUB_REPOSITORY: "gbcdby/boardroom",
+    GITHUB_REPOSITORY_ID: "1428690613", GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main", GITHUB_ACTOR_ID: "137158171",
+    GITHUB_ACTOR: "gbcdby", GITHUB_TRIGGERING_ACTOR: "gbcdby",
+  };
+  const steps = workflow.jobs["candidate-scope"].steps;
+  const scopeStep = steps[0].run;
+  assert.doesNotMatch(scopeStep, /ACTIONS_CACHE_MODE/);
+  assert.equal(steps[1].with.path, "ci-controller");
+  assert.equal(steps[2].uses, "./ci-controller/.github/actions/assert-cache-mode");
+  assert.equal(steps[3].id, "admission");
+  for (const [changes, accepted] of [
+    [{}, true],
+    [{ GITHUB_REPOSITORY: "elsewhere/boardroom" }, false],
+    [{ GITHUB_REPOSITORY_ID: "1" }, false],
+    [{ GITHUB_EVENT_NAME: "issues" }, false],
+    [{ GITHUB_REF: "refs/heads/candidate" }, false],
+    [{ GITHUB_ACTOR_ID: "1" }, false],
+    [{ GITHUB_ACTOR: "other-owner" }, false],
+    [{ GITHUB_TRIGGERING_ACTOR: "other-owner" }, false],
+  ] as const) {
+    const env: NodeJS.ProcessEnv = { ...process.env, ...valid, ...changes };
+    delete env.ACTIONS_CACHE_MODE;
+    const result = spawnSync("bash", ["-c", scopeStep], {
+      env,
+      encoding: "utf8", timeout: 5000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status === 0, accepted, JSON.stringify({ changes, stderr: result.stderr }));
   }
 });
