@@ -131,3 +131,134 @@ test("共享项目：浏览器 localStorage 属性读取抛错时仍可进入全
     else Reflect.deleteProperty(globalThis, "localStorage");
   }
 });
+
+test("工作台单项目范围保留可回退/前进深链、旧 projectId 路由兼容和原子项目代次", async () => {
+  const { watch } = await import("vue");
+  const store = await context();
+  const router = navigation(store);
+  await router.push("/?view=tasks");
+  assert.equal(router.currentRoute.value.path, "/");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "alpha");
+  assert.equal(router.currentRoute.value.query.view, "tasks");
+  assert.equal(store.currentProjectId.value, "alpha");
+  const start = store.generation.value;
+  const observed: [string | null, number][] = [];
+  const stop = watch([store.currentProjectId, store.generation], ([id, generation]) => observed.push([id, generation]), { flush: "sync" });
+  assert.equal(await store.selectWorkbenchProject("beta"), true);
+  assert.equal(router.currentRoute.value.path, "/");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "beta");
+  assert.equal(router.currentRoute.value.query.view, "tasks");
+  assert.deepEqual(observed, [["beta", start + 1]], "不向同步消费者发出旧项目+新代次或新项目+旧代次的瞬态");
+  const navigateHistory = (action: () => void) => new Promise<void>(resolve => {
+    const off = router.afterEach(() => { off(); resolve(); }); action();
+  });
+  await navigateHistory(() => router.back());
+  assert.equal(store.currentProjectId.value, "alpha");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "alpha");
+  await navigateHistory(() => router.forward());
+  assert.equal(store.currentProjectId.value, "beta");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "beta");
+  await router.push("/?projectId=alpha&view=tasks");
+  assert.equal(router.currentRoute.value.path, "/projects/alpha/overview");
+  assert.equal(router.currentRoute.value.query.projectId, undefined);
+  assert.equal(router.currentRoute.value.query.view, "tasks");
+  assert.equal(await store.selectProject("beta"), true);
+  assert.equal(router.currentRoute.value.path, "/projects/beta/overview");
+  stop(); store.dispose();
+});
+
+test("工作台无权/失效/归档显式范围和取消确认均由已有项目上下文处理", async () => {
+  let available = [...projects], confirmed = false, draft = false;
+  const store = await context({ loadProjects: async () => available, confirmDiscard: () => confirmed });
+  const router = navigation(store);
+  await router.push("/?scopeProjectId=unknown");
+  assert.equal(router.currentRoute.value.path, "/");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "alpha");
+  assert.match(store.notice.value, /不存在或无权访问/);
+  await router.push("/?scopeProjectId=alpha&scopeProjectId=beta");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "alpha");
+  assert.match(store.notice.value, /范围无效/);
+  store.registerDraft({ isDirty: () => draft, reset: () => { draft = false; } });
+  draft = true; const generation = store.generation.value;
+  assert.equal(await store.selectWorkbenchProject("beta"), false);
+  assert.equal(store.currentProjectId.value, "alpha"); assert.equal(store.generation.value, generation); assert.equal(draft, true);
+  assert.equal(await store.selectWorkbenchProject("unknown"), false);
+  confirmed = true;
+  assert.equal(await store.selectWorkbenchProject("beta"), true);
+  assert.equal(draft, false);
+  available = available.filter(project => project.id !== "beta");
+  await store.refreshProjects();
+  assert.equal(router.currentRoute.value.path, "/");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "alpha");
+  assert.equal(store.currentProjectId.value, "alpha");
+  assert.equal(await store.selectWorkbenchProject("beta"), false);
+  await router.push("/?scopeProjectId=archive");
+  assert.equal(store.currentProjectId.value, "archive"); assert.equal(store.readonly.value, true);
+  available = [];
+  await store.refreshProjects();
+  assert.equal(router.currentRoute.value.path, "/");
+  assert.equal(router.currentRoute.value.query.scopeProjectId, undefined);
+  assert.equal(store.currentProjectId.value, null);
+  store.dispose();
+});
+
+test("工作台当前项目不可读且草稿拒绝离开时不谎报切换、不发起不可读项目请求", async () => {
+  const { watch } = await import("vue");
+  const { workbenchScopeMatches } = await import(moduleUrl);
+  let available = [...projects], confirmed = false, dirty = true, resets = 0;
+  const store = await context({ loadProjects: async () => available, confirmDiscard: () => confirmed });
+  const router = navigation(store);
+  await router.push("/?scopeProjectId=alpha");
+  store.registerDraft({ isDirty: () => dirty, reset: () => { resets++; dirty = false; } });
+  const start = store.generation.value;
+  // Same admitted scope predicate as Home's real graph reads.
+  const reads: string[] = [];
+  const stop = watch(() => store.currentProject.value && workbenchScopeMatches(router.currentRoute.value, store.currentProjectId.value)
+    ? store.currentProjectId.value : null, id => { if (id) reads.push(id); }, { flush: "sync" });
+  available = [projects[1]!, projects[2]!];
+  await store.refreshProjects();
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "alpha");
+  assert.equal(store.currentProjectId.value, "alpha");
+  assert.equal(store.currentProject.value, null);
+  assert.equal(store.generation.value, start);
+  assert.equal(dirty, true);
+  assert.equal(resets, 0);
+  assert.deepEqual(reads, []);
+  assert.match(store.notice.value, /不再可读.*未切换/);
+  assert.doesNotMatch(store.notice.value, /已切换/);
+  confirmed = true;
+  await store.refreshProjects();
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "beta");
+  assert.equal(store.currentProjectId.value, "beta");
+  assert.equal(store.currentProject.value.id, "beta");
+  assert.equal(store.generation.value, start + 1);
+  assert.equal(resets, 1);
+  assert.equal(dirty, false);
+  assert.deepEqual(reads, ["beta"]);
+  assert.match(store.notice.value, /已切换到项目乙/);
+  stop(); store.dispose();
+});
+
+test("工作台被撤销范围的迟到替换不能覆盖已确认的新导航提示", async () => {
+  let available = [...projects];
+  const store = await context({ loadProjects: async () => available });
+  const router = navigation(store);
+  await router.push("/?scopeProjectId=alpha");
+  let entered!: () => void, release!: () => void;
+  const blocked = new Promise<void>(resolve => { entered = resolve; });
+  const deferred = new Promise<void>(resolve => { release = resolve; });
+  const unregister = router.beforeResolve(async to => {
+    if (to.query.scopeProjectId === "beta") { entered(); await deferred; }
+  });
+  available = [projects[1]!, projects[2]!];
+  const refresh = store.refreshProjects();
+  await blocked;
+  await router.push("/?scopeProjectId=archive");
+  store.announce("新导航提示");
+  release();
+  await refresh;
+  assert.equal(router.currentRoute.value.query.scopeProjectId, "archive");
+  assert.equal(store.currentProjectId.value, "archive");
+  assert.equal(store.notice.value, "新导航提示");
+  unregister(); store.dispose();
+});
