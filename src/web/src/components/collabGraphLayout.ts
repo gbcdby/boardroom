@@ -155,3 +155,22 @@ export function rowTrunkSpan(layout: GraphLayout, row: number): { left: number; 
   if (parent) centers.push(parent.x + parent.w / 2);
   return { left: Math.min(...centers), right: Math.max(...centers) };
 }
+
+export const GRAPH_ZOOM_MIN = 50;
+export const GRAPH_ZOOM_MAX = 150;
+export function nextGraphZoom(current: number, direction: -1 | 1): number {
+  return Math.min(GRAPH_ZOOM_MAX, Math.max(GRAPH_ZOOM_MIN, current + direction * 25));
+}
+
+/** 100% 为适应现有容器宽度，不把长图压入固定高度。 */
+export function graphDisplaySize(graph: Pick<GraphLayout, "width" | "height">, viewportWidth: number, zoom: number) {
+  const scale = Math.min(1, viewportWidth / graph.width) * zoom / 100;
+  return { width: Math.max(1, Math.round(graph.width * scale)), height: Math.max(1, Math.round(graph.height * scale)) };
+}
+
+/** 使用实际 CSS 矩形逆变换，矩形已包含页面及画布原生滚动偏移。 */
+export function graphPointFromClient(graph: Pick<GraphLayout, "width" | "height">,
+  rect: { left: number; top: number; width: number; height: number }, clientX: number, clientY: number) {
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return { x: (clientX - rect.left) * graph.width / rect.width, y: (clientY - rect.top) * graph.height / rect.height };
+}

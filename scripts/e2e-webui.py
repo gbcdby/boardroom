@@ -784,6 +784,115 @@ def exercise_member_filter(page, origin, records, output, report):
     page.emulate_media(color_scheme="light", reduced_motion="no-preference")
     page.set_viewport_size({"width": 1440, "height": 1000})
 
+def exercise_canvas_zoom(page, origin, records, output, report):
+    """真实 PostgreSQL 快照的表现层缩放、原生横向滚动与缩放后命中。"""
+    pid = records[0]["project"]["id"]
+    project = next(p for p in request(page, origin, "GET", "/api/projects")["projects"] if p["id"] == pid)
+    top_manager = records[0]["members"][0]["id"]  # seed 的真实组织岗位分配
+    manager = project.get("manager")
+    has_root = manager is not None
+    has_lead = not has_root or manager["id"] != top_manager
+    group_top = (205 if has_root else 110) if has_lead else 100
+    page.goto(origin + f"/projects/{pid}/overview")
+    page.wait_for_function("id => localStorage.getItem('agent-studio:lastProjectId') === id", arg=pid)
+    canvas = page.get_by_test_id("p01-graph-canvas-element")
+    viewport = page.get_by_test_id("p01-graph-viewport")
+    zoom = page.get_by_test_id("p01-zoom-value")
+    plus = page.get_by_test_id("p01-zoom-in")
+    minus = page.get_by_test_id("p01-zoom-out")
+    fit = page.get_by_test_id("p01-zoom-fit")
+    for width, height, color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=color,reduced_motion="reduce")
+        page.goto(origin + "/")
+        expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+        expect(canvas).to_be_visible()
+        expect(plus).to_be_enabled()
+        expect(zoom).to_have_text("100%")
+        settle_viewport(page,width,height)
+        base_width = canvas.evaluate("el => el.getBoundingClientRect().width")
+        base_height = canvas.evaluate("el => el.getBoundingClientRect().height")
+        logical_width = max(280, round(viewport.evaluate("el => el.clientWidth")))
+        requests = []
+        def collect(req):
+            path = urlsplit(req.url).path
+            if "/api/" in path and (req.method,path) != ("GET","/api/health"):
+                requests.append((req.method,path))
+        page.on("request",collect)
+        try:
+            plus.focus()
+            page.keyboard.press("Enter")
+            expect(zoom).to_have_text("125%")
+            expect(plus).to_be_focused()
+            plus.click()
+            expect(zoom).to_have_text("150%")
+            expect(plus).to_be_disabled()
+            settle_viewport(page,width,height)
+            assert abs(canvas.evaluate("el=>el.getBoundingClientRect().width")-1.5*base_width)<=1
+            assert abs(canvas.evaluate("el=>el.getBoundingClientRect().height")-1.5*base_height)<=1
+            page.wait_for_function("Math.abs(document.querySelector('[data-testid=p01-graph-canvas-element]').width - document.querySelector('[data-testid=p01-graph-canvas-element]').getBoundingClientRect().width * devicePixelRatio)<=1")
+            viewport.evaluate("el => el.scrollIntoView({block:'start'})")
+            viewport.focus()
+            page.keyboard.press("ArrowRight")
+            page.wait_for_function("document.querySelector('[data-testid=p01-graph-viewport]').scrollLeft > 0")
+            # Wait until the browser's native scroll movement settles; no scripted pan.
+            page.wait_for_timeout(200)
+            pan = viewport.evaluate("el => el.scrollLeft")
+            canvas.evaluate("el => window.__zoomCanvas=el")
+            next_color = "dark" if color=="light" else "light"
+            page.emulate_media(color_scheme=next_color,reduced_motion="reduce")
+            expect(page.locator("html")).to_have_attribute("data-theme",next_color)
+            expect(zoom).to_have_text("150%")
+            assert canvas.evaluate("el => el === window.__zoomCanvas")
+            assert viewport.evaluate("el => el.scrollLeft")==pan
+            page.emulate_media(color_scheme=color,reduced_motion="reduce")
+            expect(page.locator("html")).to_have_attribute("data-theme",color)
+            key=f"canvas-zoom-{width}-{color}"
+            report["layouts"].append(layout(page,key,strict=True))
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+            assert requests==[], f"缩放/滚动/主题不应请求业务 API: {requests}"
+            # Click the first actual group's first member at 150% after native scroll.
+            # Coordinates derive from the confirmed stage-1 layout with two real participants.
+            cols = 3 if logical_width-32>=180*3+16*2 else 2 if logical_width-32>=180*2+16 else 1
+            group_width=(logical_width-32-16*(cols-1))/cols
+            group_id=page.get_by_test_id("p01-group-accessible").first.get_attribute("data-group-id")
+            expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+            group=next(g for g in records[0]["groups"] if g["id"]==group_id)
+            viewport.evaluate("el => el.scrollIntoView({block:'start'})")
+            rect=canvas.bounding_box()
+            x=rect["x"]+(16+group_width/2)*rect["width"]/logical_width
+            y=rect["y"]+(group_top+57+29)*rect["height"]/(base_height*logical_width/base_width)
+            assert viewport.bounding_box()["x"]<=x<=viewport.bounding_box()["x"]+viewport.bounding_box()["width"]
+            with page.expect_request(lambda req: req.method=="GET" and urlsplit(req.url).path==f"/api/groups/{group_id}/messages"):
+                page.mouse.click(x,y)
+            expect(page.get_by_test_id("p02-conversation")).to_contain_text(group["name"])
+            expect(page.get_by_test_id("p02-inspector-messages")).to_be_visible()
+            expect(zoom).to_have_text("150%")
+            assert viewport.evaluate("el => el.scrollLeft")==pan
+            assert requests==[("GET",f"/api/groups/{group_id}/messages")], requests
+            page.get_by_role("button",name="关闭会话检查器").click()
+            assert viewport.evaluate("el => el.scrollLeft")==pan
+            fit.focus()
+            page.keyboard.press("Enter")
+            expect(zoom).to_have_text("100%")
+            expect(fit).to_be_focused()
+            assert viewport.evaluate("el => el.scrollLeft")==0
+            minus.click();minus.click()
+            expect(zoom).to_have_text("50%")
+            expect(minus).to_be_disabled()
+            fit.click()
+            expect(zoom).to_have_text("100%")
+            settle_viewport(page,width,height)
+            assert canvas.evaluate("el=>el.getBoundingClientRect().width")==base_width
+            assert requests==[("GET",f"/api/groups/{group_id}/messages")], requests
+        finally:
+            page.remove_listener("request",collect)
+    report["checks"].append("P01-#178: 缩放上/下界、适应宽度、原生横向键盘滚动、主题/检查器保留视图、缩放后实际成员命中及仅所属群只读 GET")
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+
+
 def exercise(page, origin, records, output, report, capture_only, workdir):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -815,6 +924,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
         report["status"] = "CAPTURED_BASELINE"
         return
     exercise_member_filter(page, origin, records, output, report)
+    exercise_canvas_zoom(page, origin, records, output, report)
     report["checks"].append("UI-01/02: 8个路由×4种视口/主题，标题与页面无横向溢出")
 
     page.set_viewport_size({"width": 390, "height": 844})

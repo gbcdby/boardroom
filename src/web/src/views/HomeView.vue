@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router";
 import AppIcon from "../components/AppIcon.vue";
 import CollabGraphCanvas from "../components/CollabGraphCanvas.vue";
 import TaskFlowBoard from "../components/TaskFlowBoard.vue";
-import type { GraphCanvasData } from "../components/collabGraphLayout.ts";
+import { nextGraphZoom, GRAPH_ZOOM_MIN, GRAPH_ZOOM_MAX, type GraphCanvasData } from "../components/collabGraphLayout.ts";
 import { api } from "../api/client.ts";
 import { visibleMessageCounts } from "../composables/messageDirectionLayer.ts";
 import { useCollabGraph } from "../composables/useCollabGraph.ts";
@@ -27,6 +27,11 @@ const graphProjectId = computed(() => context.currentProjectId.value);
 const { graph, loading: graphLoading, error: graphError, load: loadGraph } = useCollabGraph(graphProjectId);
 const graphCanvasData = computed<GraphCanvasData>(() => toGraphCanvasData(graph.value));
 const memberGroupFilter = ref<string | null>(null);
+const graphZoom = ref(100);
+const graphFitRevision = ref(0);
+function fitGraph(): void { graphZoom.value = 100; graphFitRevision.value += 1; }
+function changeGraphZoom(direction: -1 | 1): void { graphZoom.value = nextGraphZoom(graphZoom.value, direction); }
+
 const filteredCanvasData = computed(() => filterGraphCanvasGroup(graphCanvasData.value, memberGroupFilter.value));
 const memberSearch = ref("");
 const memberSearchInput = ref<HTMLInputElement | null>(null);
@@ -43,7 +48,7 @@ function openMemberSearchResult(id: string): void {
 }
 const visibleMemberCount = computed(() => filteredCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0));
 const hiddenMemberCount = computed(() => graphCanvasData.value.groups.reduce((total, group) => total + group.members.length, 0) - visibleMemberCount.value);
-watch(graphProjectId, () => { memberGroupFilter.value = null; memberSearch.value = ""; }, { flush: "sync" });
+watch(graphProjectId, () => { memberGroupFilter.value = null; memberSearch.value = ""; fitGraph(); }, { flush: "sync" });
 watch([graphCanvasData, graphLoading, graphError], ([data, loading, error]) => {
   // 中途加载不清除同项目筛选，真正成功的快照移除不可读群后清除旧 ID。
   if (!loading && !error && memberGroupFilter.value !== null && !data.groups.some(group => group.id === memberGroupFilter.value)) {
@@ -286,6 +291,8 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
               :message-layer="messageLayerVisible"
               :paused="animationPaused"
               :scope-key="graphProjectId"
+              :zoom="graphZoom"
+              :fit-revision="graphFitRevision"
               @select="openConversation"
               @select-group="openGroupConversation"
             />
@@ -293,11 +300,11 @@ onUnmounted(() => { disposed = true; socket?.close(); if (healthTimer) clearInte
           <div class="graph-footer">
             <ul class="graph-legend" aria-label="关系图图例"><li><span class="legend-line" aria-hidden="true"></span>协作关系</li><li><span class="legend-line legend-arrow" aria-hidden="true"></span>消息方向</li><li><span class="legend-dot ok" aria-hidden="true"></span>连接正常</li></ul>
             <p class="graph-layer-status small muted" data-testid="p01-message-layer-status">{{ messageLayerStatus }}</p>
-            <div class="graph-controls" role="group" aria-label="画布操作，静态演示">
-              <button type="button" aria-label="缩小画布，静态演示" aria-disabled="true" title="静态演示控件" @click="explainUnavailable('缩小画布')">−</button>
-              <span class="zoom-value">100%</span>
-              <button type="button" aria-label="放大画布，静态演示" aria-disabled="true" title="静态演示控件" @click="explainUnavailable('放大画布')">+</button>
-              <button type="button" aria-label="适应画布，静态演示" aria-disabled="true" title="静态演示控件" @click="explainUnavailable('适应画布')">适应画布</button>
+            <div class="graph-controls" role="group" aria-label="画布操作">
+              <button type="button" aria-label="缩小画布" data-testid="p01-zoom-out" :disabled="graphLoading || !!graphError || graph.groups.length === 0 || graphZoom <= GRAPH_ZOOM_MIN" @click="changeGraphZoom(-1)">−</button>
+              <output class="zoom-value" aria-label="相对适应宽度的画布比例" data-testid="p01-zoom-value">{{ graphZoom }}%</output>
+              <button type="button" aria-label="放大画布" data-testid="p01-zoom-in" :disabled="graphLoading || !!graphError || graph.groups.length === 0 || graphZoom >= GRAPH_ZOOM_MAX" @click="changeGraphZoom(1)">+</button>
+              <button type="button" aria-label="适应画布宽度" title="适应宽度，保留页面纵向滚动" data-testid="p01-zoom-fit" :disabled="graphLoading || !!graphError || graph.groups.length === 0" @click="fitGraph">适应画布</button>
             </div>
           </div>
         </section>
