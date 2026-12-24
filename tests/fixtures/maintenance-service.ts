@@ -247,10 +247,11 @@ export async function serviceFixture(kind: "sqlite" | "postgres" = "sqlite",
     serviceOptions = { ...source.options, postgresVerification: { kind: "postgres", connectionString: url.toString() } };
   };
   const names = new Set(["service.ts", "cancel.ts", "verified-maintenance.ts", "controller-owner.ts", "enter.ts", "inspect.ts",
-    "controller-write.ts", "control-sql.ts", "control-sql-write.ts", "sqlite.ts", "postgres.ts", "snapshot-bundle.ts",
+    "controller-write.ts", "control-sql.ts", "control-sql-write.ts", ...(kind === "sqlite" ? ["sqlite.ts"] : []), "postgres.ts", "snapshot-bundle.ts",
     "verify-bundle.ts", "snapshot-ready.ts", "verification-source-client-binding.ts", "restore-authorization.ts", "source-files.ts",
     "plan.ts", "source-file-preview.ts"]);
   try {
+    assert.equal(source.descriptor.kind, kind, "fixture source cannot change backend");
     await freshVerificationTarget();
     directory = await mkdtemp(path.join(process.cwd(), ".agent-output-c3-service-"));
     const copyDirectory = directory;

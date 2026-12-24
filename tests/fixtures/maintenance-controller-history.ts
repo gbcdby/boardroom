@@ -75,7 +75,7 @@ export async function controllerWriterFixture(kind: "sqlite" | "postgres" = "sql
     const url = new URL(verificationAdminUrl); url.pathname = `/${name}`;
     verificationTarget = { kind: "postgres", connectionString: url.toString() };
   };
-  const names = new Set(["controller-write.ts", "control-sql.ts", "sqlite.ts", "postgres.ts", "restore-authorization.ts", "controller-owner.ts", "verified-maintenance.ts",
+  const names = new Set(["controller-write.ts", "control-sql.ts", ...(kind === "sqlite" ? ["sqlite.ts"] : []), "postgres.ts", "restore-authorization.ts", "controller-owner.ts", "verified-maintenance.ts",
     "snapshot-bundle.ts", "snapshot-ready.ts", "verify-bundle.ts", "verification-source-client-binding.ts", "source-files.ts"]);
   try {
     if (kind === "postgres" && (options.legacyReady || options.verification)) await freshTarget();
@@ -112,6 +112,7 @@ export async function controllerWriterFixture(kind: "sqlite" | "postgres" = "sql
     const verify = await import(pathToFileURL(path.join(directory, "verify-bundle.ts")).href) as typeof import("../../src/server/storage/maintenance/verify-bundle.ts");
     const readyStage = await import(pathToFileURL(path.join(directory, "snapshot-ready.ts")).href) as typeof import("../../src/server/storage/maintenance/snapshot-ready.ts");
     const createAdapter = async () => {
+      assert.equal(source.descriptor.kind, kind, "fixture source cannot change backend");
       if (options.commandOwner) {
         commandOwner = await owners.createControllerOwner({ ...source.options,
           ...(verificationTarget ? { postgresVerification: verificationTarget } : {}) }, source.plan);

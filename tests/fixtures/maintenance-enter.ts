@@ -3,14 +3,12 @@ import { c1FixturePostgresUrl } from "../../scripts/ci/c1-pg-private.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import Database from "better-sqlite3";
 import { Client } from "pg";
 import { PostgresDriver } from "../../src/server/db/drivers/postgres.ts";
-import { SqliteDriver } from "../../src/server/db/drivers/sqlite.ts";
+import type { SqliteDriver } from "../../src/server/db/drivers/sqlite.ts";
 import { runMigrations } from "../../src/server/db/migrate.ts";
 import { migrations } from "../../src/server/db/migrations/index.ts";
 import { resolveBoardroomEnvironment } from "../../src/server/environment.ts";
-import { createSqliteMaintenanceAdapter } from "../../src/server/storage/maintenance/sqlite.ts";
 import { createPostgresMaintenanceAdapter } from "../../src/server/storage/maintenance/postgres.ts";
 import { createPreviewGraph, planMigration, persistMigrationPlan } from "./maintenance-preview-graph.ts";
 import { snapshotRuntimeConfig } from "../../src/server/runtime/config.ts";
@@ -29,7 +27,20 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
     configSource?: "file" | "none"; controlFormat?: "v1" | "v2"; validLegacyConfig?: boolean; legacyBaseline?: boolean; postgresBootstrap?: PostgresBootstrap; privatePostgresUrl?: string | undefined } = {}) {
   // Revalidate the captured private URL before any owned filesystem/DB allocation.
   // Other fixture callers retain the ordinary service-backed contract.
+  assert(kind === "postgres" || kind === "sqlite", "explicit known fixture backend required");
   const postgresUrl = c1FixturePostgresUrl(kind, fixtureOptions.privatePostgresUrl);
+  if (kind === "postgres" && (fixtureOptions.sqliteEncoding !== undefined || fixtureOptions.legacyBaseline ||
+    fixtureOptions.validLegacyConfig || fixtureOptions.controlFormat === "v2"))
+    throw new Error("legacy-engine-only fixture options cannot be used with PostgreSQL");
+  // Importing this shared fixture must not load any old native package. The
+  // actual historical adapter is retained only for an explicitly old caller.
+  const legacy = kind === "sqlite" ? await Promise.all([
+    import("better-sqlite3"), import("../../src/server/db/drivers/sqlite.ts"),
+    import("../../src/server/storage/maintenance/sqlite.ts"),
+  ]).then(([database, driver, adapter]) => ({
+    Database: database.default, SqliteDriver: driver.SqliteDriver,
+    createAdapter: adapter.createSqliteMaintenanceAdapter,
+  })) : undefined;
   // Use the checkout filesystem for durable positive fixtures. Some Linux runners mount /tmp
   // as tmpfs, which is intentionally outside the production filesystem support policy.
   const directory = await realpath(fixtureOptions.directory ?? await mkdtemp(path.join(path.dirname(process.cwd()), "br-enter-")));
@@ -47,14 +58,16 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
   const closeClient = async (client: Client) => { await client.end(); clients.delete(client); };
   const query = async (sql: string): Promise<Record<string, unknown>[]> => {
     if (kind === "sqlite") {
-      const db = new Database(file, { fileMustExist: true });
+      assert(legacy);
+      const db = new legacy.Database(file, { fileMustExist: true });
       try { return db.prepare(sql).all() as Record<string, unknown>[]; } finally { db.close(); }
     }
     const client = await connect(); try { return (await client.query(sql)).rows; } finally { await closeClient(client); }
   };
   const exec = async (sql: string): Promise<void> => {
     if (kind === "sqlite") {
-      const db = new Database(file, { fileMustExist: true }); try { db.exec(sql); } finally { db.close(); } return;
+      assert(legacy);
+      const db = new legacy.Database(file, { fileMustExist: true }); try { db.exec(sql); } finally { db.close(); } return;
     }
     const client = await connect(); try { await client.query(sql); } finally { await closeClient(client); }
   };
@@ -81,7 +94,8 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
   try {
     preview = await createPreviewGraph(directory, fixtureOptions.configSource === "none" ? "production" : "qualified-linux");
     if (kind === "sqlite") {
-      const db = new Database(file);
+      assert(legacy);
+      const db = new legacy.Database(file);
       try {
         // SQLite fixes its database encoding at the first table. A fixed test
         // profile exercises real raw bytes without changing existing fixtures.
@@ -124,6 +138,7 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
         ? { AGENT_STUDIO_DATA_DIR: dataDir, ...(kind === "postgres" ? { AGENT_STUDIO_DB_DRIVER: "postgres", AGENT_STUDIO_PG_CONNECTION_STRING: sourceUrl } : {}) }
         : { AGENT_STUDIO_CONFIG: configFile }), BOARDROOM_HOME: path.join(directory, "home") } });
     const descriptor = environment.databaseDescriptor;
+    assert.equal(descriptor.kind, kind, "fixture resolver must retain the requested backend");
     if (fixtureOptions.sessions) {
       const sessions = path.join(environment.runtimeRoot, "sessions");
       await mkdir(path.join(sessions, "nested"), { recursive: true, mode: 0o700 });
@@ -159,7 +174,8 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
         UPDATE agent_runner_states SET exit_confirmed=1 WHERE binding_id='enter-binding';`);
     }
     if (fixtureOptions.legacyBaseline) {
-      const guardDb = new Database(file, { fileMustExist: true });
+      assert(kind === "sqlite" && legacy);
+      const guardDb = new legacy.Database(file, { fileMustExist: true });
       try {
         const installed = new Set((guardDb.prepare(
           "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'br_storage_%'").all() as { name: string }[])
@@ -173,7 +189,8 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
         }
       } finally { guardDb.close(); }
     }
-    const driver = descriptor.kind === "sqlite" ? new SqliteDriver({ dataDir, sqlitePath: file, sqliteSource: descriptor })
+    const driver = descriptor.kind === "sqlite"
+      ? (() => { assert(legacy); return new legacy.SqliteDriver({ dataDir, sqlitePath: file, sqliteSource: descriptor }); })()
       : new PostgresDriver({ connectionString: (() => { const url = new URL(descriptor.connectionString); url.searchParams.set("application_name", `boardroom-source:${clientId}`); return url.toString(); })() });
     try {
       await driver.connect();
@@ -185,7 +202,10 @@ export async function enterFixture(kind: "sqlite" | "postgres" = "sqlite",
           async observeOwnedExit() { throw new Error("fixture owns no child"); } });
       } else await registered.close(); // A real historical registration; never a claim of source quiescence.
     } finally { if (!sourceDriver) await driver.close(); }
-    const createAdapter = () => descriptor.kind === "sqlite" ? createSqliteMaintenanceAdapter(descriptor) : createPostgresMaintenanceAdapter(descriptor, undefined);
+    const createAdapter = () => {
+      if (descriptor.kind === "sqlite") { assert(legacy); return legacy.createAdapter(descriptor); }
+      return createPostgresMaintenanceAdapter(descriptor, undefined);
+    };
     const options: MaintenanceServiceOptions = { environment, originalCwd: directory, expectedSourceId: environment.inventory.selectedSourceId!,
       controlRoot: path.join(dataDir, "control"), targetRoot: path.join(directory, "target") };
     const adapter = await createAdapter();

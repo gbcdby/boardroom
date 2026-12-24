@@ -7,25 +7,25 @@
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
       "scope": "postgres",
       "blob": "a57c352d38c01a4e36301f141db001ea55565822",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CleanupFailures('postgres')；C1 helper L133–139 对应 1 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L27–32/99–106 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=3099ab4fae1372370fb49c94c663ff88f6568cfe；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CleanupFailures('postgres')；C1 helper L134–140 对应 1 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L25–43/112–120 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=43a1735a76bf556ba245364c5bb6c2f8ff8065ad；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=2363aa7e67a16365c107a0d9f2689ef0def5fb9c。 引擎分离：C1 helper L64–66 明确旧 branch 才动态导入真实旧 package；enter L30–43 仅旧 kind 动态取 engine/driver/adapter，PG+旧专用选项在分配前拒绝。PG import-only 与静态闭包检查通过；实际 C1 NOT_RUN。"
     },
     {
       "path": "tests/00-maintenance-capture-failures-pg-commit.test.ts",
       "scope": "postgres",
       "blob": "a2cac08b27900b5d467bfb8092e0c222191b2617",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CommitFailures('postgres')；C1 helper L46–51 对应 1 个顶层注册，仅 Linux+测试 DSN；L64–65 SQLite 原型访问限定历史 SQLite 分支，PG 路径不访问；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L27–32/99–106 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=3099ab4fae1372370fb49c94c663ff88f6568cfe；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1CommitFailures('postgres')；C1 helper L46–51 对应 1 个顶层注册，仅 Linux+测试 DSN；L64–66 SQLite 包与原型访问延迟限定历史 SQLite 分支，PG 路径不访问；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L25–43/112–120 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=43a1735a76bf556ba245364c5bb6c2f8ff8065ad；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=2363aa7e67a16365c107a0d9f2689ef0def5fb9c。 引擎分离：C1 helper L64–66 明确旧 branch 才动态导入真实旧 package；enter L30–43 仅旧 kind 动态取 engine/driver/adapter，PG+旧专用选项在分配前拒绝。PG import-only 与静态闭包检查通过；实际 C1 NOT_RUN。"
     },
     {
       "path": "tests/00-maintenance-capture-failures-pg-prefix.test.ts",
       "scope": "postgres",
       "blob": "36d1546cde122d123e5a70dc28309ac65b451e2d",
-      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1PrefixCases('postgres')；C1 helper L174–235 对应 3 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L27–32/99–106 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=3099ab4fae1372370fb49c94c663ff88f6568cfe；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。"
+      "evidence": "静态引擎范围（NOT_RUN）：L3 固定 registerC1PrefixCases('postgres')；C1 helper L175–236 对应 3 个顶层注册，仅 Linux+测试 DSN；sourceFilesFixture 的 SQLite 标记为合成普通文件，不开 SQLite。普通模式仍使用原始 PG 测试 DSN；显式 BOARDROOM_TEST_PG_C1_PRIVATE=1 才经 guard L14–26 绑定三个 PG 文件、Linux 隔离 child、loopback 非5432 专用 /boardroom_c1、禁 app/ambient；capture L70–86 与 enter L25–43/112–120 重新校验登记 URL，source/secondary/cleanup 使用同一派生身份。仅静态审计，非执行资格。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=43a1735a76bf556ba245364c5bb6c2f8ff8065ad；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=2363aa7e67a16365c107a0d9f2689ef0def5fb9c。 引擎分离：C1 helper L64–66 明确旧 branch 才动态导入真实旧 package；enter L30–43 仅旧 kind 动态取 engine/driver/adapter，PG+旧专用选项在分配前拒绝。PG import-only 与静态闭包检查通过；实际 C1 NOT_RUN。"
     },
     {
       "path": "tests/00-maintenance-capture-failures-sqlite.test.ts",
       "scope": "legacy",
       "blob": "3906ac78df82f864a409274de5ba7d7536c5a3af",
-      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；普通模式保持历史 SQLite。C1 helper L46–51/133–139/174–235 使用登记时 URL，专用 mode 对 SQLite 拒绝；不执行 PG。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=3099ab4fae1372370fb49c94c663ff88f6568cfe；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=cd89f38f41b9f9e80321880f7249529b0a0f5728。 PG-only维护门修订（静态，不改变原分类/历史凭据）：capture fixture 走 maintenance-capture.ts L93 enter/owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
+      "evidence": "静态审查（NOT_RUN）：L3–5 仅注册 SQLite commit/cleanup/prefix 路径，生成 5 个顶层用例；普通模式保持历史 SQLite。C1 helper L46–51/133–139/174–235 使用登记时 URL，专用 mode 对 SQLite 拒绝；不执行 PG。 当前 helper blobs：c1-pg-private.mjs=6a1a3edc81e1afb176e6e10b00292a8f5964b655；maintenance-capture-c1-failures.ts=43a1735a76bf556ba245364c5bb6c2f8ff8065ad；maintenance-capture.ts=f43cacdf707d945202a72878fe6b5aaacc8cf147；maintenance-enter.ts=2363aa7e67a16365c107a0d9f2689ef0def5fb9c。 PG-only维护门修订（静态，不改变原分类/历史凭据）：capture fixture 走 maintenance-capture.ts L93 enter/owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。 引擎分离：C1 helper L64–66 明确旧 branch 才动态导入真实旧 package；enter L30–43 仅旧 kind 动态取 engine/driver/adapter，PG+旧专用选项在分配前拒绝。PG import-only 与静态闭包检查通过；实际 C1 NOT_RUN。"
     },
     {
       "path": "tests/00-maintenance-capture-replay.test.ts",
@@ -1011,13 +1011,13 @@
       "path": "tests/maintenance-backup-lifecycle-postgres.test.ts",
       "scope": "postgres",
       "blob": "7e4e7755d3b1fd99ad159e0376813e2af5d79ac5",
-      "evidence": "静态引擎范围（NOT_RUN）：L16/19–48 严格测试 DSN gate 与无连接负例（SQLite URI 被拒）；L53–322 真实 PG backup fixture、pg_dump 与文件所有权；共享 postgresBackupFixture 验证 DSN 后才连接，负例不计 PG 执行通过。"
+      "evidence": "静态引擎范围（NOT_RUN）：L16/19–48 严格测试 DSN gate 与无连接负例（SQLite URI 被拒）；L53–322 真实 PG backup fixture、pg_dump 与文件所有权；共享 postgresBackupFixture 验证 DSN 后才连接，负例不计 PG 执行通过。 当前 maintenance-backup-lifecycle.ts blob 7d8006e81e65da8eab31ffab4fa8fc1357ad0662 L22 PG fixture无旧引擎导入，L126–132 仅显式旧 fixture 动态导入；PG 无连接 DSN负例及 import-only PASS，实际 DB NOT_RUN。"
     },
     {
       "path": "tests/maintenance-backup-lifecycle-sqlite.test.ts",
       "scope": "legacy",
       "blob": "df41b53b4fe81f5ee29ef8a3f7a453aa60e9aaea",
-      "evidence": "静态引擎范围（NOT_RUN）：L12–15 平台 gate，全部 nativeTest 仅 sqliteBackupFixture()；helper L128–142 实际 SQLite source.sqlite/WAL/SQLite adapter。"
+      "evidence": "静态引擎范围（NOT_RUN）：L12–15 平台 gate，全部 nativeTest 仅 sqliteBackupFixture()；helper L126–145 实际 SQLite source.sqlite/WAL/SQLite adapter。 当前 maintenance-backup-lifecycle.ts blob 7d8006e81e65da8eab31ffab4fa8fc1357ad0662 L22 PG fixture无旧引擎导入，L126–132 仅显式旧 fixture 动态导入；PG 无连接 DSN负例及 import-only PASS，实际 DB NOT_RUN。"
     },
     {
       "path": "tests/maintenance-c3-protocol.test.ts",
@@ -1029,13 +1029,13 @@
       "path": "tests/maintenance-cancel-postgres.test.ts",
       "scope": "postgres",
       "blob": "9b60e6a67947b076408a1cfaa0a432284de6c5b4",
-      "evidence": "静态引擎范围（NOT_RUN）：L10–12 Linux+原始 PG 测试 DSN，唯一顶层调用 serviceFixture('postgres')；服务/enter 派生 target DSN 防护待补，非执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L10–12 Linux+原始 PG 测试 DSN，唯一顶层调用 serviceFixture('postgres')；服务/enter 派生 target DSN 防护待补，非执行资格。 当前 maintenance-service.ts blob 51f18ed5b3d66de4914adef774513b933f325c6d L249–255 旧 adapter 仅在显式旧 kind 复制，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅旧 kind 动态导入；实际运行 NOT_RUN，原分类不变。"
     },
     {
       "path": "tests/maintenance-cancel-sqlite.test.ts",
       "scope": "legacy",
       "blob": "4a8520b2b5e914d46772f69646c79471af31f64b",
-      "evidence": "静态引擎范围（NOT_RUN）：L15–16 平台 gate，L25 serviceFixture() 默认 SQLite，L42–43 显式 enterFixture('sqlite')；L58/117 同 firstCapture()；三个顶层仅 SQLite，后两项 Linux source-FD。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L28/49/63 历史 service/enter 走 active controller-owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
+      "evidence": "静态引擎范围（NOT_RUN）：L15–16 平台 gate，L25 serviceFixture() 默认 SQLite，L42–43 显式 enterFixture('sqlite')；L58/117 同 firstCapture()；三个顶层仅 SQLite，后两项 Linux source-FD。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L28/49/63 历史 service/enter 走 active controller-owner。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。 当前 maintenance-service.ts blob 51f18ed5b3d66de4914adef774513b933f325c6d L249–255 旧 adapter 仅在显式旧 kind 复制，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅旧 kind 动态导入；实际运行 NOT_RUN，原分类不变。"
     },
     {
       "path": "tests/maintenance-capture-recovery-postgres-commit.test.ts",
@@ -1107,55 +1107,55 @@
       "path": "tests/maintenance-controller-consumer-postgres/admission.test.ts",
       "scope": "postgres",
       "blob": "9dddd39f930647086e7373eba3387cf9b3adb255",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','admission')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','admission')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/check-child.test.ts",
       "scope": "postgres",
       "blob": "915f990d3a90783202700d4abeea52ddc151ea3f",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','check-child')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','check-child')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/check-early.test.ts",
       "scope": "postgres",
       "blob": "c8796b5875626bd906349e5d9171036e78d90bac",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','check-early')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','check-early')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/independent-after.test.ts",
       "scope": "postgres",
       "blob": "e7fbe9e7c7134e4aa3cced8b27f3e53407dd6342",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-after')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-after')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/independent-same.test.ts",
       "scope": "postgres",
       "blob": "67a94405dff0ebfa95b227241a62cfe118b98b5d",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-same')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-same')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/independent-undefined.test.ts",
       "scope": "postgres",
       "blob": "dcf30a2bebc7a05d05495e58055c0a08a5194d4f",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-undefined')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','independent-undefined')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/join.test.ts",
       "scope": "postgres",
       "blob": "f46c50ec429ae488bdb674c6d14a20f49134bef1",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','join')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','join')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/last-check.test.ts",
       "scope": "postgres",
       "blob": "79a97106cdd55ff8d1b516233b619756fe8fa984",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','last-check')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','last-check')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-consumer-postgres/revalidate.test.ts",
       "scope": "postgres",
       "blob": "7060d41a034097a065f33a4f0256833701696ac3",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','revalidate')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–9 Linux+原始 PG 测试 DSN 唯一顶层 assertVerifiedConsumerFailure('postgres','revalidate')；helper L244–246 固定传 kind 给 controllerWriterFixture，L355 仅 SQLite 分支不可达；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L53/58/70–75 仍使用原始 DSN 和默认 target 回退；L54–57 的跨 cluster 校验须显式 opt-in，本用例未传入。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-executor.test.ts",
@@ -1173,31 +1173,31 @@
       "path": "tests/maintenance-controller-history-postgres.test.ts",
       "scope": "postgres",
       "blob": "b0e5f0d966de06ee8d377c72fdb4a35a14017044",
-      "evidence": "静态引擎范围（NOT_RUN）：L9–16 严格测试 DSN 后注册、前两用例 Linux+controllerWriterFixture('postgres')，L112/153/166 走 PG audit fixture；controller/enter target 链仍有原始 DSN 读取，未独立取得执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。"
+      "evidence": "静态引擎范围（NOT_RUN）：L9–16 严格测试 DSN 后注册、前两用例 Linux+controllerWriterFixture('postgres')，L112/153/166 走 PG audit fixture；controller/enter target 链仍有原始 DSN 读取，未独立取得执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-history-postgres/archive-ready.test.ts",
       "scope": "postgres",
       "blob": "d46f7fb14657e5159ee11a6f4459dd28b5825a00",
-      "evidence": "静态引擎范围（NOT_RUN）：L8–14 Linux+原始 PG 测试 DSN，单一顶层 controllerWriterFixture('postgres',{legacyReady:true})；实际 source/restore target 为 PG；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。"
+      "evidence": "静态引擎范围（NOT_RUN）：L8–14 Linux+原始 PG 测试 DSN，单一顶层 controllerWriterFixture('postgres',{legacyReady:true})；实际 source/restore target 为 PG；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-history-postgres/pending-failures.test.ts",
       "scope": "postgres",
       "blob": "a9ab1a9355147286d0f09292a3b76b96f8be1111",
-      "evidence": "静态引擎范围（NOT_RUN）：L4–11 Linux+原始 PG 测试 DSN，单一顶层和五个 pending variant 均由 assertControllerPendingFailures('postgres',...) 转发至 controllerWriterFixture(kind)；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4–11 Linux+原始 PG 测试 DSN，单一顶层和五个 pending variant 均由 assertControllerPendingFailures('postgres',...) 转发至 controllerWriterFixture(kind)；PG enter/target DSN 防护待补，非执行资格。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–75 source/target 路径，仅显式 separateVerification opt-in 才跨 cluster 校验（本组未传入）；pending 入口 L168–170。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-controller-history-sqlite.test.ts",
       "scope": "legacy",
       "blob": "ba47808b122f6b8cc67794f05b0cbddd8098ff70",
-      "evidence": "静态审查（NOT_RUN）：21 个顶层用例沿显式或默认 SQLite controller/ready/audit fixture；仅历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–81 默认 SQLite、L168–170/244–246 转发显式 SQLite，L355 SQLite 专属诊断；historicalControllerProcess/Row L363–409/416–428。 PG-only登记修订：历史 protocolSqliteAuditFixture 的 maintenance-source-audit.ts L41 普通HTTP登记现拒绝旧 descriptor；保留原历史源/分类，本轮 NOT_RUN，非执行资格。 PG-only维护门修订（静态，不改变原分类/历史凭据）：controllerWriterFixture 旧 adapter 的 controller-write 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
+      "evidence": "静态审查（NOT_RUN）：21 个顶层用例沿显式或默认 SQLite controller/ready/audit fixture；仅历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper L50–81 默认 SQLite、L168–170/244–246 转发显式 SQLite，L355 SQLite 专属诊断；historicalControllerProcess/Row L363–409/416–428。 PG-only登记修订：历史 protocolSqliteAuditFixture 的 maintenance-source-audit.ts L41 普通HTTP登记现拒绝旧 descriptor；保留原历史源/分类，本轮 NOT_RUN，非执行资格。 PG-only维护门修订（静态，不改变原分类/历史凭据）：controllerWriterFixture 旧 adapter 的 controller-write 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-enter.test.ts",
       "scope": "mixed",
       "blob": "5aae76d4f8f8f9269103008fef860a93f4ae1109",
-      "evidence": "静态审查（NOT_RUN）：L22–23 两引擎共享 13×2 用例，L114 PostgreSQL 专属 view，L505–517 Linux SQLite tmpfs；需分流及严格 PG DSN 防护。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L22–23 旧分支经 fixture enter/controller-owner；PG 分支分类不推广。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
+      "evidence": "静态审查（NOT_RUN）：L22–23 两引擎共享 13×2 用例，L114 PostgreSQL 专属 view，L505–517 Linux SQLite tmpfs；需分流及严格 PG DSN 防护。 PG-only维护门修订（静态，不改变原分类/历史凭据）：L22–23 旧分支经 fixture enter/controller-owner；PG 分支分类不推广。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。 当前 maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅显式旧 kind 动态载入，PG+旧专用选项分配前拒绝；PG+旧选项4/4无实际DB/产物，原分类不变。"
     },
     {
       "path": "tests/maintenance-evidence-producer.test.ts",
@@ -1353,7 +1353,7 @@
       "path": "tests/maintenance-ready-revalidation.test.ts",
       "scope": "legacy",
       "blob": "741ce3708329b35477acd495934881c3d5d68c29",
-      "evidence": "静态引擎范围（NOT_RUN）：L14/22–182 Linux 六个 nativeTest 均 readyRevalidationFixture()；helper L12–13 默认 captureFixture()，L38–40 强制 SQLite descriptor 和 adapter。专门 PG .acceptance.ts 不在本发现清单，不混同。 PG-only维护门修订（静态，不改变原分类/历史凭据）：旧 ready/capture fixture 的 enter/controller-owner 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
+      "evidence": "静态引擎范围（NOT_RUN）：L14/22–182 Linux 六个 nativeTest 均 readyRevalidationFixture()；helper L12–13 默认 captureFixture()，L38–40 强制 SQLite descriptor 和 adapter。专门 PG .acceptance.ts 不在本发现清单，不混同。 PG-only维护门修订（静态，不改变原分类/历史凭据）：旧 ready/capture fixture 的 enter/controller-owner 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。 当前 maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅显式旧 kind 动态载入，PG+旧专用选项分配前拒绝；PG+旧选项4/4无实际DB/产物，原分类不变。"
     },
     {
       "path": "tests/maintenance-restore-content.test.ts",
@@ -1383,13 +1383,13 @@
       "path": "tests/maintenance-service-postgres.test.ts",
       "scope": "postgres",
       "blob": "0cb0dcf8441845454445f7d8413c2f457567a25f",
-      "evidence": "静态引擎范围（NOT_RUN）：L20/44/70 三个 PostgreSQL 顶层用例，后两项须 Linux；service fixture 严格测试 DSN 防护待补，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L20/44/70 三个 PostgreSQL 顶层用例，后两项须 Linux；service fixture 严格测试 DSN 防护待补，未取得执行资格。 当前 maintenance-service.ts blob 51f18ed5b3d66de4914adef774513b933f325c6d L249–255 旧 adapter 仅在显式旧 kind 复制，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅旧 kind 动态导入；实际运行 NOT_RUN，原分类不变。"
     },
     {
       "path": "tests/maintenance-service-sqlite.test.ts",
       "scope": "legacy",
       "blob": "4e30c21d87e64d29fe104f9624f57d22a0082391",
-      "evidence": "静态审查（NOT_RUN）：15 个顶层用例沿显式或默认 SQLite protocolEnter/service fixture；仅历史 SQLite。 PG-only维护门修订（静态，不改变原分类/历史凭据）：旧 service/inspect/enter 的 active controller-owner 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。"
+      "evidence": "静态审查（NOT_RUN）：15 个顶层用例沿显式或默认 SQLite protocolEnter/service fixture；仅历史 SQLite。 PG-only维护门修订（静态，不改变原分类/历史凭据）：旧 service/inspect/enter 的 active controller-owner 现拒绝。仍保留历史测试及纯值覆盖，旧引擎 NOT_RUN。 当前 maintenance-service.ts blob 51f18ed5b3d66de4914adef774513b933f325c6d L249–255 旧 adapter 仅在显式旧 kind 复制，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅旧 kind 动态导入；实际运行 NOT_RUN，原分类不变。"
     },
     {
       "path": "tests/maintenance-snapshot-bundle.test.ts",
@@ -1473,7 +1473,7 @@
       "path": "tests/maintenance-source-facts-sqlite.test.ts",
       "scope": "legacy",
       "blob": "48a80bdbb81440f7e3b73c163ef22a49d458f8cd",
-      "evidence": "静态引擎范围（NOT_RUN）：L31–75 实际 SQLite 文件、SQLite descriptor/adapter/driver 和 native-management child；L459–463 PostgreSQL 字段只是受控坏 roster 负例，不连接 PG。实际历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper historicalControllerProcess/Row L363–409/416–428；测试 L174–177/199–202 明确实际 SQLite。 PG-only登记修订：L74/706 历史普通HTTP旧 descriptor 现拒绝；保留旧分类及证据，本轮 NOT_RUN。"
+      "evidence": "静态引擎范围（NOT_RUN）：L31–75 实际 SQLite 文件、SQLite descriptor/adapter/driver 和 native-management child；L459–463 PostgreSQL 字段只是受控坏 roster 负例，不连接 PG。实际历史 SQLite。 3931afb helper blob 3f5a062f9a9b09fa93681e98747a02243ba65ddc：helper historicalControllerProcess/Row L363–409/416–428；测试 L174–177/199–202 明确实际 SQLite。 PG-only登记修订：L74/706 历史普通HTTP旧 descriptor 现拒绝；保留旧分类及证据，本轮 NOT_RUN。 当前 PG fixture 依赖分离：maintenance-controller-history.ts blob 2b8e6e823c82d6ec0fece368095e73eb6d5536bb L78–125 仅旧 kind 允许复制/加载旧 adapter，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 旧 engine/driver/adapter 仅显式旧 branch 动态导入；真实运行 NOT_RUN，前述3931afb历史证据不改。"
     },
     {
       "path": "tests/maintenance-source-file-close-start.test.ts",
@@ -2884,7 +2884,7 @@
       "path": "tests/zz-maintenance-service-postgres-cli.test.ts",
       "scope": "postgres",
       "blob": "8f9586f09721ccc3569638f8909c924d7c37c4ce",
-      "evidence": "静态引擎范围（NOT_RUN）：L20/48 两个 PostgreSQL 顶层用例，首项须 Linux；service fixture 严格测试 DSN 防护待补，未取得执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L20/48 两个 PostgreSQL 顶层用例，首项须 Linux；service fixture 严格测试 DSN 防护待补，未取得执行资格。 当前 maintenance-service.ts blob 51f18ed5b3d66de4914adef774513b933f325c6d L249–255 旧 adapter 仅在显式旧 kind 复制，PG source kind 复核；maintenance-enter.ts blob 2363aa7e67a16365c107a0d9f2689ef0def5fb9c L30–43 仅旧 kind 动态导入；实际运行 NOT_RUN，原分类不变。"
     }
   ]
 }

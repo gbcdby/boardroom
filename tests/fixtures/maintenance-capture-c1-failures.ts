@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
 import { captureFixture } from "./maintenance-capture.ts";
@@ -62,21 +62,22 @@ export function registerC1CommitFailures(kind: "sqlite" | "postgres"): void {
           };
         };
         if (kind === "sqlite") {
-          const exec = Database.prototype.exec, prepare = Database.prototype.prepare, close = Database.prototype.close;
-          child.mock.method(Database.prototype, "prepare", function(this: Database.Database, sql: string) {
+          const { default: LegacyDatabase } = await import("better-sqlite3");
+          const exec = LegacyDatabase.prototype.exec, prepare = LegacyDatabase.prototype.prepare, close = LegacyDatabase.prototype.close;
+          child.mock.method(LegacyDatabase.prototype, "prepare", function(this: Database.Database, sql: string) {
             if (this.name === f.file && sql.startsWith("UPDATE storage_maintenance SET admission=")) {
               assert(finalCompleted, "automatic facts final must complete before exact CAS"); sqliteWriter = this; anchors++;
               if (point === "anchor-before") { injected++; throw failure; }
             }
             return prepare.call(this, sql);
           });
-          child.mock.method(Database.prototype, "exec", function(this: Database.Database, sql: string) {
+          child.mock.method(LegacyDatabase.prototype, "exec", function(this: Database.Database, sql: string) {
             if (this === sqliteWriter && sql === "COMMIT" && point === "commit-before") { injected++; throw failure; }
             const result = exec.call(this, sql);
             if (this === sqliteWriter && sql === "COMMIT" && point === "commit-after") { injected++; throw failure; }
             return result;
           });
-          child.mock.method(Database.prototype, "close", function(this: Database.Database) {
+          child.mock.method(LegacyDatabase.prototype, "close", function(this: Database.Database) {
             const result = close.call(this);
             if (this === sqliteWriter && point === "source-close") { injected++; throw failure; }
             return result;
