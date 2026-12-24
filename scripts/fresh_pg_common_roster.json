@@ -1,0 +1,152 @@
+[
+  {
+    "version": 1,
+    "name": "init_domain_model",
+    "checksum": "3c93f13aeecbd306",
+    "sha256": "3c93f13aeecbd306f3658994ca0bec9283f64012f7252b1b04b39f455f30a4a9"
+  },
+  {
+    "version": 2,
+    "name": "mcp_sessions_and_agent_identity",
+    "checksum": "18ad103c3a9081cb",
+    "sha256": "18ad103c3a9081cb3a0020fb971988ee0717043846c5a481e072b3a342cab16f"
+  },
+  {
+    "version": 3,
+    "name": "archive_flags_for_project_and_group",
+    "checksum": "5865e8ee7f9a688d",
+    "sha256": "5865e8ee7f9a688df6e79c57f481bdb6ce5fd3a33ae1ea850b833da136efa44d"
+  },
+  {
+    "version": 4,
+    "name": "org_tree_and_static_roles",
+    "checksum": "a5699fee5a7019af",
+    "sha256": "a5699fee5a7019af7769fe13325306b1a53de51297e9e5b533f19dbbdaf71d60"
+  },
+  {
+    "version": 5,
+    "name": "member_lifecycle_status",
+    "checksum": "48ce13f7ab312d56",
+    "sha256": "48ce13f7ab312d56dc2bfe52cfcaf7d23bc6cf704227f52276c9a0b5d878cbef"
+  },
+  {
+    "version": 6,
+    "name": "init_audit_log",
+    "checksum": "635cb226eb65752f",
+    "sha256": "635cb226eb65752fd7ae8bc1f30c4fc34ae7faaa0ee58aef9e7dce5f7f2d0412"
+  },
+  {
+    "version": 7,
+    "name": "durable_message_dispatch",
+    "checksum": "083c2b57a71e4fab",
+    "sha256": "083c2b57a71e4fababac8d5666d9d11c140d7446161c1dd6147e8a4ede2e057a"
+  },
+  {
+    "version": 8,
+    "name": "managed_runtime_configuration_and_ownership",
+    "checksum": "ed69150da53ba378",
+    "sha256": "ed69150da53ba3787577358505824ef8d69d0f62d489db7b2d295d41b332b9c7"
+  },
+  {
+    "version": 9,
+    "name": "managed_runtime_observability",
+    "checksum": "da19e79e0150d4eb",
+    "sha256": "da19e79e0150d4eb8ece9062838b808e44a46800d7439c1cf62f410f23f66d28"
+  },
+  {
+    "version": 10,
+    "name": "managed_runtime_process_identity",
+    "checksum": "4af4975ceb238dd0",
+    "sha256": "4af4975ceb238dd0528b2259b9bd1edf48a08519fb89d896a12d70f35413e7fb"
+  },
+  {
+    "version": 11,
+    "name": "tasks_reviews_and_work_events",
+    "checksum": "2164d612ed427deb",
+    "sha256": "2164d612ed427deb8581031b1095a1c8218c1651abdf02a7f6bf471522a81c34"
+  },
+  {
+    "version": 12,
+    "name": "memory_documents_summaries_and_scan_checkpoints",
+    "checksum": "978bc02e3d0159c7",
+    "sha256": "978bc02e3d0159c72a20da0efea67b429d072b6a25514edbb500583b2aa98df8"
+  },
+  {
+    "version": 13,
+    "name": "member_tombstones_and_retained_fact_revisions",
+    "checksum": "e4ebb5ef90356a14",
+    "sha256": "e4ebb5ef90356a1426afd0bc61e5685442c232e8038eb00351f6e9522ebf2a46"
+  },
+  {
+    "version": 14,
+    "name": "identity_catalog_roles_aliases_user_audit",
+    "checksum": "d9d771a84099de1a",
+    "sha256": "d9d771a84099de1a073f27bce01e08929ba265a63c0ae857ec377bfd2fb78707"
+  },
+  {
+    "version": 15,
+    "name": "project_workspace_configuration_versions",
+    "checksum": "1d5d47c1934bcbbb",
+    "sha256": "1d5d47c1934bcbbbd3ec15287d108686e7e16bcd08a8064206e7a9c473c0c68a"
+  },
+  {
+    "version": 16,
+    "name": "task_intake_materials",
+    "checksum": "be002cb0d7fc02d6",
+    "sha256": "be002cb0d7fc02d652f18d6fb81ffc7a5ea86b5f765e7112bc743cf7b7f72e25"
+  },
+  {
+    "version": 17,
+    "name": "policy_configuration_versions",
+    "checksum": "4d79c82fbf92f293",
+    "sha256": "4d79c82fbf92f293c40b6c631c3f30f42bc635f6a88eef64a756350661d7d5dc"
+  },
+  {
+    "version": 18,
+    "name": "storage_maintenance_fence_and_clients_v1",
+    "checksum": "9a9f8488740cc632",
+    "sha256": "9a9f8488740cc632ab39bdee4013361bb83fc417eb02f17ef47fb3dcfb963e6e"
+  },
+  {
+    "version": 19,
+    "name": "mcp_connections_and_catalog_snapshots",
+    "checksum": "b1c4794d65b3d0d7",
+    "sha256": "b1c4794d65b3d0d71f2c68a095bae32d96a6c9a7792d1e0c54d44ac64ff957bd"
+  },
+  {
+    "version": 20,
+    "name": "decision_review_authority",
+    "checksum": "5c40e8bfb19f2110",
+    "sha256": "5c40e8bfb19f2110cd2103c300682e4d52af1da1132175cd3d4b433a1c09008a"
+  },
+  {
+    "version": 21,
+    "name": "work_event_delivery_invalidations",
+    "checksum": "ddd14adb135d10cc",
+    "sha256": "ddd14adb135d10cc0e2d3d0150a71684d2c3adaa49ada793832dfef4f3740a76"
+  },
+  {
+    "version": 22,
+    "name": "profile_config_authority_core",
+    "checksum": "1915555e00b7fc08",
+    "sha256": "1915555e00b7fc084058c4facccf22da0cd00b5d8246a48448f7a87cc86cf267"
+  },
+  {
+    "version": 23,
+    "name": "memory_object_refs",
+    "checksum": "fd9a2341705736a0",
+    "sha256": "fd9a2341705736a01b121343e93eeaa080584d5470a114810091b74161f613cd"
+  },
+  {
+    "version": 24,
+    "name": "config_authority_takeover",
+    "checksum": "e24e08bc1af42298",
+    "sha256": "e24e08bc1af422981c398d25cb7e69159c21ae6f20d0c59f8caeab61e0af9d6c"
+  },
+  {
+    "version": 25,
+    "name": "legacy_config_captures_fk",
+    "checksum": "d4b9d472e0f8b069",
+    "sha256": "d4b9d472e0f8b069598a522951dc33937ea48270a6d5be72a2e55c72f84bcebd"
+  }
+]

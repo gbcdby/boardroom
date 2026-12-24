@@ -1,4 +1,5 @@
+import { transactionTestPostgresUrl } from "./helpers/transaction-test-postgres-url.ts";
 import { registerCases } from "./helpers/work-event-lifecycle-cases.ts";
 
-const dedicatedUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
+const dedicatedUrl = transactionTestPostgresUrl();
 registerCases("postgres", dedicatedUrl);

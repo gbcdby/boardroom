@@ -1,0 +1,480 @@
+{
+  "contract": "FreshPgSchemaFoundationManifest/r1",
+  "ordinal": 1,
+  "name": "fresh_installation_foundation",
+  "sqlSha256": "d802d55617881c29670bea865f5db8980ba4a6824b613031fda395671faf9897",
+  "expectedOnly": true,
+  "nativeQualification": "NOT_RUN",
+  "schema": {
+    "name": "boardroom_fresh_internal",
+    "owner": "boardroom_fresh_internal_owner",
+    "publicUsage": false,
+    "publicCreate": false
+  },
+  "ownerRole": {
+    "name": "boardroom_fresh_internal_owner",
+    "login": false,
+    "superuser": false,
+    "createdb": false,
+    "createrole": false,
+    "inherit": false,
+    "replication": false,
+    "bypassrls": false,
+    "members": [],
+    "memberOf": [],
+    "publicDefaultFunctionExecute": false
+  },
+  "tables": [
+    {
+      "name": "fresh_schema_migrations",
+      "owner": "boardroom_fresh_internal_owner",
+      "publicPrivileges": [],
+      "columns": [
+        {
+          "name": "version",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "sql_sha256",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      ],
+      "constraints": [
+        {
+          "name": "fresh_schema_migrations_pkey",
+          "kind": "primary",
+          "columns": [
+            "version"
+          ],
+          "deferrable": false,
+          "initiallyDeferred": false
+        },
+        {
+          "name": "fresh_schema_migrations_version",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_schema_migrations_name",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_schema_migrations_sha",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        }
+      ],
+      "indices": [
+        {
+          "name": "fresh_schema_migrations_pkey",
+          "unique": true,
+          "primary": true,
+          "columns": [
+            "version"
+          ]
+        }
+      ],
+      "triggers": [
+        {
+          "name": "fresh_schema_migrations_immutable",
+          "events": [
+            "UPDATE",
+            "DELETE",
+            "TRUNCATE"
+          ],
+          "timing": "BEFORE",
+          "level": "STATEMENT",
+          "enabled": "O",
+          "functionSchema": "boardroom_fresh_internal",
+          "functionName": "fresh_immutable_structure_guard",
+          "internal": false
+        }
+      ],
+      "rowsAfterF2": "one exact ordinal/name/DDL SHA ledger row; no authority"
+    },
+    {
+      "name": "fresh_installation_gate",
+      "owner": "boardroom_fresh_internal_owner",
+      "publicPrivileges": [],
+      "columns": [
+        {
+          "name": "singleton",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "format_version",
+          "type": "integer",
+          "nullable": false
+        },
+        {
+          "name": "installation_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "request_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "allocation_generation",
+          "type": "bigint",
+          "nullable": false
+        },
+        {
+          "name": "request_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "allocation_proof_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "reservation_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "database_instance_id",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "target_ref_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "root_receipt_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "common_manifest_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "fresh_manifest_digest",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "prepared_at",
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "name": "owner",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "provenance_contract",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "provenance_payload",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "provenance_bytes",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "provenance_digest",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "committed_at",
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        {
+          "name": "cancel_fence_digest",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "nullable": true
+        }
+      ],
+      "constraints": [
+        {
+          "name": "fresh_installation_gate_pkey",
+          "kind": "primary",
+          "columns": [
+            "singleton"
+          ],
+          "deferrable": false,
+          "initiallyDeferred": false
+        },
+        {
+          "name": "fresh_installation_gate_installation_unique",
+          "kind": "unique",
+          "columns": [
+            "installation_id"
+          ],
+          "deferrable": false,
+          "initiallyDeferred": false
+        },
+        {
+          "name": "fresh_installation_gate_request_unique",
+          "kind": "unique",
+          "columns": [
+            "request_id"
+          ],
+          "deferrable": false,
+          "initiallyDeferred": false
+        },
+        {
+          "name": "fresh_installation_gate_target_unique",
+          "kind": "unique",
+          "columns": [
+            "target_ref_digest"
+          ],
+          "deferrable": false,
+          "initiallyDeferred": false
+        },
+        {
+          "name": "fresh_installation_gate_database_fk",
+          "kind": "foreign",
+          "columns": [
+            "database_instance_id"
+          ],
+          "targetSchema": "boardroom_fresh",
+          "targetTable": "storage_maintenance",
+          "targetColumns": [
+            "database_instance_id"
+          ],
+          "onUpdate": "RESTRICT",
+          "onDelete": "RESTRICT",
+          "deferrable": false,
+          "initiallyDeferred": false,
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_singleton",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_format",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_installation_id",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_request_id",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_generation",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_database_id",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_request_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_allocation_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_reservation_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_target_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_root_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_common_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_fresh_digest",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_state",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        },
+        {
+          "name": "fresh_installation_gate_state_shape",
+          "kind": "check",
+          "definition": "source-pinned exact semantic expression; actual native readback required",
+          "validated": true
+        }
+      ],
+      "indices": [
+        {
+          "name": "fresh_installation_gate_pkey",
+          "unique": true,
+          "primary": true,
+          "columns": [
+            "singleton"
+          ]
+        },
+        {
+          "name": "fresh_installation_gate_installation_unique",
+          "unique": true,
+          "primary": false,
+          "columns": [
+            "installation_id"
+          ]
+        },
+        {
+          "name": "fresh_installation_gate_request_unique",
+          "unique": true,
+          "primary": false,
+          "columns": [
+            "request_id"
+          ]
+        },
+        {
+          "name": "fresh_installation_gate_target_unique",
+          "unique": true,
+          "primary": false,
+          "columns": [
+            "target_ref_digest"
+          ]
+        }
+      ],
+      "triggers": [
+        {
+          "name": "fresh_installation_gate_transition",
+          "events": [
+            "INSERT",
+            "UPDATE"
+          ],
+          "timing": "BEFORE",
+          "level": "ROW",
+          "enabled": "O",
+          "functionSchema": "boardroom_fresh_internal",
+          "functionName": "fresh_installation_gate_transition_guard",
+          "internal": false
+        },
+        {
+          "name": "fresh_installation_gate_no_delete",
+          "events": [
+            "DELETE",
+            "TRUNCATE"
+          ],
+          "timing": "BEFORE",
+          "level": "STATEMENT",
+          "enabled": "O",
+          "functionSchema": "boardroom_fresh_internal",
+          "functionName": "fresh_immutable_structure_guard",
+          "internal": false
+        }
+      ],
+      "rowsAfterF2": 0
+    }
+  ],
+  "functions": [
+    {
+      "name": "fresh_installation_gate_transition_guard",
+      "owner": "boardroom_fresh_internal_owner",
+      "arguments": [],
+      "returnType": "trigger",
+      "language": "plpgsql",
+      "volatility": "volatile",
+      "securityDefiner": false,
+      "searchPath": [
+        "pg_catalog"
+      ],
+      "bodySha256": "c3cab76848a8d6bc3d254f8f53cca010230eb3a44023260377ac8b2d56cc1547",
+      "publicExecute": false
+    },
+    {
+      "name": "fresh_immutable_structure_guard",
+      "owner": "boardroom_fresh_internal_owner",
+      "arguments": [],
+      "returnType": "trigger",
+      "language": "plpgsql",
+      "volatility": "volatile",
+      "securityDefiner": false,
+      "searchPath": [
+        "pg_catalog"
+      ],
+      "bodySha256": "fc9f9f9c4f79635bc2282cda8edacdef80d4802d75e00c76aa37cca8763eaebd",
+      "publicExecute": false
+    }
+  ],
+  "physicalTargetPrerequisite": "actual same F1 owned target, common 1..25 exact roster and native generated v18 ID",
+  "evidenceLimits": [
+    "actual complete native catalog identity/definitions/owner/ACL/default ACL/membership/trigger flags and cross-FK semantics independently verify, source bytes not actual proof",
+    "no gate/provenance/owner/cancel row; F3 sole writer",
+    "no app login/grants or public service",
+    "common schema roster unchanged; old backup/restore/transfer/maintenance unsupported on cross-schema FK",
+    "no host/provider/role operation in source-only candidate"
+  ]
+}

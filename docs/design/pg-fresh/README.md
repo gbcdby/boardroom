@@ -37,3 +37,7 @@ Model profiles use the existing pinned repository worker-tla runner; external TL
 [五阶段任务图草案](ticket-plan-draft.md) 保留规划快照，实际 ticket 编号、当前依赖及释放条件以 #507 的记录为准。F1 真实分配/入口隔离 → F2 private schema/actual identity/root receipt → F3 唯一原生 authority/取消与未知恢复 → F4 Profile/Binding 实际管理/immutable CAS/receipt → F5 联合真实 PostgreSQL 验收。中间产物仅由总控按实际证据向下一片有限释放；三份 fresh 命名产物必须经过完整实际组合验收后独立确认，旧迁移产物继续 NOT_RELEASED。任何实际实现必须先有对应 ticket 和前置资格，不能先执行后补记录。
 
 当前设计修订：R2 shared source sections + FreshInit R2 + FreshConfig R6，独立设计/有限模型审查通过，可作为本次 F1–F5 实施规格基线（各票前置产物仍须实际释放）。实际分配器、原生 fence、产品代码、真实环境及整合验收仍 NOT_RUN / 未释放。不存在“设计或模型审查即视为安装完成”的口径。
+
+## 实际实施证据更新（2026-12-24）
+
+上方设计与有限模型记录维持原有时间口径。#510 已完成首个受限分配 profile；另见 [F2：Cloud 原生 schema、身份与新根](f2-native-schema-root.md) 的独立真实验收、同一受控调用限制与未释放范围。实际产品/权限激活、F3–F5 仍须独立取得资格，不能把已清理的测试回执用作活凭据。

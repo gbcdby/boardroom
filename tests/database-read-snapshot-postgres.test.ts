@@ -1,4 +1,4 @@
-import { registerCases } from "./helpers/database-read-snapshot-cases.ts";
+import { transactionTestPostgresUrl } from "./helpers/transaction-test-postgres-url.ts";
+import { registerPostgresCases } from "./helpers/database-read-snapshot-postgres-cases.ts";
 
-const dedicatedUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
-registerCases("postgres", dedicatedUrl);
+registerPostgresCases(transactionTestPostgresUrl());

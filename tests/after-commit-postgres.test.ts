@@ -1,3 +1,4 @@
+import { transactionTestPostgresUrl } from "./helpers/transaction-test-postgres-url.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { afterCommit } from "../src/server/db/after-commit.ts";
@@ -5,7 +6,7 @@ import { identityFixture } from "./helpers/identity-fixture.ts";
 
 import { registerCases } from "./helpers/after-commit-cases.ts";
 
-const dedicatedUrl = process.env.AGENT_STUDIO_PG_TEST_URL;
+const dedicatedUrl = transactionTestPostgresUrl();
 registerCases("postgres", dedicatedUrl);
 
 test("postgres 捕获语句错误后的外层回滚仍拒绝事务并丢弃提交回调", { skip: dedicatedUrl === undefined, timeout: 15_000 }, async () => {
