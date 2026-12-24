@@ -62,7 +62,7 @@ test("real reserved marker hidden by schema ACL and search_path still denies dri
   assert.deepEqual(before,{user:"f3_ordinary_role",rolsuper:false,rolcreatedb:false,rolcreaterole:false,marker_usage:false,can_create:true,absent:0,value:"unchanged"});
   for (const initializationOnConnect of ["normal","none"] as const) {
     for (const schema of [undefined,"shadow","would_create"]) {
-      const driver = new PostgresDriver({connectionString:marker, schema, initializationOnConnect});
+      const driver = new PostgresDriver({connectionString:marker, ...(schema === undefined ? {} : {schema}), initializationOnConnect});
       try { await assert.rejects(driver.connect(), denied("fresh_managed")); }
       finally { await driver.close(); }
     }
