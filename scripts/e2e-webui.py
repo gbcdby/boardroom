@@ -1017,6 +1017,106 @@ def exercise_group_fold(page, origin, records, output, report):
     page.set_viewport_size({"width":1440,"height":1000})
 
 
+def exercise_outside_group_members(page, origin, records, output, report):
+    """已授权项目成员不出现在当前可读群，真实独立状态，筛选查询零API。"""
+    pid=records[0]["project"]["id"]
+    gid=records[0]["groups"][0]["id"]
+    actual_members=request(page,origin,"GET",f"/api/projects/{pid}/members")["members"]
+    outside=next(member for member in actual_members if member["displayName"]=="尚未加入群组的成员")
+    assert all(outside["id"] not in [m["id"] for m in record["members"]] for record in records)
+    statuses=request(page,origin,"GET",f"/api/projects/{pid}/member-statuses")["memberStatuses"]
+    status=next((item for item in statuses if item["memberId"]==outside["id"]),None)
+    state={"online":"在线","offline":"离线"}.get(status["state"] if status else None,"状态未观测")
+    if status and state=="在线" and any(status[key] for key in ("stale","disconnected","heartbeatTimedOut","heartbeatStale")):
+        state="报告在线"
+    zero=request(page,origin,"POST","/api/projects",{"name":"零群成员验收"})["project"]
+    zero_id=zero["id"]
+    zero_member=request(page,origin,"POST",f"/api/projects/{zero_id}/members",{"kind":"human","displayName":"零群可读成员"})["member"]
+    assert request(page,origin,"GET",f"/api/projects/{zero_id}/groups")["groups"]==[]
+    section=page.get_by_test_id("p01-outside-members")
+    row=page.get_by_test_id("p01-outside-member")
+    search=page.get_by_test_id("p01-member-search")
+    group_filter=page.get_by_test_id("p01-member-filter")
+    for width,height,color in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=color,reduced_motion="reduce")
+        page.goto(origin+f"/projects/{pid}/overview")
+        page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+        page.goto(origin+"/")
+        expect(row).to_have_count(1)
+        expect(row).to_have_attribute("data-member-id",outside["id"])
+        expect(row).to_contain_text(outside["displayName"])
+        expect(row).to_contain_text(f"成员状态：{state}")
+        expect(row).to_contain_text("连接：人工无需 MCP")
+        expect(section).to_contain_text("不代表其他群的加入情况")
+        expect(section.get_by_role("button")).to_have_count(0)
+        expect(page.get_by_test_id("p01-counts")).to_contain_text("2 位群成员")
+        expect(page.get_by_test_id("p01-group-accessible")).to_have_count(2)
+        requests=[]
+        def collect(req):
+            path=urlsplit(req.url).path
+            if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+                requests.append((req.method,path))
+        # 等待页面原有项目/侧栏初始化读取结束后，才捕获纯查询交互。
+        page.wait_for_load_state("networkidle")
+        page.on("request",collect)
+        try:
+            search.fill("尚未加入")
+            expect(row).to_have_count(1)
+            expect(page.get_by_test_id("p01-member-search-result")).to_have_count(0)
+            expect(page.get_by_test_id("p02-conversation")).to_have_count(0)
+            search.fill("不存在")
+            expect(row).to_have_count(0)
+            expect(section).to_contain_text("匹配 0 名")
+            search.press("Escape")
+            expect(search).to_be_focused()
+            expect(row).to_have_count(1)
+            group_filter.select_option(gid)
+            expect(section).to_have_count(0)
+            search.fill("尚未加入")
+            expect(page.get_by_test_id("p01-member-search-result")).to_have_count(0)
+            expect(section).to_have_count(0)
+            group_filter.select_option(label="全部成员")
+            expect(row).to_have_count(1)
+            assert requests==[],requests
+            key=f"outside-group-members-{width}-{color}"
+            report["layouts"].append(layout(page,key,strict=True))
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+        finally:
+            page.remove_listener("request",collect)
+        page.goto(origin+f"/projects/{zero_id}/overview")
+        page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=zero_id)
+        page.goto(origin+"/")
+        expect(row).to_have_count(1)
+        expect(row).to_have_attribute("data-member-id",zero_member["id"])
+        expect(row).to_contain_text("零群可读成员")
+        expect(page.get_by_test_id("p01-graph-empty")).to_contain_text("仍有可读取的项目成员")
+        expect(page.get_by_test_id("p01-graph-canvas-element")).not_to_be_visible()
+        expect(page.get_by_test_id("p01-group-accessible")).to_have_count(0)
+        expect(search).to_be_enabled()
+        expect(group_filter).to_be_disabled()
+        expect(page.get_by_test_id("p01-counts")).to_contain_text("0 位群成员")
+        page.wait_for_load_state("networkidle")
+        page.on("request",collect);requests.clear()
+        try:
+            search.fill("尚未加入");expect(row).to_have_count(0)
+            search.fill("零群");expect(row).to_have_count(1)
+            expect(page.get_by_test_id("p02-conversation")).to_have_count(0)
+            assert requests==[],requests
+            key=f"outside-zero-group-{width}-{color}"
+            report["layouts"].append(layout(page,key,strict=True))
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+        finally:
+            page.remove_listener("request",collect)
+    page.goto(origin+f"/projects/{pid}/overview")
+    page.wait_for_function("id=>localStorage.getItem('agent-studio:lastProjectId')===id",arg=pid)
+    page.emulate_media(color_scheme="light",reduced_motion="no-preference")
+    page.set_viewport_size({"width":1440,"height":1000})
+    report["checks"].append("P01-#178: 当前授权项目群外成员真实 ID/状态、群筛选互斥、查询/清空/零群/项目隔离、零请求及无伪群/会话入口")
+
+
 def exercise_graph_tab_restore(page, origin, records, output, report):
     """同项目成员↔任务本地切 tab 仍保留真实图与横滚，不增读写。"""
     pid=records[0]["project"]["id"]
@@ -1235,6 +1335,7 @@ def exercise(page, origin, records, output, report, capture_only, workdir):
     exercise_member_filter(page, origin, records, output, report)
     exercise_canvas_zoom(page, origin, records, output, report)
     exercise_group_fold(page, origin, records, output, report)
+    exercise_outside_group_members(page, origin, records, output, report)
     exercise_graph_tab_restore(page, origin, records, output, report)
     exercise_member_status(page, origin, records, output, report, workdir)
     report["checks"].append("UI-01/02: 8个路由×4种视口/主题，标题与页面无横向溢出")
