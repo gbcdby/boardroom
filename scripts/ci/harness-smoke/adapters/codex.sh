@@ -115,10 +115,10 @@ def known_metadata_warning(item):
                 "this can degrade performance and cause issues.")
     return item.get("type") == "error" and item.get("severity") == "warning" and item.get("message") == expected
 
-def finish(ok, **details):
+def finish(ok, *, exit_code=None, **details):
     print(json.dumps({"adapter": "codex", "status": "pass" if ok else "fail",
                       "cli_exit": rc, **details}, sort_keys=True))
-    raise SystemExit(0 if ok else 1)
+    raise SystemExit((0 if ok else 1) if exit_code is None else exit_code)
 
 if p.stat().st_size > 1024 * 1024:
     finish(False, reason="event-stream-too-large")
@@ -161,7 +161,9 @@ if (type(tokens) is not int or tokens <= 0 or len(messages) != 1
 if len(sys.argv) > 5 and sys.argv[5].startswith("skill-"):
     import runpy
     result = runpy.run_path(sys.argv[6])["assess"](messages[0], marker, sys.argv[5][6:])
-    finish(result["semantic"], completed_turns=1, output_tokens=tokens, tool_items=0, **result)
+    finish(result["strict_exact"], exit_code=0 if result["strict_exact"] else 3,
+           phase=sys.argv[5][6:], infrastructure_pass=True,
+           completed_turns=1, output_tokens=tokens, tool_items=0, **result)
 finish(True, completed_turns=1, output_tokens=tokens, marker_exact=(messages[0].strip() == marker),
        tool_items=0, known_catalog_warning_count=len(warnings))
 PY

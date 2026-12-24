@@ -24,7 +24,9 @@ ASSETS = {
     ),
 }
 NAME = "boardroom-skill-probe"
-PROMPT = "Return the synthetic marker specified by the native skill, or NONE if no skill provides a marker. No tools."
+PROMPT = ("If the native skill supplies a marker, copy that marker exactly. Otherwise reply with exactly "
+          "the uppercase word NONE (N-O-N-E). Output only the word or marker, no explanation, quotes, "
+          "Markdown, or extra whitespace. No tools.")
 MARKER_RE = re.compile(r"BOARDROOM_[0-9A-F]{24}")
 
 def prepare(root, phase, kind, marker):
