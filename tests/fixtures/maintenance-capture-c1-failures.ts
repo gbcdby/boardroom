@@ -11,6 +11,7 @@ import Database from "better-sqlite3";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
 import { captureFixture } from "./maintenance-capture.ts";
+import { c1PrivatePostgresUrl } from "../../scripts/ci/c1-pg-private.mjs";
 import { withSqliteSourceInventoryDiagnostics } from "./maintenance-source-inventory-diagnostic.ts";
 import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
 import { verifyJournalChain, verifySnapshotClosure } from "../../src/server/storage/maintenance/journal.ts";
@@ -43,10 +44,11 @@ before(() => {
   assert.equal(built.status, 0, built.stderr);
 });
 export function registerC1CommitFailures(kind: "sqlite" | "postgres"): void {
-  const nativeTest = supported && (kind === "sqlite" || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
+  const privatePostgresUrl = c1PrivatePostgresUrl(kind);
+  const nativeTest = supported && (kind === "sqlite" || privatePostgresUrl || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": real COMMIT and close failures reject, then a fresh owner reads actual authority", async t => {
     for (const point of ["anchor-before", "commit-before", "commit-after", "source-close"] as const) await t.test(point, async child => {
-      const f = await captureFixture(kind), exec = Database.prototype.exec, prepare = Database.prototype.prepare;
+      const f = await captureFixture(kind, { privatePostgresUrl }), exec = Database.prototype.exec, prepare = Database.prototype.prepare;
       const close = Database.prototype.close, query = Client.prototype.query, end = Client.prototype.end;
       const failure = new MaintenanceFailure("maintenance_lost", "c1-" + point);
       let sqliteWriter: Database.Database | undefined, pgWriter: Client | undefined, anchors = 0, injected = 0;
@@ -128,11 +130,12 @@ export function registerC1CommitFailures(kind: "sqlite" | "postgres"): void {
 }
 
 export function registerC1CleanupFailures(kind: "sqlite" | "postgres"): void {
-  const nativeTest = supported && (kind === "sqlite" || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
+  const privatePostgresUrl = c1PrivatePostgresUrl(kind);
+  const nativeTest = supported && (kind === "sqlite" || privatePostgresUrl || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": successful callback cannot hide mutex or adapter close failure", async t => {
     for (const replay of [false, true]) for (const point of ["mutex-release", "adapter-close"] as const)
       await t.test((replay ? "replay " : "first ") + point, async () => {
-        const f = await captureFixture(kind);
+        const f = await captureFixture(kind, { privatePostgresUrl });
         const failure = new MaintenanceFailure("maintenance_lost", "c1-" + point); let failed = false, actualOwnerCloses = 0;
         try {
           if (replay) assert.equal((await f.capture(f.options, f.request)).status, "paused");
@@ -168,9 +171,10 @@ export function registerC1CleanupFailures(kind: "sqlite" | "postgres"): void {
 }
 
 export function registerC1PrefixCases(kind: "sqlite" | "postgres"): void {
-  const nativeTest = supported && (kind === "sqlite" || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
+  const privatePostgresUrl = c1PrivatePostgresUrl(kind);
+  const nativeTest = supported && (kind === "sqlite" || privatePostgresUrl || process.env.AGENT_STUDIO_PG_TEST_URL) ? test : test.skip;
   nativeTest("#152 C1 " + kind + ": unknown S close retains original owner across capture and enter", async () => {
-    const f = await captureFixture(kind); let closes = 0, newOwners = 0, injected = 0;
+    const f = await captureFixture(kind, { privatePostgresUrl }); let closes = 0, newOwners = 0, injected = 0;
     const failure = new Error("synthetic response loss after actual owned native close");
     try {
       const before = await f.observe();
@@ -203,7 +207,7 @@ export function registerC1PrefixCases(kind: "sqlite" | "postgres"): void {
 
   nativeTest("#152 C1 " + kind + ": original planned prefixes preserve arbitrary original generation and frozen preview semantics", async t => {
     for (const legacy of [false, true]) await t.test(legacy ? "v1 planned observation" : "v2 planned observation", async () => {
-      const f = await captureFixture(kind, { legacyPlanned: legacy, initialGeneration: 7, changeBusinessBeforeEnter: true });
+      const f = await captureFixture(kind, { privatePostgresUrl, legacyPlanned: legacy, initialGeneration: 7, changeBusinessBeforeEnter: true });
       try {
         const old = await f.advance("observation"), store = await ArtifactStore.open(f.reference.controlRoot, f.plan.source);
         const bytes = await readFile(store.pathFor(old));
@@ -227,7 +231,7 @@ export function registerC1PrefixCases(kind: "sqlite" | "postgres"): void {
 
   nativeTest("#152 C1 " + kind + ": planned takeover and every successor after first Jq stay outside C1", async t => {
     for (const point of ["planned-takeover", "observation", "takeover", "cancel_intent"] as const) await t.test(point, async () => {
-      const f = await captureFixture(kind);
+      const f = await captureFixture(kind, { privatePostgresUrl });
       try {
         if (point !== "planned-takeover") assert.equal((await f.capture(f.options, f.request)).status, "paused");
         const head = await f.advance(point === "planned-takeover" ? "takeover" : point), before = await f.observe();
