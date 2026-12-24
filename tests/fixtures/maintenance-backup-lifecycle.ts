@@ -1,6 +1,5 @@
 import { decisionTestPostgresUrl as maintenanceTestPostgresUrl } from "../helpers/decisions-test-postgres-url.ts";
 import assert from "node:assert/strict";
-import Database from "better-sqlite3";
 import { access, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,7 +9,6 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { runMigrations } from "../../src/server/db/migrate.ts";
 import { migrations } from "../../src/server/db/migrations/index.ts";
-import { createSqliteMaintenanceAdapter } from "../../src/server/storage/maintenance/sqlite.ts";
 import { createPostgresMaintenanceAdapter } from "../../src/server/storage/maintenance/postgres.ts";
 import { PostgresDriver } from "../../src/server/db/drivers/postgres.ts";
 import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
@@ -126,6 +124,11 @@ export async function sealBackupFixture(adapter: MaintenanceAdapter, store: Arti
 }
 
 export async function sqliteBackupFixture() {
+  // Historical explicit branch only: no old native package or adapter is
+  // loaded merely by importing the PostgreSQL lifecycle fixture.
+  const [{ default: Database }, { createSqliteMaintenanceAdapter }] = await Promise.all([
+    import("better-sqlite3"), import("../../src/server/storage/maintenance/sqlite.ts"),
+  ]);
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "br-backup-owner-")));
   const file = path.join(directory, "source.sqlite"), bootstrap = new Database(file);
   try { bootstrap.exec("CREATE TABLE extra_values(value)"); runMigrations(bootstrap, migrations); bootstrap.pragma("journal_mode=WAL"); }
