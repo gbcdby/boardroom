@@ -14,6 +14,7 @@ import { registeredProcess, type EventFacts } from "../../src/server/storage/mai
 import type { ControllerOwner } from "../../src/server/storage/maintenance/controller-owner.ts";
 import type { MaintenanceAdapter, OperationMutex, SourceLock, SourceRef } from "../../src/server/storage/maintenance/types.ts";
 import { captureFixture } from "./maintenance-capture.ts";
+import { fixtureCopyUrls, relocateFixtureImports } from "./maintenance-module-copy.ts";
 import { withSqliteSourceInventoryDiagnostics } from "./maintenance-source-inventory-diagnostic.ts";
 
 type SeparateVerificationFixture = Readonly<{
@@ -42,6 +43,26 @@ async function verifySeparateClusters(sourceUrl: string, fixture: SeparateVerifi
         pg_catalog.host(inet_server_addr()) AS address, inet_server_port()::text AS port`)).rows[0];
       assert.deepEqual(row, { id: expected, address: "127.0.0.1", port: url.port });
     } finally { await client.end(); }
+  }
+}
+
+/** Write the exact isolated controller graph without allocating a source or PG target. */
+export async function writeControllerWriterCopies(kind: "sqlite" | "postgres", directory: string) {
+  const copyDirectory=directory;
+  const names = new Set(["controller-write.ts", "control-sql.ts", ...(kind === "sqlite" ? ["sqlite.ts"] : []), "postgres.ts", "restore-authorization.ts", "controller-owner.ts", "verified-maintenance.ts",
+    "snapshot-bundle.ts", "snapshot-ready.ts", "verify-bundle.ts", "verification-source-client-binding.ts", "source-files.ts"]);
+  const copyUrls = fixtureCopyUrls(copyDirectory,names);
+  for (const name of names) {
+    const original = fileURLToPath(new URL("../../src/server/storage/maintenance/" + name, import.meta.url));
+    const overrides = new Map<string,string>();
+    if (name === "controller-write.ts") overrides.set("./source-files.ts",new URL("./maintenance-capture.ts",import.meta.url).href);
+    if (name === "source-files.ts") {
+      const profile = new URL("./maintenance-source-files.ts", import.meta.url).href;
+      overrides.set("./source-file-native.ts",profile);
+      overrides.set("./source-file-profile.ts",profile);
+    }
+    const code = relocateFixtureImports(await readFile(original,"utf8"),original,copyUrls,overrides);
+    await writeFile(path.join(directory, name), code, { mode: 0o600 });
   }
 }
 
@@ -75,8 +96,7 @@ export async function controllerWriterFixture(kind: "sqlite" | "postgres" = "sql
     const url = new URL(verificationAdminUrl); url.pathname = `/${name}`;
     verificationTarget = { kind: "postgres", connectionString: url.toString() };
   };
-  const names = new Set(["controller-write.ts", "control-sql.ts", ...(kind === "sqlite" ? ["sqlite.ts"] : []), "postgres.ts", "restore-authorization.ts", "controller-owner.ts", "verified-maintenance.ts",
-    "snapshot-bundle.ts", "snapshot-ready.ts", "verify-bundle.ts", "verification-source-client-binding.ts", "source-files.ts"]);
+
   try {
     if (kind === "postgres" && (options.legacyReady || options.verification)) await freshTarget();
     let request = source.request;
@@ -87,22 +107,7 @@ export async function controllerWriterFixture(kind: "sqlite" | "postgres" = "sql
     }
     directory = await mkdtemp(path.join(process.cwd(), ".agent-output-c3-writer-"));
     const copyDirectory = directory;
-    for (const name of names) {
-      const original = fileURLToPath(new URL("../../src/server/storage/maintenance/" + name, import.meta.url));
-      let code = await readFile(original, "utf8");
-      if (name === "controller-write.ts") code = code.replaceAll('from "./source-files.ts"', "from " + JSON.stringify(new URL("./maintenance-capture.ts", import.meta.url).href));
-      if (name === "source-files.ts") {
-        const profile = new URL("./maintenance-source-files.ts", import.meta.url).href;
-        code = code.replaceAll('from "./source-file-native.ts"', "from " + JSON.stringify(profile))
-          .replaceAll('from "./source-file-profile.ts"', "from " + JSON.stringify(profile));
-      }
-      code = code.replace(/from "(\.{1,2}\/[^"\n]+)"/g, (_, relative: string) => {
-        const target = relative.startsWith("./") && names.has(relative.slice(2))
-          ? path.join(copyDirectory, relative.slice(2)) : path.resolve(path.dirname(original), relative);
-        return "from " + JSON.stringify(pathToFileURL(target).href);
-      });
-      await writeFile(path.join(directory, name), code, { mode: 0o600 });
-    }
+    await writeControllerWriterCopies(kind,copyDirectory);
     const writer = await import(pathToFileURL(path.join(directory, "controller-write.ts")).href) as typeof import("../../src/server/storage/maintenance/controller-write.ts");
     const sql = await import(pathToFileURL(path.join(directory, "control-sql.ts")).href) as typeof import("../../src/server/storage/maintenance/control-sql.ts");
     const consumers = await import(pathToFileURL(path.join(directory, "restore-authorization.ts")).href) as typeof import("../../src/server/storage/maintenance/restore-authorization.ts");

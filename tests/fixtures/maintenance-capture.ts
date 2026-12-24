@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { lstatSync, readdirSync, utimesSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { c1FixturePostgresUrl } from "../../scripts/ci/c1-pg-private.mjs";
 import { enterFixture, type PostgresBootstrap } from "./maintenance-enter.ts";
 import { sourceFilesFixture } from "./maintenance-source-files.ts";
 import { attachPreviewModules, enterMaintenance } from "./maintenance-preview-graph.ts";
+import { fixtureCopyUrls, relocateFixtureImports } from "./maintenance-module-copy.ts";
 import * as ownerModule from "../../src/server/storage/maintenance/controller-owner.ts";
 import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
 import { verifyJournalChain } from "../../src/server/storage/maintenance/journal.ts";
@@ -63,9 +64,30 @@ export async function verifyLiveSourceFiles(store: ArtifactStore, lock: SourceLo
   await state.source.verifyLiveSourceFiles(store, lock, mutex, plan, reference);
   state.events.push("live-end"); await state.hook("live-end");
 }
-function absoluteImports(code: string, source: string): string {
-  return code.replace(/from "(\.\/[^"\n]+)"/g,
-    (_, name: string) => "from " + JSON.stringify(pathToFileURL(path.resolve(path.dirname(source), name)).href));
+/** Write only the four real module copies; no fixture/native/DB allocation.
+ * The actual C1 path and import-only regression share this exact graph. */
+export async function writeCaptureControllerCopies(isolated: string) {
+  const original = (name: string) => fileURLToPath(new URL("../../src/server/storage/maintenance/" + name, import.meta.url));
+  const destinations = fixtureCopyUrls(isolated,["source-files.ts","controller-owner.ts","capture.ts","enter.ts","plan.ts"]);
+  const url = (name: string) => destinations.get("./"+name)!;
+  const write = async (name: string, overrides: ReadonlyMap<string,string>) => {
+    const source = original(name);
+    const code = relocateFixtureImports(await readFile(source,"utf8"),source,new Map(),overrides);
+    await writeFile(path.join(isolated,name),code,{mode:0o600,flag:"wx"});
+    return url(name);
+  };
+  const profile = new URL("./maintenance-source-files.ts",import.meta.url).href;
+  const source = await write("source-files.ts",new Map([
+    ["./source-file-native.ts",profile],["./source-file-profile.ts",profile],
+  ]));
+  const owners = await write("controller-owner.ts",new Map([["./source-files.ts",source]]));
+  const capture = await write("capture.ts",new Map([
+    ["./source-files.ts",import.meta.url],["./controller-owner.ts",import.meta.url],
+  ]));
+  const enter = await write("enter.ts",new Map([
+    ["./plan.ts",url("plan.ts")],["./controller-owner.ts",import.meta.url],
+  ]));
+  return {source,owners,capture,enter};
 }
 export async function captureFixture(kind: "sqlite" | "postgres" = "sqlite",
   options: { sqliteEncoding?: "UTF-8" | "UTF-16le" | "UTF-16be"; sessions?: boolean;
@@ -94,32 +116,13 @@ export async function captureFixture(kind: "sqlite" | "postgres" = "sqlite",
     assert.equal(entered.status, "paused"); if (entered.status !== "paused") throw new Error("real enter required");
     await fixture.sourceClient!.refresh(); await fixture.sourceClient!.waitForDrain();
     isolated = await mkdtemp(path.join(previous, ".agent-output-c1-copy-"));
-    const source = fileURLToPath(new URL("../../src/server/storage/maintenance/source-files.ts", import.meta.url));
-    const profileFixture = new URL("./maintenance-source-files.ts", import.meta.url).href;
-    let sourceCode = await readFile(source, "utf8");
-    sourceCode = absoluteImports(sourceCode.replaceAll('from "./source-file-native.ts"', "from " + JSON.stringify(profileFixture))
-      .replaceAll('from "./source-file-profile.ts"', "from " + JSON.stringify(profileFixture)), source);
-    const isolatedSource = path.join(isolated, "source-files.ts"); await writeFile(isolatedSource, sourceCode, { mode: 0o600 });
-    const sourceOwners = fileURLToPath(new URL("../../src/server/storage/maintenance/controller-owner.ts", import.meta.url));
-    const isolatedOwners = path.join(isolated, "controller-owner.ts");
-    await writeFile(isolatedOwners, absoluteImports((await readFile(sourceOwners, "utf8"))
-      .replaceAll('from "./source-files.ts"', "from " + JSON.stringify(pathToFileURL(isolatedSource).href)), sourceOwners), { mode: 0o600 });
-    capturePreview = await attachPreviewModules(isolated, fixture.directory, pathToFileURL(isolatedSource).href);
-    const state: State = { source: await import(pathToFileURL(isolatedSource).href) as SourceModule,
-      owners: await import(pathToFileURL(isolatedOwners).href) as typeof ownerModule, events: [], hook: () => {} };
+    const copies = await writeCaptureControllerCopies(isolated);
+    capturePreview = await attachPreviewModules(isolated, fixture.directory, copies.source);
+    const state: State = { source: await import(copies.source) as SourceModule,
+      owners: await import(copies.owners) as typeof ownerModule, events: [], hook: () => {} };
     states.set(fixture.reference.controlRoot, state);
-    const sourceCapture = fileURLToPath(new URL("../../src/server/storage/maintenance/capture.ts", import.meta.url));
-    const captureCode = absoluteImports((await readFile(sourceCapture, "utf8"))
-      .replaceAll('from "./source-files.ts"', "from " + JSON.stringify(import.meta.url))
-      .replaceAll('from "./controller-owner.ts"', "from " + JSON.stringify(import.meta.url)), sourceCapture);
-    const isolatedCapture = path.join(isolated, "capture.ts"); await writeFile(isolatedCapture, captureCode, { mode: 0o600 });
-    const capture = await import(pathToFileURL(isolatedCapture).href) as typeof import("../../src/server/storage/maintenance/capture.ts");
-    const sourceEnter = fileURLToPath(new URL("../../src/server/storage/maintenance/enter.ts", import.meta.url));
-    const enterCode = absoluteImports((await readFile(sourceEnter, "utf8"))
-      .replaceAll('from "./plan.ts"', "from " + JSON.stringify(pathToFileURL(path.join(isolated, "plan.ts")).href))
-      .replaceAll('from "./controller-owner.ts"', "from " + JSON.stringify(import.meta.url)), sourceEnter);
-    const isolatedEnter = path.join(isolated, "enter.ts"); await writeFile(isolatedEnter, enterCode, { mode: 0o600 });
-    const enter = await import(pathToFileURL(isolatedEnter).href) as typeof import("../../src/server/storage/maintenance/enter.ts");
+    const capture = await import(copies.capture) as typeof import("../../src/server/storage/maintenance/capture.ts");
+    const enter = await import(copies.enter) as typeof import("../../src/server/storage/maintenance/enter.ts");
     const resetReadTimes = () => {
       const set = (file: string) => {
         const stat = lstatSync(file); if (stat.isDirectory()) for (const name of readdirSync(file)) set(path.join(file, name));

@@ -13,6 +13,8 @@ import { attachPreviewModules } from "./maintenance-preview-graph.ts";
 import type { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
 import type { ContinueRequest, MaintenanceCommand, MaintenanceResult, MaintenanceServiceOptions, OperationMutex, SourceLock } from "../../src/server/storage/maintenance/types.ts";
 
+import { fixtureCopyUrls, relocateFixtureImports } from "./maintenance-module-copy.ts";
+
 type OwnerModule = typeof import("../../src/server/storage/maintenance/controller-owner.ts");
 export interface ServiceEvent {
   readonly event: "owner" | "mutex-acquired" | "mutex-release-begin" | "mutex-release-end"
@@ -209,6 +211,42 @@ export async function startServiceChild(source: { directory: string; moduleDirec
   }
 }
 
+/** Write only the exact isolated service graph; preview/profile allocation is separate. */
+export async function writeServiceControllerCopies(kind: "sqlite" | "postgres", copyDirectory: string) {
+  const names = new Set(["service.ts", "cancel.ts", "verified-maintenance.ts", "controller-owner.ts", "enter.ts", "inspect.ts",
+    "controller-write.ts", "control-sql.ts", "control-sql-write.ts", ...(kind === "sqlite" ? ["sqlite.ts"] : []), "postgres.ts", "snapshot-bundle.ts",
+    "verify-bundle.ts", "snapshot-ready.ts", "verification-source-client-binding.ts", "restore-authorization.ts", "source-files.ts",
+    "plan.ts", "source-file-preview.ts"]);
+  const copyUrls = fixtureCopyUrls(copyDirectory,names);
+  for (const name of names) {
+    if (name === "plan.ts" || name === "source-file-preview.ts") continue;
+    const original = fileURLToPath(new URL("../../src/server/storage/maintenance/" + name, import.meta.url));
+    const overrides = new Map<string,string>();
+    if (name === "source-files.ts") {
+      const profile = new URL("./maintenance-source-files.ts", import.meta.url).href;
+      overrides.set("./source-file-native.ts",profile);
+      overrides.set("./source-file-profile.ts",profile);
+    }
+    if (["service.ts","enter.ts","inspect.ts"].includes(name))
+      overrides.set("./controller-owner.ts",import.meta.url);
+    if (name === "service.ts") overrides.set("./controller-write.ts",
+      pathToFileURL(path.join(copyDirectory,"controller-entry.mjs")).href);
+    const code = relocateFixtureImports(await readFile(original,"utf8"),original,copyUrls,overrides);
+    await writeFile(path.join(copyDirectory, name), code, { mode: 0o600 });
+  }
+}
+
+export async function writeServiceControllerEntry(copyDirectory: string) {
+  const destinations=fixtureCopyUrls(copyDirectory,["controller-write.ts","controller-entry.mjs"]);
+  const writerUrl = destinations.get("./controller-write.ts")!;
+  await writeFile(fileURLToPath(destinations.get("./controller-entry.mjs")!),
+    `import { beginControllerCommand as begin } from ${JSON.stringify(writerUrl)};\n`
+    + `import { recordServiceCommandScope } from ${JSON.stringify(import.meta.url)};\n`
+    + `export * from ${JSON.stringify(writerUrl)};\n`
+    + "export async function beginControllerCommand(...args) { const result = await begin(...args); "
+    + "recordServiceCommandScope(args[3].request.plan.controlRoot, result.scope); return result; }\n", { mode: 0o600 });
+}
+
 /** The source starts at a real legacy planned anchor. Each tested public resume
  * creates its own actual owner and mutex, then executes the untouched C3 graph.
  * Only the established Fs native/profile fixture is synthetic. Neither this
@@ -246,45 +284,18 @@ export async function serviceFixture(kind: "sqlite" | "postgres" = "sqlite",
     assert.notEqual(url.pathname, new URL(source.descriptor.connectionString).pathname);
     serviceOptions = { ...source.options, postgresVerification: { kind: "postgres", connectionString: url.toString() } };
   };
-  const names = new Set(["service.ts", "cancel.ts", "verified-maintenance.ts", "controller-owner.ts", "enter.ts", "inspect.ts",
-    "controller-write.ts", "control-sql.ts", "control-sql-write.ts", ...(kind === "sqlite" ? ["sqlite.ts"] : []), "postgres.ts", "snapshot-bundle.ts",
-    "verify-bundle.ts", "snapshot-ready.ts", "verification-source-client-binding.ts", "restore-authorization.ts", "source-files.ts",
-    "plan.ts", "source-file-preview.ts"]);
+
   try {
     assert.equal(source.descriptor.kind, kind, "fixture source cannot change backend");
     await freshVerificationTarget();
     directory = await mkdtemp(path.join(process.cwd(), ".agent-output-c3-service-"));
     const copyDirectory = directory;
-    for (const name of names) {
-      if (name === "plan.ts" || name === "source-file-preview.ts") continue;
-      const original = fileURLToPath(new URL("../../src/server/storage/maintenance/" + name, import.meta.url));
-      let code = await readFile(original, "utf8");
-      if (name === "source-files.ts") {
-        const profile = new URL("./maintenance-source-files.ts", import.meta.url).href;
-        code = code.replaceAll('from "./source-file-native.ts"', "from " + JSON.stringify(profile))
-          .replaceAll('from "./source-file-profile.ts"', "from " + JSON.stringify(profile));
-      }
-      if (["service.ts", "enter.ts", "inspect.ts"].includes(name))
-        code = code.replaceAll('from "./controller-owner.ts"', "from " + JSON.stringify(import.meta.url));
-      if (name === "service.ts") code = code.replaceAll('from "./controller-write.ts"',
-        "from " + JSON.stringify(pathToFileURL(path.join(copyDirectory, "controller-entry.mjs")).href));
-      const target = (relative: string) => pathToFileURL(relative.startsWith("./") && names.has(relative.slice(2))
-        ? path.join(copyDirectory, relative.slice(2)) : path.resolve(path.dirname(original), relative)).href;
-      code = code.replace(/from "(\.{1,2}\/[^"\n]+)"/g, (_, relative: string) => "from " + JSON.stringify(target(relative)))
-        .replace(/import\("(\.{1,2}\/[^"\n]+)"\)/g, (_, relative: string) => "import(" + JSON.stringify(target(relative)) + ")");
-      await writeFile(path.join(copyDirectory, name), code, { mode: 0o600 });
-    }
+    await writeServiceControllerCopies(kind,copyDirectory);
     preview = await attachPreviewModules(copyDirectory, source.directory,
       pathToFileURL(path.join(copyDirectory, "source-files.ts")).href);
     // Observe the actual factory return without modifying it or adding a
     // production hook. Every private check continues to use the original object.
-    const writerUrl = pathToFileURL(path.join(copyDirectory, "controller-write.ts")).href;
-    await writeFile(path.join(copyDirectory, "controller-entry.mjs"),
-      `import { beginControllerCommand as begin } from ${JSON.stringify(writerUrl)};\n`
-      + `import { recordServiceCommandScope } from ${JSON.stringify(import.meta.url)};\n`
-      + `export * from ${JSON.stringify(writerUrl)};\n`
-      + "export async function beginControllerCommand(...args) { const result = await begin(...args); "
-      + "recordServiceCommandScope(args[3].request.plan.controlRoot, result.scope); return result; }\n", { mode: 0o600 });
+    await writeServiceControllerEntry(copyDirectory);
     const owners = await import(pathToFileURL(path.join(copyDirectory, "controller-owner.ts")).href) as OwnerModule;
     const state: State = { owners, events: [], scopes: [] }; states.set(source.reference.controlRoot, state);
     const service = await import(pathToFileURL(path.join(copyDirectory, "service.ts")).href) as typeof import("../../src/server/storage/maintenance/service.ts");

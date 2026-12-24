@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { captureFixture } from "./maintenance-capture.ts";
+import { relocateFixtureImports } from "./maintenance-module-copy.ts";
 import type { PostgresBootstrap } from "./maintenance-enter.ts";
 import { checksumOf, migrationSql } from "../../src/server/db/migrate.ts";
 import { ArtifactStore } from "../../src/server/storage/maintenance/objects.ts";
@@ -60,11 +61,9 @@ export async function recoveryFixture(kind: "sqlite" | "postgres" = "sqlite",
     directory = await mkdtemp(path.join(process.cwd(), ".agent-output-c2-copy-"));
     onTemporaryDirectory?.(directory);
     const source = fileURLToPath(new URL("../../src/server/storage/maintenance/capture.ts", import.meta.url));
-    const code = (await readFile(source, "utf8"))
-      .replaceAll('from "./source-files.ts"', "from " + JSON.stringify(delegates))
-      .replaceAll('from "./controller-owner.ts"', "from " + JSON.stringify(delegates))
-      .replace(/from "(\.\/[^"\n]+)"/g,
-        (_, name: string) => "from " + JSON.stringify(pathToFileURL(path.resolve(path.dirname(source), name)).href));
+    const code = relocateFixtureImports(await readFile(source,"utf8"),source,new Map(),new Map([
+      ["./source-files.ts",delegates],["./controller-owner.ts",delegates],
+    ]));
     const isolated = path.join(directory, "capture.ts"); await writeFile(isolated, code, { mode: 0o600 });
     const module = await import(pathToFileURL(isolated).href) as typeof import("../../src/server/storage/maintenance/capture.ts");
     assert.equal(typeof module.captureSnapshotMaintenance, "function", "the fixed C2 entry must exist");
