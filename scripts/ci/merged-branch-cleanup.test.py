@@ -39,6 +39,11 @@ class Fake:
         self.main = True
         self.calls = []
         self.break_bundle = False
+        self.head_tree = "a" * 40
+        self.restored_tree = self.head_tree
+        self.break_restore = False
+        self.drift_after_prepare = False
+        self.drift_after_restore = False
 
     def init(self): self.calls.append('init')
     def recent_closed(self): self.calls.append('recent'); return self.rows
@@ -53,6 +58,15 @@ class Fake:
         self.calls.append('bundle')
         m.require(not self.break_bundle, 'archive_head')
         path.write_bytes(b'synthetic-bundle-not-real-evidence')
+        proof=(self.head_tree,m.file_sha(path))
+        if self.drift_after_prepare:path.write_bytes(b'changed-after-prepare-restore')
+        return proof
+    def verify_bundle(self, p, path, name):
+        self.calls.append(('restore-bundle', name))
+        m.require(not self.break_restore, 'archive_head')
+        proof=(self.restored_tree,m.file_sha(path))
+        if self.drift_after_restore:path.write_bytes(b'changed-after-delete-restore')
+        return proof
     def delete_ref(self, p): self.calls.append(('delete', m.full_ref(p), p['head']))
 
 
@@ -265,6 +279,99 @@ class Tests(unittest.TestCase):
         self.assertEqual(calls,[['push','--force-with-lease='+ref+':'+p['head'],'origin',':'+ref]])
         b.remote_ref=lambda ref:'9'*40
         with self.assertRaises(m.Denied): b.delete_ref(p)
+
+
+
+    def long_ref(self, fake, suffix):
+        fake.pr['head']['ref']='dot/auto-cleanup/'+suffix
+        fake.rows=[copy.deepcopy(fake.pr)]
+
+    def test_long_prefix_requires_bundle_tree_both_phases(self):
+        for length in (33,36,40):
+            with self.subTest(length=length), tempfile.TemporaryDirectory() as d:
+                a=Path(d)/'archive'; f=Fake(); self.long_ref(f,'a'*length)
+                self.assertIs(m.prepare(self.control(),f,a),True)
+                metadata=json.loads((a/'metadata.json').read_text())
+                self.assertEqual(metadata['contract'],'BoardroomOwnedMergedBranchArchive/r2')
+                self.assertEqual(metadata['head_tree'],'a'*40)
+                self.assertNotIn('delete',[x[0] for x in f.calls if isinstance(x,tuple)])
+                m.delete(self.control(),f,a,archive_env(a))
+                self.assertIn(('restore-bundle','delete-restore.git'),f.calls)
+                self.assertEqual(f.calls[-1],('delete','refs/heads/'+f.pr['head']['ref'],f.ref))
+
+    def test_legacy_exact32_metadata_and_delete_unchanged(self):
+        with tempfile.TemporaryDirectory() as d:
+            a=Path(d)/'archive';f=Fake();f.head_tree='b'*40
+            self.assertIs(m.prepare(self.control(),f,a),True)
+            self.assertEqual(json.loads((a/'metadata.json').read_text())['contract'],'BoardroomOwnedMergedBranchArchive/r1')
+            self.assertNotIn('head_tree',json.loads((a/'metadata.json').read_text()))
+            m.delete(self.control(),f,a,archive_env(a))
+            self.assertFalse(any(isinstance(x,tuple) and x[0]=='restore-bundle' for x in f.calls))
+
+    def test_well_formed_but_wrong_long_prefix_never_eligible(self):
+        for observed in ('b'*40,'a'*32+'b'*8,'a'*39,'A'*40,True,None):
+            with self.subTest(observed=observed),tempfile.TemporaryDirectory() as d:
+                a=Path(d)/'archive';f=Fake();self.long_ref(f,'a'*33);f.head_tree=observed
+                with self.assertRaises(m.Denied):m.prepare(self.control(),f,a)
+                self.assertFalse((a/'metadata.json').exists())
+                self.assertNotIn('delete',[x[0] for x in f.calls if isinstance(x,tuple)])
+
+    def test_wrong_length_nonhex_never_candidate(self):
+        for suffix in ('a'*31,'a'*41,'a'*32+'Z','A'*33,'a'*33+'/extra'):
+            with self.subTest(suffix=suffix),tempfile.TemporaryDirectory() as d:
+                a=Path(d)/'archive';f=Fake();self.long_ref(f,suffix)
+                self.assertIs(m.prepare(self.control(),f,a),False)
+                self.assertFalse(a.exists())
+                self.assertNotIn('bundle',f.calls)
+
+    def test_long_delete_requires_independent_exact_restored_tree(self):
+        for mode in ('wrong-prefix','same-prefix-different-tree','missing','restore-failure','changed-bundle','post-restore-drift','missing-archive-receipt','moved-live-head'):
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                a=Path(d)/'archive';f=Fake();self.long_ref(f,'a'*33)
+                self.assertIs(m.prepare(self.control(),f,a),True)
+                env=archive_env(a)
+                if mode=='wrong-prefix':f.restored_tree='b'*40
+                elif mode=='same-prefix-different-tree':f.restored_tree='a'*33+'b'*7
+                elif mode=='missing':f.restored_tree=None
+                elif mode=='restore-failure':f.break_restore=True
+                elif mode=='changed-bundle':(a/'head.bundle').write_bytes(b'changed')
+                elif mode=='post-restore-drift':f.drift_after_restore=True
+                elif mode=='missing-archive-receipt':env['ARCHIVE_ID']=''
+                else:f.ref='9'*40
+                with self.assertRaises(m.Denied):m.delete(self.control(),f,a,env)
+                self.assertNotIn('delete',[x[0] for x in f.calls if isinstance(x,tuple)])
+
+
+    def test_long_bundle_bytes_must_be_same_as_verified(self):
+        with tempfile.TemporaryDirectory() as d:
+            a=Path(d)/'archive';f=Fake();self.long_ref(f,'a'*33)
+            f.drift_after_prepare=True
+            with self.assertRaisesRegex(m.Denied,'archive_changed_after_restore'):
+                m.prepare(self.control(),f,a)
+            self.assertFalse((a/'metadata.json').exists())
+
+    def test_long_verified_bundle_real_offline_tree(self):
+        # Real local object/archive only; no external repo, connection, or deletion.
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);src=root/'src';src.mkdir()
+            b=m.Backend(root,'synthetic-offline-only')
+            def git(*args):
+                return b.git(list(args),src)
+            git('init','--quiet');(src/'fixture.txt').write_text('synthetic tree fixture\n')
+            git('add','fixture.txt');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','--quiet','-m','fixture')
+            head=git('rev-parse','HEAD');tree=git('rev-parse','HEAD^{tree}')
+            git('update-ref','refs/heads/archive',head)
+            bundle=root/'head.bundle';git('bundle','create',str(bundle),'refs/heads/archive')
+            p={'ref':'dot/auto-cleanup/'+tree[:33],'head':head}
+            self.assertEqual(b.verify_bundle(p,bundle,'restore.git'),(tree,m.file_sha(bundle)))
+            self.assertEqual(b.verify_bundle(p,bundle,'delete-restore.git'),(tree,m.file_sha(bundle)))
+            wrong=('0' if tree[0]!='0' else '1')+tree[1:33]
+            wrong_tree=root/'wrong-tree';wrong_tree.mkdir()
+            with self.assertRaisesRegex(m.Denied,'archive_tree_prefix'):
+                m.Backend(wrong_tree,'synthetic-offline-only').verify_bundle({**p,'ref':'dot/auto-cleanup/'+wrong},bundle,'restore.git')
+            wrong_head=root/'wrong-head';wrong_head.mkdir()
+            with self.assertRaisesRegex(m.Denied,'archive_head'):
+                m.Backend(wrong_head,'synthetic-offline-only').verify_bundle({**p,'head':'0'*40},bundle,'restore.git')
 
 
 if __name__ == '__main__':

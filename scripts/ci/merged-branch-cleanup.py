@@ -18,7 +18,7 @@ REMOTE = 'https://github.com/gbcdby/boardroom.git'
 API = 'https://api.github.com/repos/gbcdby/boardroom'
 SHA = re.compile(r'[0-9a-f]{40}')
 DIGEST = re.compile(r'[0-9a-f]{64}')
-BRANCH = re.compile(r'dot/auto-cleanup/[0-9a-f]{32}')
+BRANCH = re.compile(r'dot/auto-cleanup/[0-9a-f]{32,40}')
 MAX_BUNDLE = 100 * 1024 * 1024
 MAX_JSON = 2 * 1024 * 1024
 CONTROL_NUMBER = 523
@@ -197,13 +197,33 @@ def file_sha(path):
     return h.hexdigest()
 
 
-def archive_metadata(p, bundle):
+def long_tree_prefix(p):
+    # The released exact-32 selector remains unchanged in meaning. Longer
+    # names are eligible only when the exact original head's restored tree
+    # proves this whole suffix; never accept a caller-selected object/ref.
+    ref = p['ref']
+    require(type(ref) is str and BRANCH.fullmatch(ref), 'pull_ref')
+    suffix = ref.removeprefix('dot/auto-cleanup/')
+    return suffix if len(suffix) > 32 else None
+
+
+def require_tree_prefix(p, tree):
+    prefix = long_tree_prefix(p)
+    require(prefix is not None and sha(tree) and tree.startswith(prefix), 'archive_tree_prefix')
+    return tree
+
+
+def archive_metadata(p, bundle, head_tree=None):
     require(bundle.is_file() and not bundle.is_symlink() and
             0 < bundle.stat().st_size <= MAX_BUNDLE, 'archive_size')
-    return {'contract': 'BoardroomOwnedMergedBranchArchive/r1', 'repository': REPO,
+    metadata = {'contract': 'BoardroomOwnedMergedBranchArchive/r1', 'repository': REPO,
             'repository_id': REPO_ID, 'owner_id': OWNER_ID, **p,
             'bundle_ref': 'refs/heads/archive', 'bundle_sha256': file_sha(bundle),
             'bundle_bytes': bundle.stat().st_size, 'retention_days': 90}
+    if long_tree_prefix(p) is not None:
+        metadata['contract'] = 'BoardroomOwnedMergedBranchArchive/r2'
+        metadata['head_tree'] = require_tree_prefix(p, head_tree)
+    return metadata
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -287,13 +307,32 @@ class Backend:
         require(self.git(['rev-parse', 'refs/heads/archive']) == p['head'], 'fetched_head_changed')
         self.git(['bundle', 'create', str(bundle), 'refs/heads/archive'])
         require(0 < bundle.stat().st_size <= MAX_BUNDLE, 'archive_size')
-        # Independent bare repository, no alternate objects or prerequisites.
-        verify = self.root / 'restore.git'
+        return self.verify_bundle(p, bundle, 'restore.git')
+
+    def verify_bundle(self, p, bundle, name):
+        # Independent *empty* bare repository, no alternate objects or
+        # prerequisites. For long names delete repeats this in a new repo,
+        # never reusing prepare's objects or trusting an archived tree claim.
+        require(name in ('restore.git', 'delete-restore.git'), 'archive_restore_scope')
+        verify = self.root / name
+        require(not verify.exists() and not verify.is_symlink(), 'archive_restore_not_empty')
+        prefix = long_tree_prefix(p)
+        if prefix is not None:
+            require(bundle.is_file() and not bundle.is_symlink() and
+                    0 < bundle.stat().st_size <= MAX_BUNDLE, 'archive_size')
+            before = file_sha(bundle)
         self.git(['init', '--bare', str(verify)], self.root)
         self.git(['bundle', 'verify', str(bundle)], verify)
         self.git(['fetch', '--no-tags', str(bundle), 'refs/heads/archive:refs/heads/archive'], verify)
         require(self.git(['rev-parse', 'refs/heads/archive'], verify) == p['head'], 'archive_head')
         self.git(['fsck', '--full', '--strict', '--no-reflogs'], verify)
+        if prefix is not None:
+            # ^{tree} peels the exact previously verified commit, not a
+            # pathname, merge result, API response or the branch suffix.
+            tree = require_tree_prefix(p, self.git(['rev-parse', 'refs/heads/archive^{tree}'], verify))
+            require(file_sha(bundle) == before, 'archive_changed_during_restore')
+            return tree, before
+        return None
 
     def delete_ref(self, p):
         self.git(['push', '--force-with-lease=' + full_ref(p) + ':' + p['head'],
@@ -308,9 +347,14 @@ def prepare(control, backend, archive):
         return False
     archive.mkdir(mode=0o700)
     bundle = archive / 'head.bundle'
-    backend.make_bundle(p, bundle)
-    (archive / 'metadata.json').write_text(json.dumps(archive_metadata(p, bundle),
-                                                    sort_keys=True, indent=2) + '\n')
+    proof = backend.make_bundle(p, bundle)
+    if long_tree_prefix(p) is not None:
+        require(type(proof) is tuple and len(proof) == 2, 'archive_tree_proof')
+        metadata = archive_metadata(p, bundle, proof[0])
+        require(metadata['bundle_sha256'] == proof[1], 'archive_changed_after_restore')
+    else:
+        metadata = archive_metadata(p, bundle)
+    (archive / 'metadata.json').write_text(json.dumps(metadata, sort_keys=True, indent=2) + '\n')
     # Recheck drift before writing successful step outcome.
     live_check(p, backend)
     return True
@@ -329,9 +373,21 @@ def delete(control, backend, archive, env):
     identity = pull_identity(backend.pull(metadata['number']))
     require(identity['number'] == metadata['number'], 'archive_pull_number')
     p = {**identity, **control}
-    expected = archive_metadata(p, archive / 'head.bundle')
+    bundle = archive / 'head.bundle'
+    prefix = long_tree_prefix(p)
+    # First compare the exact pinned metadata and byte digest. The stored
+    # head_tree is not proof; for r2 independently restore these same bytes
+    # and rederive it before any delete, then re-hash the bundle.
+    expected = archive_metadata(p, bundle, metadata.get('head_tree') if prefix is not None else None)
     require(metadata == expected and json.dumps(metadata, sort_keys=True) ==
             json.dumps(expected, sort_keys=True), 'archive_changed')
+    if prefix is not None:
+        proof = backend.verify_bundle(p, bundle, 'delete-restore.git')
+        require(type(proof) is tuple and len(proof) == 2, 'archive_tree_proof')
+        restored_tree = require_tree_prefix(p, proof[0])
+        require(restored_tree == expected['head_tree'], 'archive_tree_changed')
+        require(proof[1] == expected['bundle_sha256'] and
+                archive_metadata(p, bundle, restored_tree) == expected, 'archive_changed')
     live_check(p, backend)
     backend.delete_ref(p)
 
