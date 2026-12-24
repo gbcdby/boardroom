@@ -50,3 +50,30 @@ test("#152 PostgreSQL client登记实际backend，事务锁约束draining，关�
     await control.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await control.end();
   }
 });
+
+test("PG ordinary registration retains the admitted PostgreSQL target across caller descriptor mutation", {
+  skip: pgUrl ? false : "未配置真实 PostgreSQL；本机 NOT_RUN，保留真实 CI 门控", timeout: 20000,
+}, async () => {
+  const schema = `drain_${randomUUID().replaceAll("-", "")}`, clientId = randomUUID();
+  const url = new URL(pgUrl!); url.searchParams.set("application_name", `boardroom-source:${clientId}`);
+  const db = createDbDriver({ dbDriver: "postgres", pgConnectionString: url.toString(), pgSchema: schema });
+  const control = new Client({ connectionString: pgUrl }); await control.connect();
+  let source: Awaited<ReturnType<typeof registerStorageSourceClient>> | undefined;
+  try {
+    await db.connect(); await db.migrate(migrations);
+    await control.query(`SET search_path="${schema}"`);
+    const descriptor = { kind: "postgres" as const, connectionString: pgUrl!, schema };
+    const registration = registerStorageSourceClient({ db, clientId, entrypoint: "http", database: descriptor });
+    // Mutation is deliberately after invocation but before the async process identity/control-open path can resume.
+    Object.assign(descriptor, { kind: "sqlite", connectionString: "postgres://unused@127.0.0.1:1/refused", schema: "wrong" });
+    source = await registration;
+    const rows = (await control.query("SELECT entrypoint,db_sessions_json FROM storage_source_clients WHERE client_id=$1", [clientId])).rows;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].entrypoint, "http");
+    assert.equal(JSON.parse(rows[0].db_sessions_json).sourceIdentity.schema_name, schema);
+    await source.close(); source = undefined;
+  } finally {
+    await source?.close().catch(() => {}); await db.close();
+    await control.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await control.end();
+  }
+});

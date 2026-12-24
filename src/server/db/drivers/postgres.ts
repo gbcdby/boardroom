@@ -2,9 +2,7 @@
  * PostgreSQL 驱动（F1 #46）：基于 node-postgres 连接池的
  * connect/migrate/query/transaction 接入与方言抽象落点。
  *
- * 边界（务必保持诚实）：阶段 1 业务仓储仍以 SQLite 为准，本驱动只提供
- * 驱动层能力与迁移版本表基线；业务表按方言重写、既有数据搬迁与回滚脚本
- * 属于 M1（#54）。
+ * 普通运行仅允许 PostgreSQL；历史迁移的独立证据不构成切换运行数据源的许可。
  */
 import { Pool, type PoolClient, type QueryResult } from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -176,9 +174,8 @@ export class PostgresDriver implements DbDriver {
     } catch (error) {
       this.pool = null;
       const failure = error instanceof StorageMaintenanceError ? error : new DriverConnectionError(
-        `无法连接 PostgreSQL（${this.sanitizedConnectionString()}）：${this.sanitize(errorText(error))}。` +
-          `请确认数据库服务已启动、AGENT_STUDIO_PG_CONNECTION_STRING 与权限配置正确；` +
-          `回滚方式：保持/改回 AGENT_STUDIO_DB_DRIVER=sqlite 即恢复阶段 1 行为。`,
+        "无法连接 PostgreSQL。请确认数据库服务已启动，核对 AGENT_STUDIO_PG_CONNECTION_STRING、目标数据库、schema 与访问权限后重试；" +
+          "如需恢复，请核验 PostgreSQL 备份和目标实例。不会自动切换数据源，请保留既有数据。",
       );
       if (this.initializationOnConnect === "none")
         return withM1Cleanup(async () => { throw failure; }, [() => pool.end()]);
@@ -189,7 +186,7 @@ export class PostgresDriver implements DbDriver {
 
   /**
    * 执行未应用的迁移：与 SQLite 运行器同一套定义校验、checksum 与版本语义，
-   * SQL 经方言渲染（迁移期保留回滚路径：配置切回 sqlite，PG 数据不受影响即回滚）。
+   * SQL 经方言渲染；普通运行不允许切换旧数据源。
    */
   async migrate(migrations: readonly Migration[]): Promise<MigrationRunResult> {
     const ordered = validateAndSort(migrations);
@@ -404,31 +401,7 @@ export class PostgresDriver implements DbDriver {
     return `"${this.schema as string}"`;
   }
 
-  /** 连接串脱敏：URL 形式隐去口令，key=value 形式同样处理。 */
-  private sanitizedConnectionString(): string {
-    try {
-      const url = new URL(this.connectionString);
-      if (url.password !== "") url.password = "***";
-      if (url.username !== "") url.username = "***";
-      return url.toString();
-    } catch {
-      return this.connectionString.replace(/(password=)(\S+)/gi, "$1***");
-    }
-  }
 
-  /** 错误文本脱敏：连接串里能解析出口令时，从文本中抹掉。 */
-  private sanitize(text: string): string {
-    let out = text;
-    try {
-      const url = new URL(this.connectionString);
-      if (url.password !== "") out = out.split(url.password).join("***");
-    } catch {
-      const match = /password=(\S+)/i.exec(this.connectionString);
-      const password = match?.[1];
-      if (password !== undefined) out = out.split(password).join("***");
-    }
-    return out;
-  }
 }
 
 function errorText(error: unknown): string {

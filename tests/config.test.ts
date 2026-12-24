@@ -436,3 +436,62 @@ test("PG-only admission maintenance reopen retains resolved custom roots and bou
       "actual maintenance reopen must pass the frozen resolved environment");
   });
 });
+
+test("PG-only admission ordinary storage registration rejects cross-engine and different PostgreSQL targets before I/O", async () => {
+  const { registerStorageSourceClient } = await import("../src/server/storage/source-client.ts");
+  const { StorageMaintenanceError } = await import("../src/server/storage/admission.ts");
+  const { createDbDriver } = await import("../src/server/db/driver.ts");
+  const dsn = "postgres://synthetic:credential-canary@127.0.0.1:1/boardroom";
+  const tagged = new URL(dsn); tagged.searchParams.set("application_name", "boardroom-source:client");
+  const db = createDbDriver({ dbDriver: "postgres", pgConnectionString: tagged.toString(), pgSchema: "authorized" });
+  const descriptor = { kind: "postgres" as const, connectionString: dsn, schema: "authorized" };
+  const old = { kind: "sqlite" as const, dataDir: "/never-open", sourcePath: "/never-open/legacy", sqlitePath: "/never-open/legacy", identity: null };
+  const mismatch = [
+    old,
+    { ...descriptor, connectionString: dsn.replace("/boardroom", "/other") },
+    { ...descriptor, schema: "other" },
+    { ...descriptor, connectionString: dsn + "?options=-csearch_path%3Dother" },
+  ];
+  for (const entrypoint of ["http", "stdio"] as const)
+    for (const database of mismatch)
+      await assert.rejects(registerStorageSourceClient({ db, database, entrypoint, clientId: "client" }),
+        (error: unknown) => error instanceof StorageMaintenanceError &&
+          !(error as Error).message.includes("credential-canary"));
+  // A fake old business handle is never touched, and a valid PG descriptor cannot authorize it.
+  const legacy = { kind: "sqlite" } as unknown as typeof db;
+  await assert.rejects(registerStorageSourceClient({ db: legacy, database: descriptor, entrypoint: "http", clientId: "client" }),
+    StorageMaintenanceError);
+  await assert.rejects(registerStorageSourceClient({ db, database: descriptor, entrypoint: "stdio", clientId: "wrong" }),
+    StorageMaintenanceError);
+  await db.close();
+});
+
+test("PG-only admission PostgreSQL connect failure exposes no credential or fallback instruction", async () => {
+  const { createDbDriver } = await import("../src/server/db/driver.ts");
+  // Private loopback reserved port; deliberately unreachable, no DB operation.
+  const db = createDbDriver({ dbDriver: "postgres", pgConnectionString: "postgres://identity-canary:secret-canary%2Fencoded@127.0.0.1:1/boardroom?password=query-canary%2Fencoded&token=token-canary%2Bsecret" });
+  await assert.rejects(db.connect(), error => {
+    assert.equal((error as Error).name, "DriverConnectionError");
+    assert.match((error as Error).message, /PostgreSQL/);
+    assert.match((error as Error).message, /不会自动切换数据源/);
+    assert.doesNotMatch((error as Error).message, /postgres:\/\/|127\.0\.0\.1|identity-canary|secret-canary|query-canary|token-canary|%2F|%2B|AGENT_STUDIO_DB_DRIVER=sqlite/);
+    assert.match((error as Error).message, /备份/);
+    return true;
+  });
+  await db.close();
+});
+
+test("PG-only admission PostgreSQL connection failure rejects arbitrary driver diagnostic text", async t => {
+  const { Pool } = await import("pg");
+  const { createDbDriver } = await import("../src/server/db/driver.ts");
+  const sentinel = "DRIVER_PRIVATE_CANARY postgres://user:decoded/secret@private-host/db?token=secret%2Fquery";
+  t.mock.method(Pool.prototype, "query", async () => { throw new Error(sentinel); });
+  const db = createDbDriver({ dbDriver: "postgres", pgConnectionString: "postgres://synthetic@127.0.0.1:1/boardroom" });
+  await assert.rejects(db.connect(), error => {
+    assert.equal((error as Error).name, "DriverConnectionError");
+    assert.match((error as Error).message, /AGENT_STUDIO_PG_CONNECTION_STRING/);
+    assert.doesNotMatch((error as Error).message, /DRIVER_PRIVATE_CANARY|private-host|decoded|secret%2Fquery|postgres:\/\//);
+    return true;
+  });
+  await db.close();
+});

@@ -128,7 +128,8 @@ test("PostgreSQL 驱动连接失败：明确错误类型、恢复路径，且不
     assert.equal(err.name, "DriverConnectionError");
     assert.match(err.message, /无法连接 PostgreSQL/);
     assert.match(err.message, /AGENT_STUDIO_PG_CONNECTION_STRING|连接串/);
-    assert.match(err.message, /sqlite/); // 回滚路径：切回 SQLite 配置
+    assert.match(err.message, /不会自动切换数据源/);
+    assert.doesNotMatch(err.message, /AGENT_STUDIO_DB_DRIVER=sqlite/); // 不回退旧数据源
     assert.doesNotMatch(err.message, /secret-pw/); // 不把口令带回错误信息
     return true;
   });
