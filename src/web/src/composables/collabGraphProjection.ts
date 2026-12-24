@@ -424,7 +424,9 @@ export function toGraphCanvasData(graph: CollabGraph): GraphCanvasData {
   return {
     root: graph.root
       ? {
-        name: graph.root.name,
+        id: graph.root.id, name: graph.root.name,
+        status: graph.root.status, tone: graph.root.tone,
+        connectionLabel: graph.root.connectionLabel, connectionHealthy: graph.root.connectionHealthy,
         role: sameHeaderMember ? `${graph.root.role} · ${graph.lead!.role}` : graph.root.role,
         avatar: graph.root.avatarSeed,
         initials: graph.root.initials,
