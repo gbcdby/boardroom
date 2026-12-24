@@ -282,7 +282,9 @@ jobs:
     env:
       NODE_OPTIONS: --no-experimental-sqlite
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Regression serial suite has a measured longer envelope; C3 stays at 30m.
+    # 30m regression step + 10m for admission, preparation and always cleanup.
+    timeout-minutes: ${{ needs.candidate-scope.outputs.preset == 'maintenance-pg-regressions' && 40 || 30 }}
     services:
       postgres:
         # C3 只能使用自身创建的私有 16.15 cluster，不启动此例行 regression 服务。
@@ -443,7 +445,7 @@ jobs:
         id: regressions
         if: ${{ needs.candidate-scope.outputs.preset == 'maintenance-pg-regressions' }}
         shell: bash
-        timeout-minutes: 18
+        timeout-minutes: 30
         env:
           AGENT_STUDIO_PG_RESTART_BIN: ${{ steps.pg_restart_tools.outputs.bin }}
           AGENT_STUDIO_PG_TEST_URL: postgres://boardroom:boardroom-ci-only@127.0.0.1:5432/boardroom_ci

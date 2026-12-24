@@ -163,6 +163,9 @@ test('从可信控制器准备依赖、固定 PG 工具与精确候选，不在 
   assert.ok(pg.services.postgres.env.POSTGRES_INITDB_ARGS.includes('max_prepared_transactions=8'));
   assert.equal(lookup('regressions').env.AGENT_STUDIO_PG_TEST_URL, 'postgres://boardroom:boardroom-ci-only@127.0.0.1:5432/boardroom_ci');
   assert.equal(lookup('readonly').env.AGENT_STUDIO_PG_TEST_URL, undefined);
+  assert.equal(pg['timeout-minutes'], "${{ needs.candidate-scope.outputs.preset == 'maintenance-pg-regressions' && 40 || 30 }}");
+  assert.equal(lookup('regressions')['timeout-minutes'], 30);
+  assert.equal(lookup('readonly')['timeout-minutes'], 18);
   for (const [step, preset] of [['regressions', variants[0]], ['readonly', variants[1]]]) {
     const launch = lookup(step);
     assert.match(launch.if, new RegExp(preset));
