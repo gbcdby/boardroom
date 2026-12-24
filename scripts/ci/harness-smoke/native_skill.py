@@ -322,6 +322,8 @@ def relay(upstream, protocol, marker, phase, *, behavior_body=None):
     frozen = False
     if phase == "behavior":
         stats["behavior_rejection"] = None
+        stats["behavior_retry_rejections"] = 0
+        stats["behavior_request_shape"] = None
 
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
@@ -352,6 +354,8 @@ def relay(upstream, protocol, marker, phase, *, behavior_body=None):
                 payload = json.loads(body)
                 if phase == "behavior":
                     import behavior_skill
+                    with lock:
+                        stats["behavior_request_shape"] = behavior_skill.request_shape(payload)
                     present = behavior_skill.validate_request(payload, protocol, behavior_body)
                     provenance_key = "native_body_in_input"
                 else:
@@ -407,9 +411,14 @@ def relay(upstream, protocol, marker, phase, *, behavior_body=None):
                     with lock:
                         stats["rejected_requests"] += 1
                         if phase == "behavior":
-                            allowed = ("invalid behavior request", "behavior tool declaration", "native behavior body missing")
-                            stats["behavior_rejection"] = (error.args[0] if type(error) is ValueError and
-                                len(error.args) == 1 and error.args[0] in allowed else "transport_or_payload")
+                            if not accepted:
+                                stats["behavior_retry_rejections"] += 1
+                            elif stats["behavior_rejection"] is None:
+                                allowed = ("invalid behavior request", "behavior tool declaration", "native behavior body missing",
+                                           "unexpected generation", "invalid request size", "incomplete request",
+                                           "generation admission revoked")
+                                stats["behavior_rejection"] = (error.args[0] if type(error) is ValueError and
+                                    len(error.args) == 1 and error.args[0] in allowed else "transport_or_payload")
                 else:
                     receipt["transport_error"] = True
                 self.close_connection = True

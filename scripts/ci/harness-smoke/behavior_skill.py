@@ -105,6 +105,38 @@ def prepare(work, ident):
     return body
 
 
+def request_shape(payload):
+    """Closed-enum first-request diagnostics; never retain raw field values."""
+    if not isinstance(payload, dict):
+        return {"object": False}
+    roles = {key: 0 for key in ("user", "assistant", "system", "developer", "tool", "function",
+                                "missing", "non_string", "other")}
+    content = {key: 0 for key in ("string", "list", "missing", "other")}
+    messages = payload.get("messages")
+    if isinstance(messages, list):
+        for message in messages:
+            if not isinstance(message, dict) or "role" not in message:
+                roles["missing"] += 1
+            elif not isinstance(message["role"], str):
+                roles["non_string"] += 1
+            else:
+                role = message["role"]
+                roles[role if role in ("user", "assistant", "system", "developer", "tool", "function") else "other"] += 1
+            if not isinstance(message, dict) or "content" not in message:
+                content["missing"] += 1
+            else:
+                value = message["content"]
+                content["string" if isinstance(value, str) else "list" if isinstance(value, list) else "other"] += 1
+    system = payload.get("system")
+    tools = payload.get("tools")
+    return {"object": True, "stream": payload.get("stream") is True,
+            "messages_list": isinstance(messages, list), "roles": roles, "content": content,
+            "system": "absent" if "system" not in payload else "string" if isinstance(system, str)
+                      else "list" if isinstance(system, list) else "other",
+            "tools": "absent" if "tools" not in payload else "empty_list" if type(tools) is list and not tools
+                     else "nonempty_list" if type(tools) is list else "other"}
+
+
 def validate_request(payload, protocol, body):
     if protocol != "messages" or not isinstance(payload, dict) or payload.get("stream") is not True:
         raise ValueError("invalid behavior request")
@@ -134,11 +166,33 @@ def validate_request(payload, protocol, body):
     if not isinstance(messages, list) or not messages:
         raise ValueError("invalid behavior request")
     slots = text_slots(payload["system"], system=True) if "system" in payload else []
-    for message in messages:
-        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+    user_slots = []
+    trailing_system = False
+    for i, message in enumerate(messages):
+        if not isinstance(message, dict):
             raise ValueError("invalid behavior request")
-        slots.extend(text_slots(message.get("content")))
-    if not isinstance(body, str) or not body or not any(body in slot for slot in slots):
+        role = message.get("role")
+        if role == "system":
+            # Claude 2.1.351 native slash invocation emits a trailing system
+            # text message. b13599 server-chat.cpp converts this role without
+            # stripping it. Admit only that narrow shape, never as provenance.
+            content = message.get("content")
+            if (i == 0 or i != len(messages) - 1 or set(message) != {"role", "content"}
+                    or not isinstance(content, list) or len(content) != 1
+                    or not isinstance(content[0], dict) or set(content[0]) != {"type", "text"}
+                    or content[0]["type"] != "text" or not isinstance(content[0]["text"], str)
+                    or not content[0]["text"].strip()):
+                raise ValueError("invalid behavior request")
+            trailing_system = True
+            continue
+        if role not in ("user", "assistant"):
+            raise ValueError("invalid behavior request")
+        values = text_slots(message.get("content"))
+        slots.extend(values)
+        if role == "user":
+            user_slots.extend(values)
+    proven = user_slots if trailing_system else slots
+    if not isinstance(body, str) or not body or not any(body in slot for slot in proven):
         raise ValueError("native behavior body missing")
     return True
 
