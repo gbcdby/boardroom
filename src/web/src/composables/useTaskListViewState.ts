@@ -2,14 +2,14 @@ import { computed, reactive, watch } from "vue";
 import type { RouteLocationNormalized, RouterScrollBehavior } from "vue-router";
 import type { CurrentProjectContext } from "./useCurrentProject.ts";
 
-interface TaskListViewState { layout: "board" | "list"; filter: string }
+interface TaskListViewState { layout: "board" | "list"; filter: string; assigneeFilter: "" | "unassigned" }
 // 仅缓存列表展示；以应用上下文和项目隔离，不缓存业务数据或创建草稿。
 const states = new WeakMap<CurrentProjectContext, Map<string, TaskListViewState>>();
 interface TaskListRender { ready: Promise<boolean>; complete(): void; cancel(): void }
 const renders = new WeakMap<CurrentProjectContext, Map<string, TaskListRender>>();
 
 function initialState(): TaskListViewState {
-  return reactive({ layout: typeof matchMedia !== "undefined" && matchMedia("(max-width: 760px)").matches ? "list" : "board", filter: "" });
+  return reactive({ layout: typeof matchMedia !== "undefined" && matchMedia("(max-width: 760px)").matches ? "list" : "board", filter: "", assigneeFilter: "" });
 }
 
 export function useTaskListViewState(context: CurrentProjectContext) {
@@ -26,6 +26,7 @@ export function useTaskListViewState(context: CurrentProjectContext) {
   return {
     layout: computed({ get: () => current().layout, set: (value: TaskListViewState["layout"]) => { current().layout = value; } }),
     filter: computed({ get: () => current().filter, set: (value: string) => { current().filter = value; } }),
+    assigneeFilter: computed({ get: () => current().assigneeFilter, set: (value: TaskListViewState["assigneeFilter"]) => { current().assigneeFilter = value; } }),
   };
 }
 

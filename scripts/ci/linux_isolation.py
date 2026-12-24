@@ -95,6 +95,13 @@ FULL_SUITE_PARTITIONS = tuple(f'{index}/16' for index in range(1, 17))
 FULL_SUITE_SECONDS = 1440
 UNPARTITIONED_FULL_SUITE_SECONDS = 1200
 FULL_SUITE_SUPERVISOR_SECONDS = FULL_SUITE_SECONDS + 120
+# Candidate run 51582163006 completed six fixed PG roots in 822.01s
+# (138 tests, zero skips/failures) before the old 900s outer cap cut off
+# source-audit. Conservative planning: remaining local audit/lock 50.53s
+# + 65.50s at 2.5x gives 1112.10s for the serial lane, not a hosted SLO.
+# Preserve the individual case timeouts and all fixed TAP/guard/cleanup gates.
+CANDIDATE_REGRESSION_SECONDS = 1440
+CANDIDATE_REGRESSION_SUPERVISOR_SECONDS = CANDIDATE_REGRESSION_SECONDS + 120
 CAP_FIELDS = ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb')
 PG_URL = 'postgres://boardroom:boardroom-ci-only@127.0.0.1:5432/boardroom_ci'
 SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
@@ -1142,8 +1149,9 @@ def supervise(stage, cleanup_only=False):
                     '--inh-caps=-all', '--ambient-caps=-all', '--bounding-set=-all', '--no-new-privs',
                     '/usr/bin/python3', '-I', str(stage / 'launcher.py'), '--child', str(stage)]
             report['execution'] = run_command(argv, stage, {'PATH': SYSTEM_PATH},
-                                              timeout=((FULL_SUITE_SECONDS if request.get('partition')
-                                                        else UNPARTITIONED_FULL_SUITE_SECONDS)
+                                              timeout=(CANDIDATE_REGRESSION_SECONDS if request['entry'] == CANDIDATE_REGRESSION
+                                                       else (FULL_SUITE_SECONDS if request.get('partition')
+                                                             else UNPARTITIONED_FULL_SUITE_SECONDS)
                                                        if request['entry'] == 'full-suite' else 900))
             execution = report['execution']
             report['command_exit'] = 124 if execution['timed_out'] else execution['returncode']
@@ -1691,7 +1699,8 @@ def frontend(entry):
         write_json(stage / 'request.json', request)
         completed = run_command(['sudo', '-n', '--', '/usr/bin/python3', '-I', str(Path(__file__).resolve()),
                                  '--supervise', str(stage)], source, {'PATH': os.environ['PATH']},
-                                timeout=FULL_SUITE_SUPERVISOR_SECONDS if entry == 'full-suite' else 900, grace=35)
+                                timeout=(CANDIDATE_REGRESSION_SUPERVISOR_SECONDS if entry == CANDIDATE_REGRESSION
+                                         else FULL_SUITE_SUPERVISOR_SECONDS if entry == 'full-suite' else 900), grace=35)
         if not (stage / 'result.json').exists():
             raise IsolationError(f'No supervisor receipt; entry exit {completed["returncode"]}; preserve marker for always cleanup')
         write_json(source / '.agent-output/linux-ci-isolation' / entry / 'launcher-transport.json', completed)

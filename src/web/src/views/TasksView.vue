@@ -23,7 +23,8 @@ const settingsBase = ref<TaskSettings | null>(null);
 const defaultReviewer = ref("");
 const draft = ref(emptyTaskDraft());
 const createOpen = ref(false);
-const { layout, filter } = useTaskListViewState(context);
+const { layout, filter, assigneeFilter } = useTaskListViewState(context);
+const stateFilterControl = ref<HTMLSelectElement | null>(null);
 const createError = ref<string | null>(null);
 const createUnknown = ref(false);
 const createFields = ref<TaskFieldErrors>({});
@@ -58,7 +59,13 @@ const canCreate = computed(() => !createUnknown.value && !projectReadonly.value 
   && (!draft.value.assigneeMemberId || members.value.some((member) => member.id === draft.value.assigneeMemberId && member.status === "active"))
   && (!resolvedReviewer.value || activeAgents.value.some((member) => member.id === resolvedReviewer.value))
   && (!resolvedReviewer.value || resolvedReviewer.value !== draft.value.assigneeMemberId));
-const visibleTasks = computed(() => tasks.value.filter((task) => !filter.value || task.state === filter.value));
+// 待分派只表示持久字段为 null；不推断非空负责人当前是否可用，也不改变任务状态。
+const visibleTasks = computed(() => tasks.value.filter((task) => (!filter.value || task.state === filter.value)
+  && (assigneeFilter.value !== "unassigned" || task.assigneeMemberId === null)));
+function clearTaskFilters(): void {
+  filter.value = ""; assigneeFilter.value = "";
+  stateFilterControl.value?.focus?.();
+}
 const matchingCreatedTasks = computed(() => tasks.value.filter(task => task.title === draft.value.title.trim()).sort((left, right) => right.createdAt.localeCompare(left.createdAt)));
 const groups = computed(() => taskStates.filter((state) => !filter.value || state.value === filter.value).map((state) => ({ ...state, tasks: visibleTasks.value.filter((task) => task.state === state.value) })));
 const hasDraft = () => Object.values(draft.value).some(Boolean) || settingsDirty.value;
@@ -144,17 +151,19 @@ onBeforeUnmount(() => { disposed = true; pendingRender?.cancel(); });
       <section v-if="createUnknown" class="task-unknown" data-testid="task-create-unknown"><p>关闭窗口不会撤销已发出的请求。本页会保留这次输入，重新打开可继续核对。</p><button type="button" :disabled="loading" @click="load">读取当前任务（不再次保存）</button><p v-if="displayError" class="error" role="alert">{{ displayError }}</p><p class="small">当前同标题任务（请逐项核对内容与时间）：</p><ul><li v-for="item in matchingCreatedTasks" :key="item.id"><RouterLink v-if="currentProjectId" :to="projectPath(currentProjectId, 'tasks', item.id)">{{ item.title }}</RouterLink> <span class="muted small">{{ item.id }} · {{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span></li></ul><p class="muted small">列表中没有看到目标也不能证明请求没有生效。核实前请勿重新录入同一任务。</p></section>
     </CreationDialog>
     <div class="task-toolbar">
-      <label class="field">筛选状态<select v-model="filter" data-testid="task-state-filter"><option value="">全部状态</option><option v-for="state in taskStates" :key="state.value" :value="state.value">{{ state.label }}</option></select></label>
+      <label class="field">筛选状态<select ref="stateFilterControl" v-model="filter" data-testid="task-state-filter"><option value="">全部状态</option><option v-for="state in taskStates" :key="state.value" :value="state.value">{{ state.label }}</option></select></label>
+      <label class="field">负责人<select v-model="assigneeFilter" data-testid="task-assignee-filter"><option value="">全部负责人</option><option value="unassigned">待分派（无负责人）</option></select></label>
       <div class="actions" aria-label="任务显示方式"><button type="button" class="selection-button" :aria-pressed="layout === 'board'" data-testid="task-board-mode" @click="layout = 'board'"><span class="selection-mark" aria-hidden="true">✓</span>看板</button><button type="button" class="selection-button" :aria-pressed="layout === 'list'" @click="layout = 'list'" data-testid="task-list-mode"><span class="selection-mark" aria-hidden="true">✓</span>列表</button></div>
     </div>
     <p v-if="loading" role="status" class="muted">正在加载任务…</p>
     <div v-if="!currentProjectId" class="panel empty-state"><h2>选择一个项目</h2><p>选择项目后查看任务，或先创建项目。</p><RouterLink to="/projects">前往项目</RouterLink></div>
     <div v-else-if="!loading && !displayError && tasks.length === 0" class="panel empty-state"><h2>先记下一项任务</h2><p>标题即可保存，目标、验收条件和负责人可稍后完善。</p></div>
+    <p v-if="currentProjectId && !loading && !displayError && tasks.length > 0 && visibleTasks.length === 0 && (filter || assigneeFilter)" class="panel empty-state" data-testid="task-filter-empty" role="status">没有符合筛选条件的任务。<button type="button" class="text-button" data-testid="task-filter-clear" @click="clearTaskFilters">清除筛选</button></p>
     <div v-if="currentProjectId" data-testid="task-board">
       <div v-if="layout === 'board'" class="task-board">
         <section v-for="group in groups" :key="group.value" class="task-column" :aria-label="group.label" :data-state="group.value"><h2>{{ group.label }} <span class="badge">{{ group.tasks.length }}</span></h2><ul><li v-for="task in group.tasks" :key="task.id" class="task-card"><RouterLink :to="projectPath(currentProjectId, 'tasks', task.id)" class="task-card-title">{{ task.title }}</RouterLink><p class="small muted">{{ nameOf(task.assigneeMemberId) }}</p><p v-if="task.state === 'todo' && task.materialStatus?.startExecution.issues.length" class="small muted">{{ task.materialStatus.startExecution.issues.map(issue => issue.message).join(' ') }}</p><p v-if="task.blockedReason" class="small warning-text">{{ task.blockedReason }}</p><div class="actions"><span v-for="label in task.labels" :key="label" class="badge">{{ label }}</span></div></li><li v-if="group.tasks.length === 0" class="small muted task-column-empty">暂无任务</li></ul></section>
       </div>
-      <ul v-else class="task-list"><li v-for="task in visibleTasks" :key="task.id" class="panel task-list-item"><div><RouterLink :to="projectPath(currentProjectId, 'tasks', task.id)" class="task-card-title">{{ task.title }}</RouterLink><p class="small muted">负责人：{{ nameOf(task.assigneeMemberId) }} · 评审人：{{ nameOf(task.reviewerMemberId) }}</p><p v-if="task.state === 'todo' && task.materialStatus?.startExecution.issues.length" class="small muted">{{ task.materialStatus.startExecution.issues.map(issue => issue.message).join(' ') }}</p><p v-if="task.blockedReason" class="small warning-text">{{ task.blockedReason }}</p></div><span class="badge" :class="`task-state-${task.state}`">{{ taskStateLabel(task.state) }}</span></li><li v-if="visibleTasks.length === 0 && tasks.length > 0" class="panel empty-state">该状态下暂无任务。</li></ul>
+      <ul v-else class="task-list"><li v-for="task in visibleTasks" :key="task.id" class="panel task-list-item"><div><RouterLink :to="projectPath(currentProjectId, 'tasks', task.id)" class="task-card-title">{{ task.title }}</RouterLink><p class="small muted">负责人：{{ nameOf(task.assigneeMemberId) }} · 评审人：{{ nameOf(task.reviewerMemberId) }}</p><p v-if="task.state === 'todo' && task.materialStatus?.startExecution.issues.length" class="small muted">{{ task.materialStatus.startExecution.issues.map(issue => issue.message).join(' ') }}</p><p v-if="task.blockedReason" class="small warning-text">{{ task.blockedReason }}</p></div><span class="badge" :class="`task-state-${task.state}`">{{ taskStateLabel(task.state) }}</span></li></ul>
     </div>
     <details v-if="currentProjectId" class="panel task-settings"><summary>项目任务设置 <span class="muted small">默认 reviewer</span></summary><form @submit.prevent="saveSettings"><label class="field">默认 reviewer<select v-model="defaultReviewer" :disabled="projectReadonly || busy || !settings" data-testid="task-default-reviewer"><option value="">不设默认，新建任务时逐项选择</option><option v-if="settings?.defaultReviewerMemberId && !activeAgents.some((member) => member.id === settings?.defaultReviewerMemberId)" :value="settings.defaultReviewerMemberId" disabled>原 reviewer 已不可用，请重新选择</option><option v-for="member in activeAgents" :key="member.id" :value="member.id">{{ member.displayName }} · {{ positionOf(member.id) }}</option></select></label><p v-if="settings && !settings.reviewerValid" class="warning-text small">{{ settings.invalidReason || '尚未配置有效的默认 reviewer。' }}</p><p class="muted small">仅用于新建任务。已有任务的 reviewer 由任务详情单独管理。</p><p v-if="settingsRemoteChanged" class="notice" data-testid="task-settings-conflict">远端默认 reviewer 已更新为 {{ nameOf(settings?.defaultReviewerMemberId ?? null) }}；你的选择仍基于版本 {{ settingsBase?.revision }}。<button type="button" class="text-button" :disabled="busy || projectReadonly" data-testid="task-settings-rebase" @click="rebaseSettings">已核对，保留选择并采用最新版本</button></p><button type="submit" :disabled="projectReadonly || busy || !settingsBase || !settingsDirty || settingsRemoteChanged" data-testid="task-save-settings">保存默认 reviewer</button></form></details>
   </section>

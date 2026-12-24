@@ -205,8 +205,8 @@
     {
       "path": "tests/collab-graph-conversation-inspector.test.ts",
       "scope": "neutral",
-      "blob": "03dbf56fe8819d2fd6a88f6f54acb4b3b64b472a",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type MessageDto，L5+ inspector 前端投影及注入异步 DTO；L30/51/60/100 scope/空态控制；L114 仅 readFile HomeView.vue（blob 2a99f4c7f8f0a92466d8ab347fc4ac8613e24111）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "blob": "0fb9fc3eee722272cb9dea5b0490053361cb94f1",
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type MessageDto，L5+ inspector 前端投影及注入异步 DTO；L30/51/60/100 scope/空态控制；L114 仅 readFile HomeView.vue（blob 9d81d7e0365c53951b7b603750519ed6031c603a）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。 L139–190 注入 AbortSignal/deferred DTO 纯验证真实取消、迟到隔离、当前群重试与防重复/关闭复活；groupConversationInspector.ts blob 24b523baab1efa95e4f967bdf2979ebf65bd3fba；不执行 HTTP 或数据库。"
     },
     {
       "path": "tests/collab-graph-message-direction.test.ts",
@@ -230,13 +230,13 @@
       "path": "tests/collab-graph-selection.test.ts",
       "scope": "neutral",
       "blob": "6602c1c576730dbd3941402bbc5359c00856783b",
-      "evidence": "静态引擎范围（NOT_RUN）：L4+ 选择 helper，L10/20/28/35/47 纯选择/深链状态；L60 仅 readFile HomeView.vue（blob 2a99f4c7f8f0a92466d8ab347fc4ac8613e24111）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4+ 选择 helper，L10/20/28/35/47 纯选择/深链状态；L60 仅 readFile HomeView.vue（blob 9d81d7e0365c53951b7b603750519ed6031c603a）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-taskflow.test.ts",
       "scope": "neutral",
       "blob": "5c54ea1638812896f106df7c4ed9f5464d7a45a4",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 918f306ee1ec0047009ff88d2f5b3d879eec8521），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154/170 仅 readFile HomeView.vue（blob 2a99f4c7f8f0a92466d8ab347fc4ac8613e24111）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 918f306ee1ec0047009ff88d2f5b3d879eec8521），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154/170 仅 readFile HomeView.vue（blob 9d81d7e0365c53951b7b603750519ed6031c603a）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/config.test.ts",
@@ -2390,8 +2390,8 @@
     {
       "path": "tests/scope-mutation-ui.test.ts",
       "scope": "neutral",
-      "blob": "85502836d065f9031f39feb87f3c5da100b3883c",
-      "evidence": "静态引擎范围（NOT_RUN）：L37–221 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+      "blob": "f8d781c479d3f0eeb01c2fadde55a362f71d3c0e",
+      "evidence": "静态引擎范围（NOT_RUN）：L37–221 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。 L219+ 真RouterView内存卸载重建、当前项目负责人筛选与状态/布局并存、草稿保护和跨项目恢复。 固定 TasksView.vue=60d295d2a436205a54a47d702a4285fe26759c5d；useTaskListViewState.ts=92e5d88ca000c829b892e3fd9086245cd0115f38；无实际DB/HTTP。"
     },
     {
       "path": "tests/settings-http.test.ts",
@@ -2636,8 +2636,8 @@
     {
       "path": "tests/task-ui.test.ts",
       "scope": "neutral",
-      "blob": "d381312510ff38b375d40aada9de3addac0797bb",
-      "evidence": "静态引擎范围（NOT_RUN）：L33–408 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。"
+      "blob": "8b10442208a12521a74b3a07a7ed705f64353897",
+      "evidence": "静态引擎范围（NOT_RUN）：L33–408 web-ui helper L74–123 以内存 Vue renderer/router、注入 fetch responder 模拟 DTO/HTTP，未打开数据库；仅范围审计，不具备执行资格。 L420+ 真SFC/内存renderer注入null/非空不可用/状态/列表/看板/清空控件，筛选零读取写入。 固定 TasksView.vue=60d295d2a436205a54a47d702a4285fe26759c5d；useTaskListViewState.ts=92e5d88ca000c829b892e3fd9086245cd0115f38；无实际DB/HTTP。"
     },
     {
       "path": "tests/tasks-authz.test.ts",

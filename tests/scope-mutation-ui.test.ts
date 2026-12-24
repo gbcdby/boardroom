@@ -220,6 +220,7 @@ test("任务列表返回：真实 RouterView 卸载重建恢复筛选布局，�
   let allowLeave = false, prompts = 0;
   await withPage("TasksView", read, async (container, { store, router }) => {
     await select(byTestId(container, "task-state-filter"), "blocked");
+    await select(byTestId(container, "task-assignee-filter"), "unassigned");
     byTestId(container, "task-list-mode").props.onClick(); await settle();
     byTestId(container, "task-create-open").props.onClick(); await settle();
     await input(byTestId(container, "task-title"), "尚未创建的内容");
@@ -237,14 +238,17 @@ test("任务列表返回：真实 RouterView 卸载重建恢复筛选布局，�
     router.back(); await settle();
     assert.equal(router.currentRoute.value.path, "/projects/a/tasks");
     assert.equal(selectedValue(byTestId(container, "task-state-filter")), "blocked");
+    assert.equal(selectedValue(byTestId(container, "task-assignee-filter")), "unassigned");
     assert.equal(byTestId(container, "task-list-mode").props["aria-pressed"], true);
     assert.equal(!!find(container, node => node.props["data-testid"] === "task-title"), false, "已确认离开的创建草稿不会被列表缓存恢复");
     await store.selectProject("b"); await settle();
     assert.equal(selectedValue(byTestId(container, "task-state-filter")), "");
+    assert.equal(selectedValue(byTestId(container, "task-assignee-filter")), "");
     assert.equal(byTestId(container, "task-list-mode").props["aria-pressed"], false);
     await select(byTestId(container, "task-state-filter"), "done");
     await store.selectProject("a"); await settle();
     assert.equal(selectedValue(byTestId(container, "task-state-filter")), "blocked");
+    assert.equal(selectedValue(byTestId(container, "task-assignee-filter")), "unassigned");
     assert.equal(byTestId(container, "task-list-mode").props["aria-pressed"], true);
   }, { path: "/projects/a/tasks", renderRoute: "/projects/:projectId/tasks", confirmDiscard: () => { prompts++; return allowLeave; } });
 });

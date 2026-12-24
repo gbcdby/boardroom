@@ -94,6 +94,87 @@ def exercise_proposal_replacement(page, fixture, output, report):
     report.setdefault("decisionProposalReceipts", []).extend(receipts)
     report["checks"].append("#157: reported相反提案须显式head/CAS/key；390真实提交丢回复后原样重试同pending回执；1440另一次明确替代仍零Task效果/零choices，后续选择独立操作")
 
+def exercise_task_unassigned(page, fixture, output, report):
+    """已释放 Task DTO 的待分派只读筛选；测试写入只用于独立合成项目。"""
+    origin=fixture["url"]
+    project_a=request(page,origin,"POST","/api/projects",{"name":"待分派筛选验收甲"})["project"]["id"]
+    project_b=request(page,origin,"POST","/api/projects",{"name":"待分派筛选验收乙"})["project"]["id"]
+    member=request(page,origin,"POST",f"/api/projects/{project_a}/members",{"kind":"human","displayName":"已指派负责人"})["member"]["id"]
+    free=request(page,origin,"POST",f"/api/projects/{project_a}/tasks",{"title":"甲未指派任务"})["task"]
+    assigned=request(page,origin,"POST",f"/api/projects/{project_a}/tasks",{"title":"甲已指派任务","assigneeMemberId":member})["task"]
+    assert free["assigneeMemberId"] is None and assigned["assigneeMemberId"]==member
+    request(page,origin,"POST",f"/api/projects/{project_b}/tasks",{"title":"乙未指派任务"})
+    board=page.get_by_test_id("task-board")
+    people=page.get_by_test_id("task-assignee-filter")
+    state=page.get_by_test_id("task-state-filter")
+    sync=page.get_by_test_id("resource-sync-status")
+    for width,height,theme in [(1440,1000,"light"),(390,844,"light"),(1440,1000,"dark"),(390,844,"dark")]:
+        page.set_viewport_size({"width":width,"height":height})
+        page.emulate_media(color_scheme=theme,reduced_motion="reduce")
+        page.goto(origin+f"/projects/{project_a}/tasks")
+        expect(board).to_contain_text("甲未指派任务")
+        expect(board).to_contain_text("甲已指派任务")
+        expect(sync).to_contain_text("更新提示已连接")
+        requests=[]
+        def collect(req):
+            path=urlsplit(req.url).path
+            if "/api/" in path and (req.method,path)!=("GET","/api/health"):
+                requests.append((req.method,path))
+        page.on("request",collect)
+        try:
+            people.focus();people.select_option("unassigned")
+            expect(people).to_be_focused()
+            expect(board).to_contain_text("甲未指派任务")
+            expect(board).not_to_contain_text("甲已指派任务")
+            expect(board).not_to_contain_text("乙未指派任务")
+            state.select_option("todo")
+            expect(board).to_contain_text("甲未指派任务")
+            page.get_by_test_id("task-board-mode").click()
+            expect(board).not_to_contain_text("甲已指派任务")
+            page.get_by_test_id("task-list-mode").click()
+            expect(board).to_contain_text("甲未指派任务")
+            key=f"task-unassigned-{width}-{theme}"
+            dimensions=page.evaluate("() => ({viewport:innerWidth, document:document.documentElement.scrollWidth, body:document.body.scrollWidth})")
+            assert max(dimensions["document"],dimensions["body"])<=width+1,dimensions
+            report["layouts"].append({"view":key,**dimensions})
+            page.screenshot(path=str(output/f"{key}.png"),full_page=True,animations="disabled")
+            report["screenshots"].append(f"{key}.png")
+            state.select_option("done")
+            expect(page.get_by_test_id("task-filter-empty")).to_be_visible()
+            page.get_by_test_id("task-filter-clear").focus();page.keyboard.press("Enter")
+            expect(state).to_have_value("");expect(people).to_have_value("")
+            expect(state).to_be_focused()
+            expect(board).to_contain_text("甲已指派任务")
+            assert requests==[],requests
+        finally: page.remove_listener("request",collect)
+    people.select_option("unassigned");state.select_option("todo")
+    page.get_by_role("link",name="甲未指派任务",exact=True).click()
+    expect(page.locator("h1")).to_have_text("甲未指派任务")
+    page.go_back()
+    expect(people).to_have_value("unassigned");expect(state).to_have_value("todo")
+    expect(page.get_by_test_id("task-list-mode")).to_have_attribute("aria-pressed","true")
+    expect(board).not_to_contain_text("甲已指派任务")
+    page.get_by_test_id("current-project").select_option(project_b)
+    expect(board).to_contain_text("乙未指派任务")
+    expect(people).to_have_value("");expect(state).to_have_value("")
+    expect(board).not_to_contain_text("甲未指派任务")
+    page.get_by_test_id("current-project").select_option(project_a)
+    expect(people).to_have_value("unassigned");expect(state).to_have_value("todo")
+    expect(board).to_contain_text("甲未指派任务")
+    expect(sync).to_contain_text("更新提示已连接")
+    # Independent authorized fixture update tests real #173 read reconciliation;
+    # the filter itself sends no mutation and does not infer assignment.
+    changed=request(page,origin,"PATCH",f"/api/projects/{project_a}/tasks/{free['id']}",{"expectedRevision":free["revision"],"assigneeMemberId":member})["task"]
+    assert changed["assigneeMemberId"]==member
+    expect(page.get_by_test_id("task-filter-empty")).to_be_visible()
+    expect(board).not_to_contain_text("甲未指派任务")
+    expect(people).to_have_value("unassigned");expect(state).to_have_value("todo")
+    page.get_by_test_id("task-filter-clear").click()
+    expect(board).to_contain_text("甲未指派任务")
+    expect(board).to_contain_text("甲已指派任务")
+    report["checks"].append("S6任务待分派：真实 null/指派谓词、状态与看板列表组合、零筛选API、390/1440浅深、无结果清除及焦点、后退/项目隔离、外部授权更新后真实对账")
+
+
 def exercise_quick_intake(page, fixture, output, report):
     origin = fixture["url"]
     page.emulate_media(color_scheme="light", reduced_motion="reduce")
@@ -631,6 +712,7 @@ def exercise(page, fixture, output, report):
     expect(page.get_by_test_id("task-board")).to_contain_text("乙项目独立任务")
     report["checks"].append("#39: 旧请求迟到不串项目、无效URL明确回退、归档深链只读")
     exercise_reopen(page, fixture, output, report)
+    exercise_task_unassigned(page, fixture, output, report)
     assert not errors, errors
     report["status"] = "PASS"
 
