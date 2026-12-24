@@ -12,9 +12,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 FULL_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix) && inputs.postgres_web_only != true"
 BROWSER_MATRIX = "needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)"
-BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} }}}}"
-FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} }}}}"
-FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) }}}}"
+BROWSER_MATRIX_IF = f"${{{{ {BROWSER_MATRIX} && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_IF = f"${{{{ {FULL_MATRIX} && inputs.postgres_regressions != true }}}}"
+FULL_MATRIX_BROWSER_IF = f"${{{{ !cancelled() && ({BROWSER_MATRIX}) && inputs.postgres_regressions != true }}}}"
 
 
 class MacosPartitionContracts(unittest.TestCase):
@@ -41,7 +41,7 @@ class MacosPartitionContracts(unittest.TestCase):
             self.assertNotIn('macos-partitions', jobs)
             self.assertNotIn('macos-tests', jobs)
             self.assertEqual([key for key, job in jobs.items() if job.get('runs-on') == 'macos-26'], ['macos-native'])
-            self.assertEqual(jobs['macos-native']['if'], "${{ github.event_name == 'workflow_dispatch' && inputs.macos_native && inputs.postgres_web_only != true }}")
+            self.assertEqual(jobs['macos-native']['if'], "${{ github.event_name == 'workflow_dispatch' && inputs.macos_native && inputs.postgres_web_only != true && inputs.postgres_regressions != true }}")
             self.assertTrue(any(step.get('run') == 'npm run ci:local' for step in jobs['macos-native']['steps']))
             self.assertEqual(jobs['browser-dependencies']['if'], BROWSER_MATRIX_IF)
             self.assertEqual(jobs['managed-web-browser']['if'], FULL_MATRIX_BROWSER_IF)

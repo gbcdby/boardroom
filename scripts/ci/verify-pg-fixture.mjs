@@ -74,8 +74,8 @@ export function projectReadback(input) {
   for (const key of ["autovacuumPendingRestart", "maxPreparedTransactionsPendingRestart", "inRecovery"]) result[key] = boolean(value[key]);
   return result;
 }
-export function assertQuietFixtureConfiguration(value) {
-  requireEvidence(value.database === "boardroom_ci" && value.user === "boardroom", "fixture_database_identity_mismatch");
+export function assertQuietFixtureConfiguration(value, database = "boardroom_ci") {
+  requireEvidence(value.database === database && value.user === "boardroom", "fixture_database_identity_mismatch");
   requireEvidence(/^\d+$/.test(value.systemIdentifier), "fixture_cluster_identity_invalid");
   requireEvidence(value.autovacuum === "off", "fixture_autovacuum_not_disabled");
   requireEvidence(value.dataDirectory.startsWith("/") && value.configFile === posix.join(value.dataDirectory, "postgresql.conf")
@@ -102,11 +102,12 @@ const containerFormat = '{"id":{{json .Id}},"imageId":{{json .Image}},"requested
 const imageFormat = '{"id":{{json .Id}},"repoDigests":{{json .RepoDigests}}}';
 const officialReferences = new Set([fixtureImageReference, `library/${fixtureImageReference}`, `docker.io/library/${fixtureImageReference}`]);
 
-export function runFixtureReadback() {
-  const receipt = { version: 1, role: "read-only-owned-ci-service-preflight", status: "FAIL", stage: "service-input",
+export function runFixtureReadback(c1 = false) {
+  const database = c1 ? "boardroom_c1" : "boardroom_ci";
+  const receipt = { version: 1, role: c1 ? "read-only-owned-c1-service-preflight" : "read-only-owned-ci-service-preflight", status: "FAIL", stage: "service-input",
     expectedImage: fixtureImageReference, expectedServerVersionNum: 160016, expectedMaxPreparedTransactions: fixtureMaxPreparedTransactions,
     readbackQuerySha256: createHash("sha256").update(fixtureReadbackSql).digest("hex"),
-    limits: { dockerCalls: 4, dockerTimeoutMs, statementTimeoutMs: 5000, receiptBytes: maximumReceiptBytes },
+    limits: { dockerCalls: c1 ? 5 : 4, dockerTimeoutMs, statementTimeoutMs: 5000, receiptBytes: maximumReceiptBytes },
     boundary: "only this new CI cluster enables prepared transactions and disables regular autovacuum; anti-wraparound workers still fail closed",
     productionClients: "separate host/private tool versions remain in the existing preparation logs" };
   try {
@@ -123,14 +124,20 @@ export function runFixtureReadback() {
     requireEvidence(Array.isArray(rawImage.repoDigests) && rawImage.repoDigests.length <= 16, "fixture_image_metadata_invalid");
     receipt.image = { id: text(rawImage.id, 80), repoDigests: rawImage.repoDigests.map(value => text(value, 160)) };
     requireEvidence(receipt.image.id === receipt.container.imageId && receipt.image.repoDigests.some(value => officialReferences.has(value)), "fixture_image_digest_mismatch");
+    if (c1) {
+      receipt.stage = "port-identity";
+      const ports = docker(["port", id, "5432/tcp"]).split("\n");
+      requireEvidence(ports.length > 0 && ports.length <= 2 && ports.every(p => ["0.0.0.0:55432", "[::]:55432", "127.0.0.1:55432"].includes(p)) && ports.some(p => p !== "[::]:55432"), "fixture_port_mismatch");
+      receipt.ports = ports;
+    }
     receipt.stage = "inspector-client-version";
     receipt.inspectorPsqlVersion = text(docker(["exec", "--user", "postgres", id, "psql", "--version"]), 256);
     receipt.stage = "configuration-readback";
     const rawReadback = docker(["exec", "--user", "postgres", "--env", "PGCONNECT_TIMEOUT=5", "--env", "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000", id,
-      "psql", "--no-psqlrc", "--no-password", "--username", "boardroom", "--dbname", "boardroom_ci",
+      "psql", "--no-psqlrc", "--no-password", "--username", "boardroom", "--dbname", database,
       "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1", "--command", fixtureReadbackSql]);
     receipt.readback = projectReadback(JSON.parse(rawReadback));
-    assertQuietFixtureConfiguration(receipt.readback);
+    assertQuietFixtureConfiguration(receipt.readback, database);
     assertFixtureVersion(receipt.readback);
     receipt.status = "PASS"; receipt.stage = "complete";
   } catch (error) {
@@ -153,4 +160,8 @@ export function runFixtureReadback() {
   return receipt.status === "PASS" ? 0 : 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exitCode = runFixtureReadback();
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  if (process.argv.length === 2) process.exitCode = runFixtureReadback();
+  else if (process.argv.length === 3 && process.argv[2] === "--c1") process.exitCode = runFixtureReadback(true);
+  else process.exitCode = 2;
+}

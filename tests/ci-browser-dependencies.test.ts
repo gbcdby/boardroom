@@ -28,7 +28,7 @@ const document = workflowPresent ? parseDocument(readFileSync(workflowPath, "utf
 if (document) assert.deepEqual(document.errors, [], "CI workflow must remain valid YAML");
 const jobs = (document ? (document.toJS() as { jobs: Record<string, Job> }).jobs : {}) as Record<string, Job>;
 const artifactOutput = "${{ needs.browser-dependencies.outputs.browser_dependencies_id }}";
-const fullMatrixBrowserCheckIf = "${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)) }}";
+const fullMatrixBrowserCheckIf = "${{ !cancelled() && (needs.dispatch-scope.result == 'success' && (github.event_name == 'issues' || inputs.full_matrix || inputs.postgres_web_only)) && inputs.postgres_regressions != true }}";
 
 function ancestors(jobId: string, found = new Set<string>()): Set<string> {
   const job = jobs[jobId];

@@ -8,8 +8,8 @@ import YAML from "yaml";
 
 const workflow = YAML.parse(readFileSync(new URL("../.github/workflows/database-ci.yml", import.meta.url), "utf8"));
 const gate = workflow.jobs["dispatch-scope"];
-const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true }}";
-const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && needs.candidate-scope.result == 'success' }}";
+const candidateScopeIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true }}";
+const candidatePgIf = "${{ github.event_name == 'workflow_dispatch' && inputs.candidate_mode == true && inputs.postgres_web_only != true && inputs.postgres_regressions != true && needs.candidate-scope.result == 'success' }}";
 
 test("only the designated owner close event can allocate a runner through the Issue entry", () => {
   assert.deepEqual(Object.keys(workflow.on).sort(), ["issues", "workflow_dispatch"]);
@@ -105,8 +105,8 @@ test("scope script accepts the explicit owner request and rejects altered platfo
 test("candidate selection requires typed manual mode and a successful independent scope", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.type, "boolean");
   assert.equal(workflow.on.workflow_dispatch.inputs.candidate_mode.default, false);
-  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true \}\}$/.exec(workflow.jobs["candidate-scope"].if);
-  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
+  const scope = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && inputs\.postgres_regressions != true \}\}$/.exec(workflow.jobs["candidate-scope"].if);
+  const pg = /^\$\{\{ github\.event_name == '([^']+)' && inputs\.candidate_mode == (true|false) && inputs\.postgres_web_only != true && inputs\.postgres_regressions != true && needs\.candidate-scope\.result == '([^']+)' \}\}$/.exec(workflow.jobs["candidate-pg"].if);
   assert.ok(scope && pg);
   for (const [event, mode, result, allowScope, allowPg] of [
     ["workflow_dispatch", true, "success", true, true],
@@ -163,7 +163,7 @@ test("PostgreSQL-only web mode is explicit, mutually exclusive and owner/main bo
     description: '仅所有者手动运行主线 PostgreSQL Chromium（关闭 full_matrix）',
     type: 'boolean', required: false, default: false,
   });
-  assert.match(gate.if, /github.event_name == 'workflow_dispatch' && inputs.postgres_web_only == true/);
+  assert.match(gate.if, /github.event_name == 'workflow_dispatch' && \(inputs.postgres_web_only == true \|\| inputs.postgres_regressions == true\)/);
   for (const id of ["smoke", "docker-native", "database-partitions", "database-integration", "database-tests", "macos-native", "candidate-scope", "candidate-pg", "browser-preview-scope", "browser-preview-producer", "browser-preview-consumer", "browser-preview-aggregate"]) {
     assert.match(workflow.jobs[id].if, /inputs.postgres_web_only != true/, id);
   }
@@ -174,7 +174,7 @@ test("PostgreSQL-only web mode is explicit, mutually exclusive and owner/main bo
   assert.match(workflow.concurrency.group, /inputs.postgres_web_only != true/);
   const root = mkdtempSync(join(tmpdir(), "boardroom-ci-pg-web-"));
   const validEnv = {
-    ...process.env, PG_WEB_ONLY: "true", GITHUB_EVENT_NAME: "workflow_dispatch",
+    ...process.env, PG_WEB_ONLY: "true", PG_REGRESSIONS: "false", GITHUB_EVENT_NAME: "workflow_dispatch",
     GITHUB_REPOSITORY: "gbcdby/boardroom", GITHUB_REPOSITORY_ID: "1428690613",
     GITHUB_REF: "refs/heads/main", GITHUB_ACTOR_ID: "137158171", GITHUB_ACTOR: "gbcdby",
     GITHUB_TRIGGERING_ACTOR: "gbcdby", GITHUB_SHA: "a".repeat(40), GITHUB_RUN_ID: "100",
@@ -217,6 +217,45 @@ test("PostgreSQL-only web mode is explicit, mutually exclusive and owner/main bo
       });
       assert.ifError(result.error);
       assert.equal(result.status === 0, accepted, JSON.stringify({ overrides, fields, stderr: result.stderr }));
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("C1 private regression mode is exclusive and fail-closed before any other job allocation", () => {
+  assert.equal(workflow.on.workflow_dispatch.inputs.postgres_regressions.type, "boolean");
+  assert.equal(workflow.on.workflow_dispatch.inputs.postgres_regressions.default, false);
+  const job = workflow.jobs["postgres-regressions"];
+  assert.equal(job.needs, "dispatch-scope");
+  assert.deepEqual(job.strategy.matrix.entry, ["c1-private-commit", "c1-private-cleanup", "c1-private-prefix"]);
+  assert.equal(job.strategy["fail-fast"], false);
+  assert.deepEqual(job.services.postgres.ports, ["55432:5432"]);
+  assert.equal(job.services.postgres.env.POSTGRES_DB, "boardroom_c1");
+  for (const [id, row] of Object.entries(workflow.jobs) as [string, { if?: string }][]) {
+    if (!["dispatch-scope", "postgres-regressions"].includes(id))
+      assert.match(row.if ?? "", /inputs.postgres_regressions != true/, id);
+  }
+  const root = mkdtempSync(join(tmpdir(), "boardroom-ci-c1-gate-"));
+  const env = { ...process.env, PG_WEB_ONLY: "false", PG_REGRESSIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: "gbcdby/boardroom", GITHUB_REPOSITORY_ID: "1428690613",
+    GITHUB_REF: "refs/heads/main", GITHUB_ACTOR_ID: "137158171", GITHUB_ACTOR: "gbcdby",
+    GITHUB_TRIGGERING_ACTOR: "gbcdby", GITHUB_SHA: "a".repeat(40), GITHUB_RUN_ID: "100",
+    GITHUB_EVENT_PATH: join(root, "event.json") };
+  try {
+    for (const [overrides, fields, pass] of [
+      [{}, {}, true], [{ GITHUB_ACTOR: "other" }, {}, false], [{ GITHUB_REF: "refs/heads/dev" }, {}, false],
+      [{ GITHUB_EVENT_NAME: "issues" }, {}, false], [{}, { postgres_web_only: "true" }, false],
+      [{}, { full_matrix: "true" }, false], [{}, { candidate_mode: "true" }, false],
+      [{}, { browser_preview: "true" }, false], [{}, { macos_native: "true" }, false],
+      [{}, { candidate_head: "a".repeat(40) }, false], [{}, { command: "arbitrary" }, false],
+      [{}, { postgres_regressions: false }, false], [{ PG_WEB_ONLY: "true" }, { postgres_web_only: "true" }, false],
+    ] as const) {
+      writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({
+        repository: { id: 1428690613 }, sender: { id: 137158171, login: "gbcdby" },
+        inputs: { postgres_regressions: "true", full_matrix: "false", ...fields },
+      }));
+      const result = spawnSync("bash", ["-c", gate.steps[0].run], { env: { ...env, ...overrides }, encoding: "utf8", timeout: 5000 });
+      assert.ifError(result.error);
+      assert.equal(result.status === 0, pass, JSON.stringify({ overrides, fields, output: result.stderr }));
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
