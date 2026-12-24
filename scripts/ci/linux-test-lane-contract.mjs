@@ -24,12 +24,66 @@ const maintenanceCounts = {
   'tests/maintenance-source-audit-postgres.test.ts': 11,
   'tests/maintenance-source-lock-lifecycle-postgres.test.ts': 19,
 };
+// The three hosted C1 matrix entries are separate fixed modes and separate
+// raw TAP artifacts. Never derive a single aggregate TAP digest or run them
+// via generic argv (the ordinary fixture path has different admission).
+const c1Modes = new Map([
+  ['c1-private-commit', { path: 'tests/00-maintenance-capture-failures-pg-commit.test.ts', tests: 5 }],
+  ['c1-private-cleanup', { path: 'tests/00-maintenance-capture-failures-pg-cleanup.test.ts', tests: 5 }],
+  ['c1-private-prefix', { path: 'tests/00-maintenance-capture-failures-pg-prefix.test.ts', tests: 9 }],
+]);
+const c1ModeByPath = new Map([...c1Modes].map(([mode, group]) => [group.path, mode]));
+// Reviewed bounded source/fixture/runner/platform pins; not a transitive
+// closure. The external verifier must authenticate that each exact blob was
+// present in the raw receipt's verified source tree, not merely today's tree.
+const c1Dependencies = [
+  '.github/actions/assert-cache-mode/action.yml',
+  '.github/actions/assert-cache-mode/index.js',
+  '.github/workflows/database-ci.yml',
+  'package.json',
+  'package-lock.json',
+  'scripts/ci/linux_isolation.py',
+  'scripts/ci/c1-pg-private.mjs',
+  'scripts/ci/identity-pg-batch.mjs',
+  'scripts/ci/c1-no-sqlite.cjs',
+  'scripts/ci/c1-sqlite-guard-export.cjs',
+  'scripts/ci/c1-guard-canary.cjs',
+  'scripts/ci/verify-pg-fixture.mjs',
+  'scripts/ci/verify-c1-private-service.mjs',
+  'scripts/prepare-ci-pg16-tools.sh',
+  'scripts/build-maintenance-platform.mjs',
+  'native/maintenance-source-files.c',
+  'native/node-api/v24.22.1/node_api.h',
+  'native/node-api/v24.22.1/node_api_types.h',
+  'native/node-api/v24.22.1/js_native_api.h',
+  'native/node-api/v24.22.1/js_native_api_types.h',
+  'native/node-api/v24.22.1/LICENSE',
+  'tests/fixtures/maintenance-capture-c1-failures.ts',
+  'tests/fixtures/maintenance-capture.ts',
+  'tests/fixtures/maintenance-enter.ts',
+  'tests/fixtures/maintenance-source-files.ts',
+  'tests/fixtures/maintenance-preview-graph.ts',
+  'tests/fixtures/maintenance-source-inventory-diagnostic.ts',
+  'src/server/storage/maintenance/controller-owner.ts',
+  'src/server/storage/maintenance/objects.ts',
+  'src/server/storage/maintenance/journal.ts',
+  'src/server/storage/maintenance/canonical.ts',
+  'src/server/storage/maintenance/capture.ts',
+  'src/server/storage/maintenance/error.ts',
+  'src/server/storage/maintenance/parse.ts',
+  'src/server/storage/maintenance/snapshot-bundle.ts',
+  'src/server/storage/maintenance/verify-bundle.ts',
+  'src/server/storage/maintenance/snapshot-ready.ts',
+  'src/server/storage/maintenance/postgres.ts',
+  'src/server/storage/maintenance/types.ts',
+].sort();
 const policies = new Map([
   ['ordinary-postgres', { scopes: ['postgres'], env: 'owned-private-postgres' }],
   ['neutral', { scopes: ['neutral'], env: 'no-database' }],
   ['identity-pg-batch', { scopes: ['postgres', 'mixed'], env: 'owned-private-postgres-identity-batch', preset: 'identity-pg-batch' }],
   ['maintenance-pg-regressions', { scopes: ['postgres'], env: 'owned-private-postgres', preset: 'maintenance-pg-regressions' }],
   ['historical', { scopes: ['legacy', 'mixed'], env: 'retain-explicit-historical-full-suite' }],
+  ...[...c1Modes.keys()].map(mode => [mode, { scopes: ['postgres'], env: 'owned-private-postgres-c1', preset: mode }]),
 ]);
 const digest = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 function shape(value, fields, label) {
@@ -58,7 +112,17 @@ export function digestCohort(cohort) {
 }
 function receiptFor(cohort, verifyReceipt) {
   const receipt = cohort.receipt;
-  shape(receipt, ['mode', 'bindingSha256', 'tree', 'tapSha256', 'files'], 'receipt schema');
+  const c1 = c1Modes.has(cohort.mode);
+  shape(receipt, ['mode', 'bindingSha256', 'tree', 'tapSha256', 'files', ...(c1 ? ['artifact'] : [])], 'receipt schema');
+  if (c1) {
+    // A receipt adapter must independently authenticate this raw ZIP, job/run
+    // relationship, exact head/tree, lifecycle, guard, cleanup and its *own*
+    // TAP. No adapter or production ledger is supplied by this pure module.
+    shape(receipt.artifact, ['runId', 'runAttempt', 'artifactId', 'artifactSha256', 'head'], 'C1 artifact schema');
+    const a = receipt.artifact;
+    assert.ok(matches(/^[1-9][0-9]{0,19}$/, a.runId) && matches(/^[1-9][0-9]{0,9}$/, a.runAttempt) &&
+      matches(/^[1-9][0-9]{0,19}$/, a.artifactId) && matches(DIGESTS, a.artifactSha256) && matches(BLOBS, a.head), 'C1 artifact identity');
+  }
   assert.equal(receipt.mode, cohort.mode, 'receipt mode mismatch');
   assert.equal(receipt.bindingSha256, digestCohort(cohort), 'receipt invocation/input binding mismatch');
   assert.ok(matches(BLOBS, receipt.tree) && matches(DIGESTS, receipt.tapSha256), 'receipt identity');
@@ -118,6 +182,7 @@ export function planTestLanes(discovered, scopeManifest, ledger, requiredControl
   assert.equal(ledger.controlsSha256, digestControls(requiredControls), 'reviewed control obligations changed');
   assert.ok(Array.isArray(ledger.cohorts) && ledger.cohorts.length <= MAX_FILES, 'cohort bounds');
   const seenIds = new Set(), assigned = new Map(), claimedControls = new Set(), covered = new Set(), cohorts = [];
+  const c1ArtifactIds = new Set(), c1ArchiveDigests = new Set(), c1TapDigests = new Set();
   for (const cohort of ledger.cohorts) {
     shape(cohort, ['id', 'mode', 'files', ...(Object.hasOwn(cohort, 'receipt') ? ['receipt'] : [])], 'cohort schema');
     assert.ok(matches(IDS, cohort.id) && !seenIds.has(cohort.id), 'duplicate or invalid cohort');
@@ -130,6 +195,7 @@ export function planTestLanes(discovered, scopeManifest, ledger, requiredControl
       shape(file, ['path', 'blob', 'dependencies', 'controls', 'tests'], 'file row schema');
       assert.ok(testPath(file.path) && scope.has(file.path), 'file not discovered');
       assert.ok(scope.get(file.path) !== 'unknown', 'unknown scope');
+      if (c1ModeByPath.has(file.path)) assert.equal(cohort.mode, c1ModeByPath.get(file.path), 'C1 file requires its fixed mode');
       assert.ok(policy.scopes.includes(scope.get(file.path)), 'scope/mode mismatch');
       assert.ok(!assigned.has(file.path), 'duplicate file');
       assert.ok(typeof file.blob === 'string' && BLOBS.test(file.blob), 'source blob format');
@@ -154,6 +220,12 @@ export function planTestLanes(discovered, scopeManifest, ledger, requiredControl
       }
       assigned.set(file.path, 'RECEIPT_REQUIRED');
     }
+    if (c1Modes.has(cohort.mode)) {
+      const group = c1Modes.get(cohort.mode);
+      assert.deepEqual(cohort.files.map(file => file.path), [group.path], 'C1 fixed file set');
+      assert.equal(cohort.files[0].tests, group.tests, 'C1 fixed TAP count');
+      assert.deepEqual(Object.keys(cohort.files[0].dependencies).sort(), c1Dependencies, 'C1 dependency paths');
+    }
     if (cohort.mode === 'identity-pg-batch') {
       assert.deepEqual(cohort.files.map(f => f.path).sort(), identityFiles.toSorted(), 'identity batch fixed file set');
       assert.equal(cohort.files.reduce((n, f) => n + f.tests, 0), identityCount, 'identity batch fixed TAP count');
@@ -165,6 +237,12 @@ export function planTestLanes(discovered, scopeManifest, ledger, requiredControl
     if (historical) assert.ok(!Object.hasOwn(cohort, 'receipt'), 'historical disposition is not a PG receipt');
     else if (!Object.hasOwn(cohort, 'receipt')) continue;
     else receiptFor(cohort, verifyReceipt);
+    if (c1Modes.has(cohort.mode)) {
+      const { artifact, tapSha256 } = cohort.receipt;
+      assert.ok(!c1ArtifactIds.has(artifact.artifactId) && !c1ArchiveDigests.has(artifact.artifactSha256), 'C1 duplicate artifact');
+      assert.ok(!c1TapDigests.has(tapSha256), 'C1 duplicate TAP');
+      c1ArtifactIds.add(artifact.artifactId); c1ArchiveDigests.add(artifact.artifactSha256); c1TapDigests.add(tapSha256);
+    }
     for (const file of cohort.files) {
       assigned.set(file.path, null);
       for (const id of file.controls) covered.add(id);
