@@ -1,0 +1,2006 @@
+{
+  "18": {
+    "manifestDigest": "436a4e918fc6d6f75972680c9e0d9793d6cacc5280d215fe81df3bfd508c4eb1",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "19": {
+    "manifestDigest": "d1e3b58921dc95f9c1d37c96653f66732ccf1ccb1fca0d65898a27a8deb45c35",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "20": {
+    "manifestDigest": "4735abd34f21662c9cec5700468df395120046dc4b95284079266daa2fee8af9",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_action_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_change_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_changes",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_command_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_executions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_legacy_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_local_initiations",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_resolutions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_projections",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_user_events",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "21": {
+    "manifestDigest": "e80ffdb40a6ddd562fbc4bbd95b34ba77b56c1062ae8359d144986c0b8e294fe",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_action_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_change_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_changes",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_command_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_executions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_legacy_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_local_initiations",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_resolutions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_projections",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_user_events",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_event_delivery_invalidations",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "22": {
+    "manifestDigest": "a6fa2ba6d76fb976bc3186342c5c7f2d3de320f79a009f8ec651f494632b6603",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profile_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profiles",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "config_compat_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_audit",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_action_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_change_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_changes",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_command_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_executions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_legacy_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_local_initiations",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_resolutions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_projections",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_user_events",
+        "relkind": "r"
+      },
+      {
+        "name": "group_binding_config_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "group_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_event_delivery_invalidations",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "23": {
+    "manifestDigest": "bbee67ce04818770f2fb66364d350d238d12eb3eec06b5c1dfa8f4b720986500",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profile_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profiles",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "config_compat_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_audit",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_action_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_change_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_changes",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_command_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_executions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_legacy_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_local_initiations",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_resolutions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_projections",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_user_events",
+        "relkind": "r"
+      },
+      {
+        "name": "group_binding_config_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "group_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_object_refs",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_event_delivery_invalidations",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "24": {
+    "manifestDigest": "a0d618b57aeb5b9d413ec4b7fdf31da634446d98e96acfc36af3aac409a58b14",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profile_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profiles",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "config_activation_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "config_authority",
+        "relkind": "r"
+      },
+      {
+        "name": "config_compat_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_audit",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_action_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_change_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_changes",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_command_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_executions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_legacy_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_local_initiations",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_resolutions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_projections",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_user_events",
+        "relkind": "r"
+      },
+      {
+        "name": "group_binding_config_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "group_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_object_refs",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_event_delivery_invalidations",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  },
+  "25": {
+    "manifestDigest": "ce20cd26638e43ec6b1a46fd3909d99005c79512f1c1480592f8830d0b7daf79",
+    "tableRows": [
+      {
+        "name": "agent_legacy_aliases",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profile_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_profiles",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runner_states",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_events",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_members",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_observation_meta",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtime_usage_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "agent_runtimes",
+        "relkind": "r"
+      },
+      {
+        "name": "agents",
+        "relkind": "r"
+      },
+      {
+        "name": "audit_log",
+        "relkind": "r"
+      },
+      {
+        "name": "config_activation_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "config_authority",
+        "relkind": "r"
+      },
+      {
+        "name": "config_compat_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_audit",
+        "relkind": "r"
+      },
+      {
+        "name": "config_mutation_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_action_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_change_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_changes",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_command_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_executions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_legacy_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_local_initiations",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_records",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_resolutions",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_review_projections",
+        "relkind": "r"
+      },
+      {
+        "name": "decision_user_events",
+        "relkind": "r"
+      },
+      {
+        "name": "group_binding_config_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "group_bindings",
+        "relkind": "r"
+      },
+      {
+        "name": "group_participants",
+        "relkind": "r"
+      },
+      {
+        "name": "groups",
+        "relkind": "r"
+      },
+      {
+        "name": "legacy_config_captures",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_heads",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_catalog_snapshots",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_mutations",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connection_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_connections",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_discovery_attempts",
+        "relkind": "r"
+      },
+      {
+        "name": "mcp_sessions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_fact_revisions",
+        "relkind": "r"
+      },
+      {
+        "name": "member_statuses",
+        "relkind": "r"
+      },
+      {
+        "name": "members",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_message_receipts",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_object_refs",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_scan_checkpoints",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_summary_requests",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_trigger_counters",
+        "relkind": "r"
+      },
+      {
+        "name": "memory_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "message_deliveries",
+        "relkind": "r"
+      },
+      {
+        "name": "messages",
+        "relkind": "r"
+      },
+      {
+        "name": "org_nodes",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_document_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "policy_documents",
+        "relkind": "r"
+      },
+      {
+        "name": "project_task_settings",
+        "relkind": "r"
+      },
+      {
+        "name": "project_workspace_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "projects",
+        "relkind": "r"
+      },
+      {
+        "name": "role_template_versions",
+        "relkind": "r"
+      },
+      {
+        "name": "role_templates",
+        "relkind": "r"
+      },
+      {
+        "name": "schema_migrations",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_maintenance",
+        "relkind": "r"
+      },
+      {
+        "name": "storage_source_clients",
+        "relkind": "r"
+      },
+      {
+        "name": "task_comments",
+        "relkind": "r"
+      },
+      {
+        "name": "task_history",
+        "relkind": "r"
+      },
+      {
+        "name": "task_message_links",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_reports",
+        "relkind": "r"
+      },
+      {
+        "name": "task_review_rounds",
+        "relkind": "r"
+      },
+      {
+        "name": "tasks",
+        "relkind": "r"
+      },
+      {
+        "name": "work_event_delivery_invalidations",
+        "relkind": "r"
+      },
+      {
+        "name": "work_events",
+        "relkind": "r"
+      }
+    ]
+  }
+}

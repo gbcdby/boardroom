@@ -76,8 +76,13 @@ class Ledger:
     def __init__(self, root):
         self.root = Path(root)
         self.fd = self.lockfd = None
+        self._acquisition_token = None
 
     def __enter__(self):
+        # Re-entering a held object would replace descriptors and break the
+        # continuous lock proof without releasing the original lock.
+        need(self.fd is None and self.lockfd is None and self._acquisition_token is None,
+             "ledger_already_held")
         try:
             need(self.root.is_absolute() and self.root.resolve() == self.root, "ledger_path_invalid")
             self.fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -99,12 +104,24 @@ class Ledger:
             sync_file(self.lockfd)
             os.fsync(self.fd)
             self.check()
+            # Opaque per-acquisition in-process identity; never persisted.
+            self._acquisition_token = object()
             return self
-        except (OSError, Blocked) as e:
+        except BaseException as e:
             self.__exit__()
-            if isinstance(e, Blocked):
-                raise
-            raise Blocked("ledger_durability_unproved") from None
+            if isinstance(e, OSError):
+                raise Blocked("ledger_durability_unproved") from None
+            raise
+
+    @property
+    def acquisition_token(self):
+        need(self._acquisition_token is not None and self.fd is not None and self.lockfd is not None,
+             "ledger_not_held")
+        self.check()
+        return self._acquisition_token
+
+    def assert_acquisition(self, token):
+        need(self.acquisition_token is token, "ledger_acquisition_changed")
 
     def check(self):
         st = os.stat(self.root, follow_symlinks=False)
@@ -116,12 +133,17 @@ class Ledger:
              "ledger_identity_changed")
 
     def __exit__(self, *_):
-        if self.lockfd is not None:
-            os.close(self.lockfd)
-            self.lockfd = None
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
+        # Invalidate every in-process proof before either descriptor release,
+        # even for exceptional exits or close errors.
+        self._acquisition_token = None
+        lockfd, fd = self.lockfd, self.fd
+        self.lockfd = self.fd = None
+        try:
+            if lockfd is not None:
+                os.close(lockfd)
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     def read(self, req):
         self.check()

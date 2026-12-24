@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 482,
-  "digest": "f0403e27021f8ebbf487e0ad8fb95187e6ad9abb80909a6d2b91ccd4eeb017dc",
+  "count": 483,
+  "digest": "53570258b5e356dfb2142acccab856793420dc0c5d4ca3f23bca54bf4dfe4c7f",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -42,8 +42,8 @@
     {
       "path": "tests/after-commit-postgres.test.ts",
       "scope": "postgres",
-      "blob": "472271493f8cb35d67009c132f0e3d211f63b9e7",
-      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425）",
+      "blob": "6938fdca96fc3b79d2428574c640fd39eb489c48",
+      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425） 历史 ordinary11 结构化 receipt 原样保留，仅对应其原 tree/旧 wrapper blob 472271493f8cb35d67009c132f0e3d211f63b9e7 与原依赖；不证明当前修改后的 wrapper 已运行。当前静态范围（NOT_RUN）：专用有界测试 URL guard blob a1e77b06515f33e997709b5b3928b9a903ade61c，先拒绝原始 ?/#、dot-segment、编码/多级路径及非字面 authority，再复用 loopback、显式非默认端口、数据库路径、无 query/hash、无 application DSN/ambient PG 的共享严格校验；缺失专用 URL 只保留 skip，不回退应用 DSN。固定 5 个现有 PG case 标题/断言不变。 Cloud 原生 PG16.16 独立实际 R2 候选 tree 816f7129ca820fe8990433761897837cf32db07e：本入口 5/5（三入口 11/11、零失败/跳过/旧引擎），Node24.22.3、精确锁定运行子集15包（原完整依赖 prepare 失败，未宣称 installed() PASS）、专属 SCRAM loopback、清理验证，归档 SHA256 4944292b5e27d276ad783d46f499d1365d26e6bbd0c665feefbec4814b42a80a。该前序证据仅对应 R2 原树，不是新 CI 执行资格。 独立组合复验 Cloud PG16.16 tree 0a585b2c7be1abd34c098298b89ced99d8f62920（同时包含事务 R2 和 shared PG guard R2）：本入口 5/5，三入口 11/11，零失败、跳过或旧引擎/原生加载/产品子进程尝试；锁定运行子集15包、专属 SCRAM、实际清理，归档 SHA256 25830346542a198759732be5890f30c6af3d5baa2af97aee2566f3bb567ef017。仅本地组合实际结果，完整依赖 installed()/Hosted/typecheck 未验收，不授予 CI 执行资格。",
       "receipt": {
         "mode": "ordinary-node-postgres",
         "tree": "0ba580593f37892c71bf26d487826a8ada430ef9",
@@ -277,8 +277,8 @@
     {
       "path": "tests/database-read-snapshot-postgres.test.ts",
       "scope": "postgres",
-      "blob": "a4f3e87ed8dca2b178dbc9fdf33aa406a6165b64",
-      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425）",
+      "blob": "fc55445047fc08cd088f739554365e12a139b2d2",
+      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425） 历史 ordinary11 结构化 receipt 原样保留，仅对应其原 tree/旧 wrapper blob a4f3e87ed8dca2b178dbc9fdf33aa406a6165b64 与原依赖；不证明当前修改后的 wrapper 已运行。当前静态范围（NOT_RUN）：专用有界测试 URL guard blob a1e77b06515f33e997709b5b3928b9a903ade61c，先拒绝原始 ?/#、dot-segment、编码/多级路径及非字面 authority，再复用 loopback、显式非默认端口、数据库路径、无 query/hash、无 application DSN/ambient PG 的共享严格校验；缺失专用 URL 只保留 skip，不回退应用 DSN。固定 3 个现有 PG case 标题/断言不变。 独立 PG-only helper blob 47e0b296c3057e8b1e91f35f8a1d7716d357f9df，仅保留原三个 PG 分支原 SQL/断言/清理；历史 mixed helper 46f0af425d3cb18808476f26fc5167190c556c23 原样保留，禁止由当前 PG wrapper eager import。 Cloud 原生 PG16.16 独立实际 R2 候选 tree 816f7129ca820fe8990433761897837cf32db07e：本入口 3/3（三入口 11/11、零失败/跳过/旧引擎），Node24.22.3、精确锁定运行子集15包（原完整依赖 prepare 失败，未宣称 installed() PASS）、专属 SCRAM loopback、清理验证，归档 SHA256 4944292b5e27d276ad783d46f499d1365d26e6bbd0c665feefbec4814b42a80a。该前序证据仅对应 R2 原树，不是新 CI 执行资格。 独立组合复验 Cloud PG16.16 tree 0a585b2c7be1abd34c098298b89ced99d8f62920（同时包含事务 R2 和 shared PG guard R2）：本入口 3/3，三入口 11/11，零失败、跳过或旧引擎/原生加载/产品子进程尝试；锁定运行子集15包、专属 SCRAM、实际清理，归档 SHA256 25830346542a198759732be5890f30c6af3d5baa2af97aee2566f3bb567ef017。仅本地组合实际结果，完整依赖 installed()/Hosted/typecheck 未验收，不授予 CI 执行资格。",
       "receipt": {
         "mode": "ordinary-node-postgres",
         "tree": "0ba580593f37892c71bf26d487826a8ada430ef9",
@@ -2190,6 +2190,12 @@
       "evidence": "静态引擎范围（NOT_RUN）：L3–4 evaluateAction + policyFixture，时间窗口事实；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
+      "path": "tests/postgres-guard-plan.test.ts",
+      "scope": "neutral",
+      "blob": "0f5bfc6ba0783ce15d13830921f1e780aee81457",
+      "evidence": "Pure PG catalog/guard planner detached typed rows and mocked pg client only, fixed CLI child with builtin engine disabled and deny preloader when enabled; negative BOM byte-exact JSON. No real database or engine. F2 source-only acceptance NOT_RUN for native PG/provider. Dependency source paths: src/server/storage/postgres-guard-plan.ts, src/server/storage/schema-guards.ts, src/server/storage/admission.ts, src/server/config-error.ts, scripts/fresh_pg_guard_plan.ts; no mode receipt. 独立实际普通 PG guard base/R2 原生 PostgreSQL16.16 等价验收通过（独立真实库，4 个实际 trigger、协议1/2 摘要一致、封存四类拒绝及篡改负控；归档 SHA256 852a5f604a9a6cbb9f4844082f7a06d11e7053e8561cd1a7d3c2ff9067072e58），限该 R2 原生守卫重构，不是 F2 provider；后续组合 tree 0a585b2c7be1abd34c098298b89ced99d8f62920 的事务回归另经 Cloud PG16.16 11/11 独立复验（归档 SHA256 25830346542a198759732be5890f30c6af3d5baa2af97aee2566f3bb567ef017），不意味着此文件改变为真实 PG selector；本文件仍 neutral，无执行资格。 F2 的受限 Cloud 联合真实验收（原测试树 c91f2728d647ee34e1f90d08c6a74de7d242a185，归档 SHA256 9a462847e0d1247570f1e3e9f3d955412fdf9105a0384dbe1be54b7bdf82a442）另证明 common v1–25、native v18、fresh ordinal1、真实额外 collation 拒绝和根回执；不是本 neutral 测试文件的实际 PG 执行或 selector 权限。"
+    },
+    {
       "path": "tests/postgres-smoke.test.ts",
       "scope": "postgres",
       "blob": "7d756a12536f32a6958cc4a4927e9d694f82f657",
@@ -2858,8 +2864,8 @@
     {
       "path": "tests/work-event-lifecycle-postgres.test.ts",
       "scope": "postgres",
-      "blob": "ee10e1833389c551e10acaab392959bddbc02b78",
-      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425）",
+      "blob": "e36e6b7dc9f915bfac8d5eda33b04bd39dbdc078",
+      "evidence": "Linux PostgreSQL 16.15：Decision allowlist 变更后重跑 ordinary 11/11（前序证据 PR #425） 历史 ordinary11 结构化 receipt 原样保留，仅对应其原 tree/旧 wrapper blob ee10e1833389c551e10acaab392959bddbc02b78 与原依赖；不证明当前修改后的 wrapper 已运行。当前静态范围（NOT_RUN）：专用有界测试 URL guard blob a1e77b06515f33e997709b5b3928b9a903ade61c，先拒绝原始 ?/#、dot-segment、编码/多级路径及非字面 authority，再复用 loopback、显式非默认端口、数据库路径、无 query/hash、无 application DSN/ambient PG 的共享严格校验；缺失专用 URL 只保留 skip，不回退应用 DSN。固定 3 个现有 PG case 标题/断言不变。 Cloud 原生 PG16.16 独立实际 R2 候选 tree 816f7129ca820fe8990433761897837cf32db07e：本入口 3/3（三入口 11/11、零失败/跳过/旧引擎），Node24.22.3、精确锁定运行子集15包（原完整依赖 prepare 失败，未宣称 installed() PASS）、专属 SCRAM loopback、清理验证，归档 SHA256 4944292b5e27d276ad783d46f499d1365d26e6bbd0c665feefbec4814b42a80a。该前序证据仅对应 R2 原树，不是新 CI 执行资格。 独立组合复验 Cloud PG16.16 tree 0a585b2c7be1abd34c098298b89ced99d8f62920（同时包含事务 R2 和 shared PG guard R2）：本入口 3/3，三入口 11/11，零失败、跳过或旧引擎/原生加载/产品子进程尝试；锁定运行子集15包、专属 SCRAM、实际清理，归档 SHA256 25830346542a198759732be5890f30c6af3d5baa2af97aee2566f3bb567ef017。仅本地组合实际结果，完整依赖 installed()/Hosted/typecheck 未验收，不授予 CI 执行资格。",
       "receipt": {
         "mode": "ordinary-node-postgres",
         "tree": "0ba580593f37892c71bf26d487826a8ada430ef9",

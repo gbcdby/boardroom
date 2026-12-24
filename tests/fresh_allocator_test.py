@@ -159,6 +159,53 @@ class Tests(unittest.TestCase):
         self.assertEqual(held["reservation"],["malformed"])
         with self.assertRaisesRegex(f.Blocked,"reservation_incomplete"):
             self.reserve()
+    def test_ledger_acquisition_token_invalidates_after_reacquire(self):
+        ledger = f.Ledger(self.root)
+        with self.assertRaisesRegex(f.Blocked, "ledger_not_held"):
+            _ = ledger.acquisition_token
+        with ledger:
+            token = ledger.acquisition_token
+            old_fds = (ledger.fd, ledger.lockfd)
+            ledger.assert_acquisition(token)
+            with self.assertRaisesRegex(f.Blocked, "ledger_already_held"):
+                ledger.__enter__()
+            ledger.assert_acquisition(token)
+        with self.assertRaisesRegex(f.Blocked, "ledger_not_held"):
+            ledger.assert_acquisition(token)
+        with ledger:
+            new_token = ledger.acquisition_token
+            self.assertIsNot(new_token, token)
+            ledger.assert_acquisition(new_token)
+            with self.assertRaisesRegex(f.Blocked, "ledger_acquisition_changed"):
+                ledger.assert_acquisition(token)
+            print("ledger_reacquisition_fd_reused", old_fds == (ledger.fd, ledger.lockfd))
+
+    def test_ledger_exceptional_exit_invalidates_token(self):
+        ledger = f.Ledger(self.root)
+        with self.assertRaisesRegex(RuntimeError, "fixture body"):
+            with ledger:
+                token = ledger.acquisition_token
+                raise RuntimeError("fixture body")
+        self.assertIsNone(ledger.fd)
+        self.assertIsNone(ledger.lockfd)
+        with self.assertRaisesRegex(f.Blocked, "ledger_not_held"):
+            ledger.assert_acquisition(token)
+        with ledger:
+            with self.assertRaisesRegex(f.Blocked, "ledger_acquisition_changed"):
+                ledger.assert_acquisition(token)
+
+    def test_ledger_failed_enter_never_issues_token_or_leaks_lock(self):
+        ledger = f.Ledger(self.root)
+        with patch.object(f, "sync_file", side_effect=RuntimeError("fixture fsync")):
+            with self.assertRaisesRegex(RuntimeError, "fixture fsync"):
+                ledger.__enter__()
+        self.assertIsNone(ledger.fd)
+        self.assertIsNone(ledger.lockfd)
+        with self.assertRaisesRegex(f.Blocked, "ledger_not_held"):
+            _ = ledger.acquisition_token
+        with ledger:
+            ledger.assert_acquisition(ledger.acquisition_token)
+
     def test_cli_no_dsn_path_or_unapproved_profile(self):
         for args in [["reserve", "--request-id","x","--profile",f.PROFILE,"--dsn","postgres://existing"],
                      ["reserve","--request-id","x","--profile",f.PROFILE,"--ledger-root","/tmp/anything"],
