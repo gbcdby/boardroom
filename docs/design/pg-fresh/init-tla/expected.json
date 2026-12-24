@@ -1,0 +1,44 @@
+{
+  "mutants": {
+    "OldReceipt": "ReceiptBindsActual",
+    "WrongAllocation": "ExactAllocation",
+    "DualAllocation": "UniqueReservation",
+    "WrongRetry": "UniqueReservation",
+    "DualCommit": "SingleAuthority",
+    "HistoricalFallback": "BoundProvenance",
+    "PrematurePointer": "Visibility",
+    "PrematureIngress": "Visibility",
+    "WrongLocator": "LocatorMatches",
+    "CancelWhileUnknown": "CancelExclusion",
+    "CancelWhileInFlight": "CancelExclusion",
+    "RacyCleanup": "NoDeleteCommitted",
+    "UnknownCleanup": "UnknownCleanupQuarantine",
+    "StaleActivation": "NoCommitAfterCancel"
+  },
+  "witnesses": [
+    "WCommit",
+    "WUnknownCommit",
+    "WCancelFirst",
+    "WCommitFirst",
+    "WCancelPending",
+    "WUnknownCancelPending",
+    "WUnknownCleanup",
+    "WOrdinary",
+    "WTwoAttempts",
+    "WAbortRecovery",
+    "WPGFirst",
+    "WRootFirst",
+    "WCommitReadback",
+    "WConflict",
+    "WSchemaRestart",
+    "WUnknownCleanupRetained",
+    "WAllocationUnknown"
+  ],
+  "targetonly": [
+    "CancelWhileInFlight",
+    "CancelWhileUnknown",
+    "RacyCleanup",
+    "StaleActivation",
+    "UnknownCleanup"
+  ]
+}

@@ -1,0 +1,1536 @@
+{
+  "schema_version": 1,
+  "feature": "#507 BR-COLLAB-PG-FRESH S2F AC01\u201304 and FR-S4-01\u201305 initialization only DRAFT R2",
+  "tool": {
+    "version": "v1.7.4 / TLC 2.19",
+    "sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+  },
+  "model": {
+    "root": "model",
+    "entry": "FreshInit.tla"
+  },
+  "requirements": [
+    {
+      "id": "S2F-AC01\u201304 / FR-S4-01\u201305 DRAFT",
+      "statement": "Fresh-only allocation, verified actual v18 identity, immutable root receipt and one activation; cancellation fence and exact recovery; ordinary existing startup unaffected.",
+      "properties": [
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ]
+    }
+  ],
+  "profiles": {
+    "baseline": {
+      "config": "baseline.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Bounded safety baseline"
+      ]
+    },
+    "bug-OldReceipt": {
+      "config": "bug-OldReceipt.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: ReceiptBindsActual"
+      ]
+    },
+    "bug-WrongAllocation": {
+      "config": "bug-WrongAllocation.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: ExactAllocation"
+      ]
+    },
+    "bug-DualAllocation": {
+      "config": "bug-DualAllocation.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: UniqueReservation"
+      ]
+    },
+    "bug-WrongRetry": {
+      "config": "bug-WrongRetry.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: UniqueReservation"
+      ]
+    },
+    "bug-DualCommit": {
+      "config": "bug-DualCommit.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: SingleAuthority"
+      ]
+    },
+    "bug-HistoricalFallback": {
+      "config": "bug-HistoricalFallback.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: BoundProvenance"
+      ]
+    },
+    "bug-PrematurePointer": {
+      "config": "bug-PrematurePointer.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: Visibility"
+      ]
+    },
+    "bug-PrematureIngress": {
+      "config": "bug-PrematureIngress.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: Visibility"
+      ]
+    },
+    "bug-WrongLocator": {
+      "config": "bug-WrongLocator.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: LocatorMatches"
+      ]
+    },
+    "bug-CancelWhileUnknown": {
+      "config": "bug-CancelWhileUnknown.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "CancelExclusion"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: CancelExclusion"
+      ]
+    },
+    "bug-CancelWhileInFlight": {
+      "config": "bug-CancelWhileInFlight.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "CancelExclusion"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: CancelExclusion"
+      ]
+    },
+    "bug-RacyCleanup": {
+      "config": "bug-RacyCleanup.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "NoDeleteCommitted"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: NoDeleteCommitted"
+      ]
+    },
+    "bug-UnknownCleanup": {
+      "config": "bug-UnknownCleanup.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "UnknownCleanupQuarantine"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: UnknownCleanupQuarantine"
+      ]
+    },
+    "bug-StaleActivation": {
+      "config": "bug-StaleActivation.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "NoCommitAfterCancel"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected targeted counterexample: NoCommitAfterCancel"
+      ]
+    },
+    "witness-WCommit": {
+      "config": "witness-WCommit.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WCommit"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WCommit"
+      ]
+    },
+    "witness-WUnknownCommit": {
+      "config": "witness-WUnknownCommit.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WUnknownCommit"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WUnknownCommit"
+      ]
+    },
+    "witness-WCancelFirst": {
+      "config": "witness-WCancelFirst.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WCancelFirst"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WCancelFirst"
+      ]
+    },
+    "witness-WCommitFirst": {
+      "config": "witness-WCommitFirst.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WCommitFirst"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WCommitFirst"
+      ]
+    },
+    "witness-WCancelPending": {
+      "config": "witness-WCancelPending.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WCancelPending"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WCancelPending"
+      ]
+    },
+    "witness-WUnknownCancelPending": {
+      "config": "witness-WUnknownCancelPending.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WUnknownCancelPending"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WUnknownCancelPending"
+      ]
+    },
+    "witness-WUnknownCleanup": {
+      "config": "witness-WUnknownCleanup.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WUnknownCleanup"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WUnknownCleanup"
+      ]
+    },
+    "witness-WOrdinary": {
+      "config": "witness-WOrdinary.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WOrdinary"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WOrdinary"
+      ]
+    },
+    "witness-WTwoAttempts": {
+      "config": "witness-WTwoAttempts.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WTwoAttempts"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WTwoAttempts"
+      ]
+    },
+    "witness-WAbortRecovery": {
+      "config": "witness-WAbortRecovery.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WAbortRecovery"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WAbortRecovery"
+      ]
+    },
+    "witness-WPGFirst": {
+      "config": "witness-WPGFirst.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WPGFirst"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WPGFirst"
+      ]
+    },
+    "witness-WRootFirst": {
+      "config": "witness-WRootFirst.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WRootFirst"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WRootFirst"
+      ]
+    },
+    "witness-WCommitReadback": {
+      "config": "witness-WCommitReadback.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WCommitReadback"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WCommitReadback"
+      ]
+    },
+    "witness-WConflict": {
+      "config": "witness-WConflict.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WConflict"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WConflict"
+      ]
+    },
+    "witness-WSchemaRestart": {
+      "config": "witness-WSchemaRestart.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WSchemaRestart"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WSchemaRestart"
+      ]
+    },
+    "witness-WUnknownCleanupRetained": {
+      "config": "witness-WUnknownCleanupRetained.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WUnknownCleanupRetained"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WUnknownCleanupRetained"
+      ]
+    },
+    "witness-WAllocationUnknown": {
+      "config": "witness-WAllocationUnknown.cfg",
+      "timeout_seconds": 30,
+      "workers": 1,
+      "heap_mb": 384,
+      "expected_invariants": [
+        "TypeOK",
+        "ExactAllocation",
+        "UniqueReservation",
+        "FinalizedAfterNative",
+        "ReceiptBindsActual",
+        "SingleAuthority",
+        "BoundProvenance",
+        "Visibility",
+        "LocatorMatches",
+        "NoCommitAfterCancel",
+        "CancelExclusion",
+        "FenceIrreversible",
+        "ProofRequiresFence",
+        "UnknownRetains",
+        "UnknownAllocationQuarantine",
+        "NoDeleteCommitted",
+        "CleanupRequiresProof",
+        "UnknownCleanupQuarantine",
+        "ReleasedProved",
+        "OrdinaryUnaffected",
+        "WAllocationUnknown"
+      ],
+      "expected_properties": [],
+      "checks_deadlock": true,
+      "scope": {
+        "parameters": "one tracked fresh allocation generation, two competing request claims and two activation transaction contenders, symbolic identities and exact request digest; separate ordinary existing branch",
+        "covered_interleavings_and_faults": [
+          "independent root and PG ordering, actual v18 symbolic ID readback before final root receipt",
+          "two competing activation attempts, effective durable cancel versus unknown native outcome, absence proof through cleanup, stale activation",
+          "pointer/visibility/restart/exact retry, cleanup uncertainty and physical effect versus caller knowledge"
+        ],
+        "excluded_behaviors": [
+          "actual allocator or exclusive physical resources, identity and digest cryptography, fsync/real durable journal/native serialization, actual PG and cleanup semantics, allocator provider/OS capabilities, multiple independent successful installations, existing PG production behavior, preexisting DB data, postactivation profile-config mutations, authorization and liveness"
+        ],
+        "liveness": "NOT_CHECKED"
+      },
+      "assumptions": [
+        "DRAFT S2/S4 R2: trusted allocator creates actual new exclusive cluster/DB/root; symbolic token is not proof. Actual v18 generates ID verified on same physical target before finalizing receipt; no caller-supplied ID.",
+        "Native activation holds shared admission serialization until actual outcome; effective cancellation only no admitted/inflight/unknown/committed transaction and irrevocably excludes all later activation through proof/deletion. Real mechanism unproved.",
+        "Immutable receipt and provenance+authority commit atomic, exact physical readback before locator/ingress. Existing ordinary branch modeled unaffected; fresh cannot bypass ordinary ingress path.",
+        "Physical cleanup effect and caller knowledge abstract; unknown retains fence and claims; release only known absence. Crash/restart retains durable fields, no liveness.",
+        "Expected negated reachability: WAllocationUnknown"
+      ]
+    }
+  }
+}
