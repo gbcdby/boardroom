@@ -6,6 +6,7 @@ import { readFile, readlink } from "node:fs/promises";
 import { hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DbDriver, DbDriverOptions, DbRow } from "../db/driver.ts";
+import { PostgresDriver } from "../db/drivers/postgres.ts";
 import { OperationQueue } from "../db/operation-queue.ts";
 import { assertSqliteSourceUnchanged, databaseDriverOptions, type DatabaseDescriptor,
   type ResolvedBoardroomEnvironment } from "../environment.ts";
@@ -292,9 +293,33 @@ async function openControl(database: DatabaseDescriptor, clientId: string, requi
 export async function registerStorageSourceClient(options: {
   db: DbDriver; database: DatabaseDescriptor; entrypoint: StorageClientEntrypoint; clientId?: string;
 }): Promise<StorageSourceClient> {
-  const { db, database, entrypoint } = options;
+  const { db, entrypoint } = options;
   if (clients.has(db)) throw new StorageMaintenanceError("metadata_invalid");
   const clientId = options.clientId ?? randomUUID();
+  // Detach the selected descriptor before the first await. Ordinary HTTP/stdio
+  // may not open a different engine or connect a control session to a different
+  // DSN/schema than the tagged business driver.
+  const selected = options.database;
+  let database: DatabaseDescriptor;
+  if (entrypoint === "http" || entrypoint === "stdio") {
+    if (db.kind !== "postgres" || !(db instanceof PostgresDriver) || selected.kind !== "postgres")
+      throw new StorageMaintenanceError("metadata_invalid");
+    const snapshot = Object.freeze({ ...selected });
+    const actual = db.m1ExistingSourceOptions();
+    try {
+      const expectedUrl = new URL(requirePostgresRuntimeConnection(snapshot.kind, snapshot.connectionString));
+      expectedUrl.searchParams.set("application_name", `boardroom-source:${clientId}`);
+      if (actual.dbDriver !== "postgres" || new URL(actual.pgConnectionString!).toString() !== expectedUrl.toString()
+        || actual.pgSchema !== snapshot.schema) throw new Error();
+    } catch { throw new StorageMaintenanceError("metadata_invalid"); }
+    database = snapshot;
+  } else if (entrypoint === "owned-background") {
+    // Historical fixture-only owned-background path is not a production startup
+    // entry; retain its prior source semantics, still reject mixed engines.
+    if (db.kind !== selected.kind) throw new StorageMaintenanceError("metadata_invalid");
+    database = selected.kind === "postgres" ? Object.freeze({ ...selected })
+      : Object.freeze({ ...selected, identity: selected.identity && Object.freeze({ ...selected.identity }) });
+  } else throw new StorageMaintenanceError("metadata_invalid");
   const processIdentity = await currentProcessIdentity();
   const control = await openControl(database, clientId);
   const queue = new OperationQueue();
