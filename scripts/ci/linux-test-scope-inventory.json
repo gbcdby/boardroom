@@ -1,7 +1,7 @@
 {
   "schema": "boardroom-linux-test-scope/v2",
-  "count": 479,
-  "digest": "e59beb181e7f6b6e65533a07ab3b0417beaa9304b85794fcf2610da19d71f356",
+  "count": 480,
+  "digest": "a40918d42ca29b9e597110930c304b8ff6559d57a2051701e68e36e031486927",
   "reviewed": [
     {
       "path": "tests/00-maintenance-capture-failures-pg-cleanup.test.ts",
@@ -205,8 +205,8 @@
     {
       "path": "tests/collab-graph-conversation-inspector.test.ts",
       "scope": "neutral",
-      "blob": "7836652f81ac889b392b0082e9fd49a6b6002a65",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type MessageDto，L5+ inspector 前端投影及注入异步 DTO；L30/51/60/100 scope/空态控制；L114 仅 readFile HomeView.vue（blob 224b2fba0e6d8704cf6553eb75430cfd6bb3346b）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "blob": "03dbf56fe8819d2fd6a88f6f54acb4b3b64b472a",
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type MessageDto，L5+ inspector 前端投影及注入异步 DTO；L30/51/60/100 scope/空态控制；L114 仅 readFile HomeView.vue（blob f03b9312b03721ec66f6be60db6dc2e8630fa1fc）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-message-direction.test.ts",
@@ -223,14 +223,14 @@
     {
       "path": "tests/collab-graph-selection.test.ts",
       "scope": "neutral",
-      "blob": "d272e5cfca14791990b79c63ccb5086fdf2464c6",
-      "evidence": "静态引擎范围（NOT_RUN）：L4+ 选择 helper，L10/20/28/35/47 纯选择/深链状态；L60 仅 readFile HomeView.vue（blob 224b2fba0e6d8704cf6553eb75430cfd6bb3346b）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "blob": "6602c1c576730dbd3941402bbc5359c00856783b",
+      "evidence": "静态引擎范围（NOT_RUN）：L4+ 选择 helper，L10/20/28/35/47 纯选择/深链状态；L60 仅 readFile HomeView.vue（blob f03b9312b03721ec66f6be60db6dc2e8630fa1fc）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/collab-graph-taskflow.test.ts",
       "scope": "neutral",
       "blob": "5c54ea1638812896f106df7c4ed9f5464d7a45a4",
-      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 918f306ee1ec0047009ff88d2f5b3d879eec8521），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154/170 仅 readFile HomeView.vue（blob 224b2fba0e6d8704cf6553eb75430cfd6bb3346b）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
+      "evidence": "静态引擎范围（NOT_RUN）：L4 type TaskView，L5+ 前端 taskflow（collabGraphProjection.ts blob 918f306ee1ec0047009ff88d2f5b3d879eec8521），L42/64/86/117 构造 DTO进行投影、readiness与提示；L133/154/170 仅 readFile HomeView.vue（blob f03b9312b03721ec66f6be60db6dc2e8630fa1fc）源码断言，不挂载组件；静态测试路径数据库中立；仅审计，不具备执行资格。"
     },
     {
       "path": "tests/config.test.ts",
@@ -2050,6 +2050,12 @@
       "scope": "legacy",
       "blob": "3df1eefc8c2a1ee264862b6548e5b09733646fbf",
       "evidence": "静态引擎范围（NOT_RUN）：L32–252 startServer 手工 config（或显式 SQLite）打开实际库；resolver L241 缺省 SQLite，L252及 server L124–131 使用该驱动；纯值/协议断言需保留；仅范围审计，不具备执行资格。 PG-only启动门修订（静态，不改变原scope/receipts）：原 startServer 的旧手工无PG连接配置/显式旧驱动路径：普通 HTTP 启动现经 resolveStartupEnvironment 拒绝，原 fixture/旧验收不再按运行成功口径执行；仍保留历史分类与非数据库覆盖，本轮 NOT_RUN。"
+    },
+    {
+      "path": "tests/pending-review-decisions.test.ts",
+      "scope": "neutral",
+      "blob": "09f03cd8e4a42a99123004a966fa9ea5155bb073",
+      "evidence": "静态引擎范围（NOT_RUN）：合成 Decision DTO、cursor/各 project/ref/head/action 严格范围、allowedOps/freshness、注入 GET Response/AbortSignal 和浏览器时钟提示；pendingReviewDecisions.ts=b29e803fa96860d60cf073d0d65ecb6075ebcb44；useResourceReconciliation.ts=b32c6d0a17d876cff70d3415aa74978337c55aeb。此文件不启动真实服务/数据库，静态数据库中立，不是选路许可。"
     },
     {
       "path": "tests/persistence.test.ts",

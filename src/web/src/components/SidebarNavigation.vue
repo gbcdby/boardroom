@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { api, type GroupDto, type ProjectDto } from "../api/client.ts";
 import { projectPath, useCurrentProject } from "../composables/useCurrentProject.ts";
+import { usePendingReviewDecisions } from "../composables/pendingReviewDecisions.ts";
 import { useTheme } from "../composables/useTheme.ts";
 import AppIcon from "./AppIcon.vue";
 
 const route = useRoute();
 const context = useCurrentProject();
+const { display: pendingDisplay } = usePendingReviewDecisions();
 const theme = useTheme();
 const search = ref("");
 const expanded = ref(new Set<string>());
@@ -106,7 +108,7 @@ onBeforeUnmount(() => { disposed = true; });
     <section class="nav-group workbench-group" aria-labelledby="workbench-title">
       <h2 id="workbench-title" class="nav-group-title">工作台</h2>
       <RouterLink to="/" class="nav-link" :class="{ selected: route.path === '/' }" :aria-current="route.path === '/' ? 'page' : undefined"><AppIcon name="grid" :size="21" /><span>协作总览</span></RouterLink>
-      <RouterLink to="/tasks" class="nav-link" :class="{ selected: route.path.startsWith('/tasks') }"><AppIcon name="inbox" :size="21" /><span>待我处理</span><span class="nav-count" aria-label="1 项示例待办">1</span><AppIcon name="chevron" :size="16" class="nav-chevron" /></RouterLink>
+      <RouterLink to="/tasks" class="nav-link" :class="{ selected: route.path.startsWith('/tasks') }"><AppIcon name="inbox" :size="21" /><span>待我处理</span><span v-if="pendingDisplay.kind === 'ready'" class="nav-count" data-testid="pending-review-count" :aria-label="`当前项目评审裁决快照：${pendingDisplay.snapshot.actionableCount} 项待处理`">{{ pendingDisplay.snapshot.actionableCount }}</span><AppIcon name="chevron" :size="16" class="nav-chevron" /></RouterLink>
       <RouterLink to="/chat" class="nav-link" :class="{ selected: route.path.startsWith('/chat') }"><AppIcon name="message" :size="21" /><span>总管</span><span class="nav-status" aria-hidden="true"></span></RouterLink>
     </section>
     <section class="nav-group project-tree-section" aria-labelledby="project-tree-title">

@@ -124,7 +124,8 @@ test("P02 接入真实检查器、P03 接真实看板后示例标注按范围更
   }
   const pending = home.match(/<h2 id="pending-title"[^>]*>([\s\S]*?)<\/h2>/);
   assert.ok(pending, "缺少待我处理标题");
-  assert.match(pending![1]!, /示例数据/, "待我处理仍是示例数据");
+  assert.match(pending![1]!, /当前项目 · 评审裁决快照/);
+  assert.doesNotMatch(pending![1]!, /示例数据/);
   for (const path of ["src/web/src/views/CapabilityDemoView.vue", "src/web/src/views/PrototypeView.vue"]) {
     const source = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
     assert.match(source, /示例数据/, `${path} 的示例标注不得移除`);
