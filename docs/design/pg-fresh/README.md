@@ -40,4 +40,4 @@ Model profiles use the existing pinned repository worker-tla runner; external TL
 
 ## 实际实施证据更新（2026-12-24）
 
-上方设计与有限模型记录维持原有时间口径。#510 已完成首个受限分配 profile；另见 [F2：Cloud 原生 schema、身份与新根](f2-native-schema-root.md) 的独立真实验收、同一受控调用限制与未释放范围。实际产品/权限激活、F3–F5 仍须独立取得资格，不能把已清理的测试回执用作活凭据。
+上方设计与有限模型记录维持原有时间口径。#510 已完成首个受限分配 profile；另见 [F2：Cloud 原生 schema、身份与新根](f2-native-schema-root.md) 的独立真实验收、同一受控调用限制与未释放范围。F3 [#512 限定内部交付](https://github.com/gbcdby/boardroom/issues/512#issuecomment-8038126486) 已通过 [PR #528](https://github.com/gbcdby/boardroom/pull/528) 合并并仅向 #513 释放受控 Cloud Linux x64、同一调用内 PostgreSQL 16.16 原生测试 profile 的前置产物；最终原生重验证据归档存在该回执所列持久化限制。F4 与 F5 仍未完成，实际产品/权限开放及三份最终 fresh 命名产物均未释放，旧迁移产物仍 NOT_RELEASED；不能把已清理的测试回执用作活凭据。
